@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screenshot mockups for pedometer v0.1.6 with three distinct real free-license photos (UI renders, not phone photos)."""
+"""Screenshot mockups for pedometer v0.1.7 with three distinct real free-license photos (UI renders, not phone photos)."""
 import os, math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -107,10 +107,12 @@ def nav(d,t,active):
 def splash(path):
     img=scene(); d=ImageDraw.Draw(img)
     text(d,(270,96),"قدم‌شمار",54,(255,255,255),True)
-    d.rounded_rectangle([36,150,504,386],32,fill=(255,255,255))
+    overlay=Image.new("RGBA",img.size,(0,0,0,0)); od=ImageDraw.Draw(overlay)
+    od.rounded_rectangle([36,150,504,386],32,fill=(255,255,255,178))
+    img.paste(Image.alpha_composite(img.convert("RGBA"),overlay).convert("RGB"),(0,0)); d=ImageDraw.Draw(img)
     text(d,(270,226),"تو پای به راه در نه و هیچ مپرس",29,(74,44,58),True)
     text(d,(270,282),"خود راه بگویدت که چون باید رفت",29,(74,44,58),True)
-    text(d,(270,340),"— عطار",25,(255,122,147),True)
+    text(d,(270,340),"— عطار",25,(185,58,88),True)
     img.save(path)
 def home(path,theme="ocean"):
     t=THEMES[theme]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"قدم‌شمار","قدم‌هایت را بشمار، کالری بسوزان")

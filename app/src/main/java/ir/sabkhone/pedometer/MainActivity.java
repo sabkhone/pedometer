@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         cardBox.setOrientation(LinearLayout.VERTICAL);
         cardBox.setPadding(dp(20), dp(16), dp(20), dp(16));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.argb(232, Color.red(CARD), Color.green(CARD), Color.blue(CARD)));
+        bg.setColor(Color.argb(178, Color.red(CARD), Color.green(CARD), Color.blue(CARD)));
         bg.setCornerRadius(dp(28));
         cardBox.setBackground(bg);
         cardBox.setElevation(dp(8));
