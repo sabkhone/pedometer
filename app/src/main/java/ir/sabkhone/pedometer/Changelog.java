@@ -12,6 +12,18 @@ import java.util.regex.Pattern;
 public final class Changelog {
     private Changelog() {}
 
+    /** Pure: show what's-new once after an update. seenVersion is null when
+     *  the user updated from a version predating this feature (<=0.1.13) —
+     *  that MUST count as "not seen", never crash (v0.1.15 entry crash:
+     *  seen.equals() on null for existing-profile upgraders). Fresh install
+     *  (no saved profile) gets no announcement. */
+    public static boolean shouldShowWhatsNew(String seenVersion,
+                                             String currentVersion,
+                                             boolean profileSaved) {
+        if (!profileSaved) return false;
+        return currentVersion != null && !currentVersion.equals(seenVersion);
+    }
+
     public static final class Entry {
         public final String tag;    // e.g. v0.1.14
         public final String name;   // release title, may be empty

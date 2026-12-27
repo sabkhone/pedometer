@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.15", UpdateChecker.CURRENT_VERSION.equals("0.1.15"));
+        check("current version 0.1.16", UpdateChecker.CURRENT_VERSION.equals("0.1.16"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -242,7 +242,7 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.15", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.16", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -269,13 +269,23 @@ public class TestMain {
                 && !cl.get(0).notes.contains("##") && !cl.get(0).notes.contains("`")
                 && cl.get(0).notes.contains("• دکمه‌ها قشنگ‌تر شدند")
                 && cl.get(0).notes.contains("لینک"));
+        // v0.1.16 regression: entry crash when updating from <=0.1.13
+        // (whats_new_seen_version absent -> null) with a saved profile.
+        check("whatsnew null seen + profile shows, no crash",
+                Changelog.shouldShowWhatsNew(null, "0.1.16", true));
+        check("whatsnew null seen fresh install hides",
+                !Changelog.shouldShowWhatsNew(null, "0.1.16", false));
+        check("whatsnew same version hides",
+                !Changelog.shouldShowWhatsNew("0.1.16", "0.1.16", true));
+        check("whatsnew older seen shows",
+                Changelog.shouldShowWhatsNew("0.1.14", "0.1.16", true));
         check("changelog empty json", Changelog.parseReleases("[]").isEmpty());
         check("changelog null json", Changelog.parseReleases(null).isEmpty());
         check("changelog url", Changelog.releasesUrl("sabkhone", "pedometer")
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.16", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.17", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"

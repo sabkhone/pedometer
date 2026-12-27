@@ -367,7 +367,8 @@ public class MainActivity extends Activity {
     private void showHome() {
         long today = Stats.todayEpochDay();
         long steps = db.stepsOn(today);
-        addGoogleHomePrompt();
+        // Decorative card: failure degrades to no card, never a crash.
+        try { addGoogleHomePrompt(); } catch (Exception ignored) {}
 
         LinearLayout card = card();
         int goal = StepService.savedGoal(this);
@@ -2096,18 +2097,16 @@ public class MainActivity extends Activity {
 
     /** After an update installs, show the latest notes once. */
     private void maybeShowWhatsNewOnce() {
-        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
-        String seen = prefs.getString("whats_new_seen_version", null);
-        if (seen == null && !profileSaved) { // fresh install: nothing to announce
+        // Decorative: a failure here must never crash entry (v0.1.15 did).
+        try {
+            SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+            String seen = prefs.getString("whats_new_seen_version", null);
+            boolean show = Changelog.shouldShowWhatsNew(seen,
+                    UpdateChecker.CURRENT_VERSION, profileSaved);
             prefs.edit().putString("whats_new_seen_version",
                     UpdateChecker.CURRENT_VERSION).apply();
-            return;
-        }
-        if (!seen.equals(UpdateChecker.CURRENT_VERSION)) {
-            prefs.edit().putString("whats_new_seen_version",
-                    UpdateChecker.CURRENT_VERSION).apply();
-            ui.postDelayed(() -> showChangelog(true), 5200); // after splash
-        }
+            if (show) ui.postDelayed(() -> showChangelog(true), 5200);
+        } catch (Exception ignored) { /* what's-new is optional */ }
     }
 
     private void checkUpdateSilently() { checkUpdate(false); }
