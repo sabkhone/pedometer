@@ -1,0 +1,224 @@
+package ir.sabkhone.pedometer;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.hardware.Sensor;
+import android.hardware.SensorManager;
+import android.os.Build;
+import android.os.PowerManager;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/** «گزارش آزمایش» (v0.1.22): local diagnostics so the owner can see why
+ *  counting did or did not work and send Sara a report from his phone.
+ *  Ring buffer of plain-Persian events, local only, capped; no profile,
+ *  no location, no email/token ever enters it. Every write is guarded —
+ *  logging must never crash or slow counting (no disk write per step:
+ *  sensor lines are throttled, prefs apply() is async).
+ *  Pure helpers (ring/throttle/report) are unit-tested. */
+public final class Diagnostics {
+    private Diagnostics() {}
+
+    public static final int MAX_LINES = 200;
+    public static final int REPORT_LINES = 50;
+    private static final String PREF_LOG = "diag_log";
+    private static final Object LOCK = new Object();
+
+    // ---------- pure logic ----------
+
+    /** Append one line, keeping only the newest {@code cap} lines. */
+    public static List<String> appendLine(List<String> lines, String line, int cap) {
+        List<String> out = new ArrayList<>();
+        if (lines != null) out.addAll(lines);
+        if (line != null && !line.isEmpty()) out.add(line.replace('\n', ' '));
+        while (out.size() > cap) out.remove(0);
+        return out;
+    }
+
+    public static List<String> tail(List<String> lines, int n) {
+        if (lines == null || lines.size() <= n)
+            return lines == null ? new ArrayList<>() : new ArrayList<>(lines);
+        return new ArrayList<>(lines.subList(lines.size() - n, lines.size()));
+    }
+
+    /** Sensor snapshot lines: at most one per 10 counted steps, or one
+     *  per minute while steps are trickling in. Never per step. */
+    public static boolean shouldLogSteps(long lastLoggedSteps, long todaySteps,
+                                         long lastLogMs, long nowMs) {
+        if (todaySteps <= lastLoggedSteps) return false;
+        if (todaySteps - lastLoggedSteps >= 10) return true;
+        return lastLogMs > 0 && nowMs - lastLogMs >= 60000;
+    }
+
+    /** Widget-success lines are throttled hard (refresh runs every ~5s);
+     *  failures always log. */
+    public static boolean shouldLogWidgetOk(long lastOkLogMs, long nowMs) {
+        return lastOkLogMs <= 0 || nowMs - lastOkLogMs >= 5 * 60000;
+    }
+
+    public static String sensorFa(boolean hasStepSensor, boolean hasAccelerometer) {
+        if (hasStepSensor) return "سنسور قدم‌شمار گوشی";
+        if (hasAccelerometer) return "شتاب‌سنج (گوشی سنسور قدم‌شمار ندارد)";
+        return "هیچ‌کدام (این گوشی سنسور قدم ندارد)";
+    }
+
+    public static String stateFa(boolean running, boolean manualPause,
+                                 boolean pausedBySaver) {
+        if (running) return "در حال شمارش";
+        if (pausedBySaver) return "متوقف به‌خاطر ذخیره باتری";
+        if (manualPause) return "توقف دستی (خودت متوقف کرده‌ای)";
+        return "متوقف";
+    }
+
+    public static String yesNoFa(boolean yes) { return yes ? "بله" : "نه"; }
+
+    /** Clean report for pasting into chat. Persian labels; only version,
+     *  phone, sensor, state, permissions and the event log — callers must
+     *  never pass profile/location/account data in here. */
+    public static String reportFa(String version, String model, String android,
+                                  String sensor, String state,
+                                  boolean batterySaverOn,
+                                  boolean backgroundAllowed,
+                                  boolean activityAllowed,
+                                  long todaySteps, List<String> logLines) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("🩺 گزارش آزمایش قدم‌شمار\n");
+        sb.append("نسخه برنامه: ").append(version).append('\n');
+        sb.append("گوشی: ").append(model)
+                .append(" — اندروید ").append(android).append('\n');
+        sb.append("سنسور شمارش: ").append(sensor).append('\n');
+        sb.append("وضعیت شمارش: ").append(state).append('\n');
+        sb.append("قدم‌های امروز: ").append(todaySteps).append('\n');
+        sb.append("حالت ذخیره باتری گوشی: ")
+                .append(batterySaverOn ? "روشن" : "خاموش").append('\n');
+        sb.append("اجازه اجرای پس‌زمینه: ").append(yesNoFa(backgroundAllowed))
+                .append('\n');
+        sb.append("اجازه تشخیص فعالیت بدنی: ").append(yesNoFa(activityAllowed))
+                .append('\n');
+        List<String> last = tail(logLines, REPORT_LINES);
+        sb.append("\nرویدادهای اخیر (").append(last.size()).append(" خط آخر):\n");
+        if (last.isEmpty()) sb.append("هنوز رویدادی ثبت نشده است.\n");
+        for (String l : last) sb.append(l).append('\n');
+        return sb.toString();
+    }
+
+    // ---------- Android storage / snapshot ----------
+
+    /** Record one event. Guarded end to end: any failure is swallowed. */
+    public static void log(Context ctx, String eventFa) {
+        try {
+            if (ctx == null || eventFa == null || eventFa.isEmpty()) return;
+            String stamp = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+                    .format(new Date());
+            synchronized (LOCK) {
+                SharedPreferences p = ctx.getSharedPreferences(
+                        "pedometer", Context.MODE_PRIVATE);
+                List<String> lines = split(p.getString(PREF_LOG, ""));
+                lines = appendLine(lines, stamp + " " + eventFa, MAX_LINES);
+                p.edit().putString(PREF_LOG, join(lines)).apply();
+            }
+        } catch (Throwable ignored) { /* diagnostics never break counting */ }
+    }
+
+    public static List<String> lines(Context ctx) {
+        try {
+            return split(ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE)
+                    .getString(PREF_LOG, ""));
+        } catch (Throwable t) {
+            return new ArrayList<>();
+        }
+    }
+
+    private static List<String> split(String stored) {
+        List<String> out = new ArrayList<>();
+        if (stored == null || stored.isEmpty()) return out;
+        for (String s : stored.split("\n")) if (!s.isEmpty()) out.add(s);
+        return tail(out, MAX_LINES);
+    }
+
+    private static String join(List<String> lines) {
+        StringBuilder sb = new StringBuilder();
+        for (String l : lines) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(l);
+        }
+        return sb.toString();
+    }
+
+    public static boolean hasAccelerometer(Context ctx) {
+        try {
+            SensorManager m = (SensorManager)
+                    ctx.getSystemService(Context.SENSOR_SERVICE);
+            return m != null
+                    && m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null;
+        } catch (Throwable t) { return false; }
+    }
+
+    public static boolean backgroundAllowed(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT < 23) return true;
+            PowerManager pm = (PowerManager)
+                    ctx.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(
+                    ctx.getPackageName());
+        } catch (Throwable t) { return false; }
+    }
+
+    public static boolean activityAllowed(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT < 29) return true; // permission is newer
+            return ctx.checkSelfPermission(
+                    android.Manifest.permission.ACTIVITY_RECOGNITION)
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Status lines for the settings card (same facts as the report).
+     *  Counting state is passed in so this class stays decoupled from
+     *  StepService (and unit-testable without the whole service). */
+    public static String statusFa(Context ctx, boolean running,
+                                  boolean manualPause, boolean pausedBySaver,
+                                  long todaySteps, boolean batterySaverOn) {
+        return "نسخه برنامه: " + Fa.digits(UpdateChecker.CURRENT_VERSION) + "\n"
+                + "گوشی: " + Build.MANUFACTURER + " " + Build.MODEL
+                + " — اندروید " + Fa.digits(String.valueOf(Build.VERSION.RELEASE))
+                + "\n"
+                + "سنسور شمارش: " + sensorFa(hasStepSensor(ctx),
+                        hasAccelerometer(ctx)) + "\n"
+                + "وضعیت شمارش: " + stateFa(running, manualPause, pausedBySaver)
+                + "\n"
+                + "قدم‌های امروز: " + Fa.num(todaySteps) + "\n"
+                + "حالت ذخیره باتری گوشی: " + (batterySaverOn ? "روشن" : "خاموش")
+                + "\n"
+                + "اجازه اجرای پس‌زمینه: " + yesNoFa(backgroundAllowed(ctx))
+                + "\n"
+                + "اجازه تشخیص فعالیت بدنی: " + yesNoFa(activityAllowed(ctx));
+    }
+
+    /** Full shareable report from live state. */
+    public static String buildReport(Context ctx, boolean running,
+                                     boolean manualPause, boolean pausedBySaver,
+                                     long todaySteps, boolean batterySaverOn) {
+        return reportFa(UpdateChecker.CURRENT_VERSION,
+                Build.MANUFACTURER + " " + Build.MODEL,
+                String.valueOf(Build.VERSION.RELEASE),
+                sensorFa(hasStepSensor(ctx), hasAccelerometer(ctx)),
+                stateFa(running, manualPause, pausedBySaver),
+                batterySaverOn, backgroundAllowed(ctx),
+                activityAllowed(ctx), todaySteps, lines(ctx));
+    }
+
+    public static boolean hasStepSensor(Context ctx) {
+        try {
+            SensorManager m = (SensorManager)
+                    ctx.getSystemService(Context.SENSOR_SERVICE);
+            return m != null
+                    && m.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null;
+        } catch (Throwable t) { return false; }
+    }
+}

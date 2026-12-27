@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.21", UpdateChecker.CURRENT_VERSION.equals("0.1.21"));
+        check("current version 0.1.22", UpdateChecker.CURRENT_VERSION.equals("0.1.22"));
         // v0.1.20: widget bitmap budget (RemoteViews parcels to launcher)
         check("widget bitmap bytes math", WidgetBudget.bitmapBytes(100, 50) == 20000L);
         check("widget bitmaps within budget", WidgetBudget.bitmapsWithinBudget());
@@ -276,7 +276,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.21", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.22", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -319,7 +319,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.22", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.23", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -528,7 +528,7 @@ public class TestMain {
             check("sensor path persists then guards side effects",
                     sensorAt >= 0 && persistAt > sensorAt && guardAt > persistAt);
             check("deliberate stop clears recovery",
-                    svc.contains("stopCounting(true)"));
+                    svc.contains("stopCounting(true,"));
             check("destroy keeps recovery armed",
                     svc.contains("stopCounting(manualPause(this))"));
         } catch (Exception e) {
@@ -726,6 +726,64 @@ public class TestMain {
                 new Route.Point(35.7, 51.4, 0, 5), new Route.Point(36.7, 52.4, 1, 5));
         check("fit zoom wide smaller", Route.fitZoom(wide, 800, 800, 3, 17) < fz);
 
+        // --- v0.1.22: diagnostics report (گزارش آزمایش) ---
+        List<String> ring = new ArrayList<>();
+        for (int i = 1; i <= 250; i++)
+            ring = Diagnostics.appendLine(ring, "line" + i, Diagnostics.MAX_LINES);
+        check("diag ring capped at 200", ring.size() == 200);
+        check("diag ring keeps newest in order",
+                ring.get(0).equals("line51") && ring.get(199).equals("line250"));
+        check("diag ring ignores empty/null",
+                Diagnostics.appendLine(ring, "", 200).size() == 200
+                        && Diagnostics.appendLine(null, null, 200).isEmpty());
+        check("diag newline in entry flattened",
+                Diagnostics.appendLine(null, "a\nb", 200).get(0).equals("a b"));
+        check("diag tail 50", Diagnostics.tail(ring, 50).size() == 50
+                && Diagnostics.tail(ring, 50).get(0).equals("line201"));
+        check("diag tail null safe", Diagnostics.tail(null, 50).isEmpty());
+        check("diag step log every 10 steps",
+                Diagnostics.shouldLogSteps(100, 110, 1000, 2000));
+        check("diag step log throttled under 10 steps",
+                !Diagnostics.shouldLogSteps(100, 105, 1000, 2000));
+        check("diag step log after a minute trickle",
+                Diagnostics.shouldLogSteps(100, 103, 1000, 61000));
+        check("diag step log never without new steps",
+                !Diagnostics.shouldLogSteps(100, 100, 1000, 999999)
+                        && !Diagnostics.shouldLogSteps(100, 90, 1000, 999999));
+        check("diag widget ok log throttled 5min",
+                Diagnostics.shouldLogWidgetOk(0, 1000)
+                        && !Diagnostics.shouldLogWidgetOk(1000, 2000)
+                        && Diagnostics.shouldLogWidgetOk(1000, 301000));
+        check("diag sensor labels",
+                Diagnostics.sensorFa(true, true).contains("سنسور قدم‌شمار")
+                        && Diagnostics.sensorFa(false, true).contains("شتاب‌سنج")
+                        && Diagnostics.sensorFa(false, false).contains("هیچ‌کدام"));
+        check("diag state labels",
+                Diagnostics.stateFa(true, false, false).contains("در حال شمارش")
+                        && Diagnostics.stateFa(false, true, false).contains("توقف دستی")
+                        && Diagnostics.stateFa(false, false, true).contains("ذخیره باتری")
+                        && Diagnostics.stateFa(false, false, false).equals("متوقف"));
+        String rep = Diagnostics.reportFa("0.1.22", "Jupiter N25", "13",
+                Diagnostics.sensorFa(true, true),
+                Diagnostics.stateFa(true, false, false),
+                false, true, true, 1234, ring);
+        check("diag report has version/model/sensor/state",
+                rep.contains("0.1.22") && rep.contains("Jupiter N25")
+                        && rep.contains("سنسور قدم‌شمار گوشی")
+                        && rep.contains("در حال شمارش") && rep.contains("1234"));
+        check("diag report last 50 lines only",
+                rep.contains("line250") && rep.contains("line201")
+                        && !rep.contains("line200\n"));
+        check("diag report no profile/location/account fields",
+                !rep.contains("وزن") && !rep.contains("قد:") && !rep.contains("سن:")
+                        && !rep.contains("@") && !rep.contains("GPS")
+                        && !rep.contains("مسیر:"));
+        String repEmpty = Diagnostics.reportFa("0.1.22", "X", "13", "s", "متوقف",
+                true, false, false, 0, null);
+        check("diag report empty log graceful",
+                repEmpty.contains("هنوز رویدادی ثبت نشده")
+                        && repEmpty.contains("ذخیره باتری گوشی: روشن"));
+
         // --- privacy policy truths (v0.1.6) ---
         String priv = Privacy.fullTextFa();
         check("privacy sections", Privacy.SECTIONS.length >= 8);
@@ -744,6 +802,8 @@ public class TestMain {
         check("privacy no push token", priv.contains("توکن پوش نداریم")
                 && priv.contains("Firebase وصل"));
         check("privacy delete all", priv.contains("حذف همه داده‌ها"));
+        check("privacy diagnostics local", priv.contains("گزارش آزمایش")
+                && priv.contains("۲۰۰ خط"));
         check("privacy sabkhone only", priv.contains("github.com/sabkhone")
                 && !priv.contains("@gmail") && !priv.contains("@yahoo"));
 

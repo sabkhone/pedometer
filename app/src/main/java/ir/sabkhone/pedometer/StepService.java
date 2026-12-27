@@ -64,6 +64,10 @@ public class StepService extends Service implements SensorEventListener {
     private long lastNotifMs = 0;
     private long currentDay = -1;
     private long lastStepAtMs = 0;
+    // diagnostics throttling (v0.1.22): sensor/widget log lines are rare
+    private long lastDiagSteps = -1;
+    private long lastDiagMs = 0;
+    private long lastWidgetOkLogMs = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     // GPS route recording (opt-in pref "route_recording", default off)
     private LocationManager locationManager;
@@ -103,6 +107,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         Db.get(ctx).resetDay(Stats.todayEpochDay());
         todaySteps = 0;
+        Diagnostics.log(ctx, "قدم‌های امروز صفر شد");
         ctx.getSharedPreferences("pedometer", MODE_PRIVATE).edit()
                 .remove("goal_notified_day").remove("record_notified_day").apply();
         PedometerWidget.refreshAll(ctx);
@@ -133,7 +138,11 @@ public class StepService extends Service implements SensorEventListener {
         try {
             PedometerWidget.refreshAll(this);
             PedometerWidgetLarge.refreshAll(this);
-        } catch (Throwable ignored) { /* see updateWidgets */ }
+            logWidgetOk();
+        } catch (Throwable t) {
+            Diagnostics.log(this, "به‌روزرسانی ویجت انجام نشد ("
+                    + t.getClass().getSimpleName() + ")");
+        }
     };
     // accelerometer mode only: some OEMs throttle/kill sensor delivery
     // with the screen off; a partial wakelock while counting keeps samples
@@ -199,7 +208,9 @@ public class StepService extends Service implements SensorEventListener {
             if (!notManual)
                 prefs().edit().putBoolean(PREF_MANUAL_PAUSE, true)
                         .putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
-            stopCounting(true);
+            stopCounting(true, notManual
+                    ? "شمارش متوقف شد (حذف داده‌ها)"
+                    : "شمارش با دست خودت متوقف شد");
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -238,6 +249,8 @@ public class StepService extends Service implements SensorEventListener {
         if (!manual && !running && powerSaveOn(this) && batteryPauseEnabled(this)) {
             prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, true).apply();
             startForegroundCompat(false);
+            Diagnostics.log(this,
+                    "شمارش شروع نشد؛ حالت ذخیره باتری گوشی روشن است");
             toastFa("به‌خاطر حالت ذخیره باتری شمارش متوقف شد");
             return START_STICKY;
         }
@@ -287,7 +300,18 @@ public class StepService extends Service implements SensorEventListener {
         if (!ok) // some OEMs reject exotic periods; plain normal delay next
             ok = sm.registerListener(this, sensor,
                     SensorManager.SENSOR_DELAY_NORMAL);
-        if (!ok) toastFa("سنسور قدم‌شمار پاسخ نداد؛ شمارش شروع نشد");
+        if (!ok) {
+            Diagnostics.log(this, "سنسور پاسخ نداد؛ شمارش شروع نشد");
+            toastFa("سنسور قدم‌شمار پاسخ نداد؛ شمارش شروع نشد");
+        } else {
+            lastDiagSteps = todaySteps;
+            lastDiagMs = System.currentTimeMillis();
+            Diagnostics.log(this, "شمارش شروع شد با "
+                    + Diagnostics.sensorFa(usingStepSensor, sensor != null)
+                    + " — قدم امروز تا اینجا: " + todaySteps
+                    + (session.wasRecovered()
+                            ? " (بازیابی بعد از بسته شدن برنامه فعال است)" : ""));
+        }
         acquireWakeLockIfNeeded();
     }
 
@@ -365,6 +389,8 @@ public class StepService extends Service implements SensorEventListener {
         prefs().edit().putBoolean("running", false)
                 .putBoolean(PREF_PAUSED_BY_SAVER, true).apply();
         startForegroundCompat(false); // stays alive to hear saver turn off
+        Diagnostics.log(this, "شمارش به‌خاطر حالت ذخیره باتری متوقف شد"
+                + " — قدم امروز: " + todaySteps);
         toastFa("به‌خاطر حالت ذخیره باتری شمارش متوقف شد");
         updateWidgets();
     }
@@ -378,6 +404,7 @@ public class StepService extends Service implements SensorEventListener {
         prefs().edit().putBoolean("running", true).apply();
         startForegroundCompat(false); // no GPS route auto-restart after saver
         scheduleAutoPauseCheck();
+        Diagnostics.log(this, "حالت ذخیره باتری خاموش شد؛ شمارش ادامه پیدا کرد");
         toastFa("حالت ذخیره باتری خاموش شد؛ شمارش قدم ادامه دارد 👟");
         updateWidgets();
     }
@@ -394,6 +421,8 @@ public class StepService extends Service implements SensorEventListener {
         detector.reset();
         prefs().edit().remove("goal_notified_day")
                 .remove("record_notified_day").apply();
+        lastDiagSteps = 0;
+        Diagnostics.log(this, "قدم‌های امروز صفر شد");
         NotificationManager nm = (NotificationManager)
                 getSystemService(NOTIFICATION_SERVICE);
         if (nm != null && (running
@@ -410,7 +439,8 @@ public class StepService extends Service implements SensorEventListener {
                     && Features.autoPauseDue(lastStepAtMs, System.currentTimeMillis(), 5)) {
                 notifySimple(3, "شمارش خودکار متوقف شد",
                         "۵ دقیقه قدمی ثبت نشد؛ برای ادامه برنامه را باز کن یا دکمه شروع را بزن.");
-                stopCounting(true);
+                stopCounting(true,
+                        "شمارش خودکار متوقف شد؛ ۵ دقیقه قدمی ثبت نشد");
                 stopSelf();
                 return;
             }
@@ -474,6 +504,10 @@ public class StepService extends Service implements SensorEventListener {
      *  when the system destroys the service: recovery stays armed so a
      *  sticky restart picks up where the hardware counter left off. */
     private void stopCounting(boolean deliberate) {
+        stopCounting(deliberate, null);
+    }
+
+    private void stopCounting(boolean deliberate, String reasonFa) {
         releaseWakeLock();
         stopRouteRecording();
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
@@ -483,8 +517,11 @@ public class StepService extends Service implements SensorEventListener {
             try { Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false); }
             catch (Throwable ignored) {}
         }
+        boolean wasRunning = running;
         running = false;
         prefs().edit().putBoolean("running", false).apply();
+        if (reasonFa != null && wasRunning)
+            Diagnostics.log(this, reasonFa + " — قدم امروز: " + todaySteps);
         updateWidgets();
     }
 
@@ -493,6 +530,11 @@ public class StepService extends Service implements SensorEventListener {
             try { unregisterReceiver(powerSaveReceiver); } catch (Exception ignored) {}
             powerSaveReceiver = null;
         }
+        // system kill (not manual): recovery stays armed; say so in log
+        if (running && !manualPause(this))
+            Diagnostics.log(this, "برنامه توسط گوشی بسته شد؛ قدم‌های سنسور"
+                    + " هنگام باز شدن بعدی بازیابی می‌شود — قدم امروز: "
+                    + todaySteps);
         stopCounting(manualPause(this));
         super.onDestroy();
     }
@@ -509,6 +551,8 @@ public class StepService extends Service implements SensorEventListener {
             refreshPrevBest();
         }
         long delta = 0;
+        boolean wasRecovered = session.wasRecovered();
+        float rawValue = usingStepSensor ? e.values[0] : -1;
         if (usingStepSensor) {
             float before = session.baseline();
             delta = session.onValue(day, e.values[0]);
@@ -533,6 +577,22 @@ public class StepService extends Service implements SensorEventListener {
             todaySteps = beforeSteps + delta; // keep UI honest; DB retries next step
         }
         lastStepAtMs = System.currentTimeMillis();
+        try {
+            if (wasRecovered && delta > 0)
+                Diagnostics.log(this, "بازیابی انجام شد: " + delta
+                        + " قدم از زمانی که برنامه بسته بود برگشت");
+            long nowMs = System.currentTimeMillis();
+            if (Diagnostics.shouldLogSteps(lastDiagSteps, todaySteps,
+                    lastDiagMs, nowMs)) {
+                lastDiagSteps = todaySteps;
+                lastDiagMs = nowMs;
+                Diagnostics.log(this, usingStepSensor
+                        ? "سنسور: عدد خام " + (long) rawValue
+                                + "، مبنا " + (long) session.baseline()
+                                + "، قدم امروز " + todaySteps
+                        : "شتاب‌سنج: قدم امروز " + todaySteps);
+            }
+        } catch (Throwable ignored) { /* logging never stops counting */ }
         try { prefs().edit().putLong("last_step_at", lastStepAtMs).apply(); }
         catch (Throwable ignored) {}
         try { afterSteps(beforeSteps); } catch (Throwable ignored) {}
@@ -546,6 +606,7 @@ public class StepService extends Service implements SensorEventListener {
                 && prefs().getBoolean("goal_notif", true)
                 && prefs().getLong("goal_notified_day", -1) != currentDay) {
             prefs().edit().putLong("goal_notified_day", currentDay).apply();
+            Diagnostics.log(this, "به هدف امروز رسیدی: " + todaySteps + " قدم");
             notifySimple(2, "🎉 به هدف امروز رسیدی!",
                     Fa.num(todaySteps) + " قدم — آفرین، ادامه بده!");
             int streak = Features.currentStreak(
@@ -590,7 +651,19 @@ public class StepService extends Service implements SensorEventListener {
         try {
             PedometerWidget.refreshAll(this);
             PedometerWidgetLarge.refreshAll(this);
-        } catch (Throwable ignored) { /* widget trouble must not kill counting */ }
+            logWidgetOk();
+        } catch (Throwable t) {
+            Diagnostics.log(this, "به‌روزرسانی ویجت انجام نشد ("
+                    + t.getClass().getSimpleName() + ")");
+        }
+    }
+
+    private void logWidgetOk() {
+        long now = System.currentTimeMillis();
+        if (Diagnostics.shouldLogWidgetOk(lastWidgetOkLogMs, now)) {
+            lastWidgetOkLogMs = now;
+            Diagnostics.log(this, "ویجت به‌روز شد — قدم امروز: " + todaySteps);
+        }
     }
 
     /** Step-driven refresh, throttled to ~5s so the widget number is

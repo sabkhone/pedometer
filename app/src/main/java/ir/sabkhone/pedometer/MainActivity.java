@@ -1389,6 +1389,7 @@ public class MainActivity extends Activity {
         LinearLayout permBody = settingsSection("🔐 دسترسی‌ها");
         LinearLayout backupBody = settingsSection("💾 پشتیبان‌گیری و گوگل");
         LinearLayout updateBody = settingsSection("🔄 به‌روزرسانی و درباره برنامه");
+        LinearLayout diagBody = settingsSection("🩺 گزارش آزمایش");
         privacyBody.addView(privacyCard());
 
         // --- theme picker (live switch, persisted) ---
@@ -2021,6 +2022,67 @@ public class MainActivity extends Activity {
                 + "MART PRODUCTION، Kamil Szerlag، Lukas Blazek، Frans van Heerden، "
                 + "Annushka Ahuja، Dario Fernandez Ruz و Maël BALLAND", 11, MUTED, false));
         updateBody.addView(uCard);
+
+        // --- diagnostics: why counting works / does not (v0.1.22) ---
+        LinearLayout dCard = card();
+        dCard.addView(tv("🩺 گزارش آزمایش", 18, TEAL_DARK, true));
+        dCard.addView(tv("اگر قدم‌شمار گاهی نمی‌شمارد، این گزارش نشان می‌دهد"
+                + " چرا: سنسور گوشی، وضعیت شمارش، اجازه‌ها و رویدادهای اخیر"
+                + " (شروع و توقف شمارش و علتشان).", 13, MUTED, false));
+        dCard.addView(tv(diagStatus(), 13, TEAL_DARK, false));
+        Button diagRefresh = bigButton("🔄 تازه کردن وضعیت", TEAL);
+        diagRefresh.setOnClickListener(v -> {
+            rerenderPreservingScroll();
+            toast("وضعیت تازه شد ✅");
+        });
+        dCard.addView(diagRefresh);
+        Button diagCopy = bigButton("📋 کپی گزارش", TEAL_DARK);
+        diagCopy.setOnClickListener(v -> {
+            try {
+                android.content.ClipboardManager cm =
+                        (android.content.ClipboardManager)
+                                getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "گزارش آزمایش قدم‌شمار", diagReport()));
+                toast("گزارش کپی شد ✅ حالا هرجا خواستی بچسبانش");
+            } catch (Exception e) {
+                toast("کپی گزارش انجام نشد؛ دکمه فرستادن را بزن");
+            }
+        });
+        dCard.addView(diagCopy);
+        Button diagShare = bigButton("📤 فرستادن گزارش", CORAL);
+        diagShare.setOnClickListener(v -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_SUBJECT, "گزارش آزمایش قدم‌شمار");
+                i.putExtra(Intent.EXTRA_TEXT, diagReport());
+                startActivity(Intent.createChooser(i, "فرستادن گزارش آزمایش"));
+            } catch (Exception e) {
+                toast("برنامه‌ای برای فرستادن پیدا نشد؛ دکمه کپی را بزن");
+            }
+        });
+        dCard.addView(diagShare);
+        dCard.addView(caption("این گزارش فقط روی گوشی توست و تا خودت نفرستی"
+                + " جایی نمی‌رود؛ مشخصات بدنی، مسیر و حساب گوگل داخلش نیست،"
+                + " فقط وضعیت شمارش و رویدادهای اخیرش است."));
+        diagBody.addView(dCard);
+    }
+
+    private String diagStatus() {
+        return Diagnostics.statusFa(this, StepService.running,
+                StepService.manualPause(this),
+                getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .getBoolean(StepService.PREF_PAUSED_BY_SAVER, false),
+                StepService.todaySteps, StepService.powerSaveOn(this));
+    }
+
+    private String diagReport() {
+        return Diagnostics.buildReport(this, StepService.running,
+                StepService.manualPause(this),
+                getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .getBoolean(StepService.PREF_PAUSED_BY_SAVER, false),
+                StepService.todaySteps, StepService.powerSaveOn(this));
     }
 
     @Override protected void onActivityResult(int req, int result, Intent data) {
