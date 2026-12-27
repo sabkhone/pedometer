@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Realistic-style screenshot mockups for pedometer v0.1.3 (renders, not phone photos)."""
+"""Screenshot mockups for pedometer v0.1.4 with the real sunrise photo (UI renders, not phone photos)."""
 import os, math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -28,7 +28,26 @@ def athlete(d,cx,ground,s,ink=(46,42,51),soft=(74,68,83),shirt=(255,122,147),sho
     d.line([(hip[0]-27*s,ground-6*s),(hip[0]-6*s,ground-6*s)],fill=shoe,width=int(9*s))
     d.ellipse([head[0]-14.5*s,head[1]-14.5*s,head[0]+14.5*s,head[1]+14.5*s],fill=ink)
     d.line([(head[0]+3*s,head[1]-11*s),(head[0]+27*s,head[1]-7*s)],fill=shirt,width=int(5.5*s))
+PHOTO = Image.open(f"{BASE}/app/src/main/assets/sunrise-walk.jpg").convert("RGB")
+def photo_cover(W,H,focus_y=0.5):
+    scale=max(W/PHOTO.width,H/PHOTO.height)
+    im=PHOTO.resize((int(PHOTO.width*scale)+1,int(PHOTO.height*scale)+1),Image.LANCZOS)
+    x=(im.width-W)//2; y=int((im.height-H)*focus_y)
+    return im.crop((x,y,x+W,y+H))
+def photo_rounded(img,box,radius,focus_y=0.5):
+    w,h=box[2]-box[0],box[3]-box[1]
+    ph=photo_cover(w,h,focus_y)
+    mask=Image.new("L",(w,h),0); ImageDraw.Draw(mask).rounded_rectangle([0,0,w,h],radius,fill=255)
+    img.paste(ph,(box[0],box[1]),mask)
 def scene(W=540,H=1080,dark=False):
+    img=photo_cover(W,H)
+    ov=Image.new("RGBA",(W,H),(0,0,0,0)); od=ImageDraw.Draw(ov)
+    for y in range(H):
+        a=int(120*max(0,1-y/(H*0.4))) + int(90*max(0,(y-H*0.75)/(H*0.25)))
+        od.line([(0,y),(W,y)],fill=(20,16,10,min(a,160)))
+    img.paste(Image.alpha_composite(img.convert("RGBA"),ov).convert("RGB"),(0,0))
+    return img
+def scene_drawn_unused(W=540,H=1080,dark=False):
     img=Image.new("RGB",(W,H))
     if dark: vgrad(img,(14,22,38),(74,58,94),0,int(H*0.72))
     else: vgrad(img,(127,178,217),(247,223,192),0,int(H*0.72))
@@ -61,7 +80,8 @@ THEMES={
 def header(img,t,title,sub):
     W=img.width; d=ImageDraw.Draw(img)
     for y in range(190): d.line([(0,y),(W,y)],fill=lerp(t["pri"],t["sec"],y/190))
-    athlete(d,86,168,0.62,ink=(255,255,255),soft=(230,230,240),shirt=(255,255,255),shoe=(255,255,255))
+    photo_rounded(img,[30,34,118,160],22,0.45)
+    d=ImageDraw.Draw(img)
     text(d,(W-36,74),title,44,(255,255,255),True,"rm")
     text(d,(W-36,132),sub,26,(255,255,255),False,"rm")
     return d
@@ -83,7 +103,7 @@ def nav(d,t,active):
 
 def splash(path):
     img=scene(); d=ImageDraw.Draw(img)
-    text(d,(270,96),"قدم‌شمار",54,(74,44,58),True)
+    text(d,(270,96),"قدم‌شمار",54,(255,255,255),True)
     d.rounded_rectangle([36,150,504,386],32,fill=(255,255,255))
     text(d,(270,226),"تو پای به راه در نه و هیچ مپرس",29,(74,44,58),True)
     text(d,(270,282),"خود راه بگویدت که چون باید رفت",29,(74,44,58),True)
@@ -92,9 +112,10 @@ def splash(path):
 def home(path,theme="ocean"):
     t=THEMES[theme]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"قدم‌شمار","قدم‌هایت را بشمار، کالری بسوزان")
     card(d,t,[36,216,504,700])
-    athlete(d,270,430,1.05,ink=t["text"],soft=t["muted"],shirt=t["pri"],shoe=t["acc"])
-    text(d,(270,462),"نصف راه را رفتی، ادامه بده",27,t["text"],True)
-    cx,cy,r=270,592,92
+    photo_rounded(img,[56,232,484,408],24,0.55)
+    d=ImageDraw.Draw(img)
+    text(d,(270,438),"نصف راه را رفتی، ادامه بده",27,t["text"],True)
+    cx,cy,r=270,580,88
     d.ellipse([cx-r,cy-r,cx+r,cy+r],outline=t["soft"],width=24)
     d.arc([cx-r,cy-r,cx+r,cy+r],-90,-90+360*0.72,fill=t["pri"],width=24)
     text(d,(cx,cy-18),"۷٬۲۴۰",52,t["text"],True)

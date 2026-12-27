@@ -5,7 +5,25 @@ public final class Themes {
     private Themes() {}
 
     public static final String PREF_KEY = "theme_id";
+    /** true once the user picks a theme manually in settings. */
+    public static final String PREF_MANUAL = "theme_manual";
     public static final String DEFAULT_ID = "pastel";
+    /** First-run defaults by gender: masculine blue / feminine pastel.
+     *  Only a starting point — manual choice in settings always wins. */
+    public static final String MALE_DEFAULT_ID = "ocean";
+    public static final String FEMALE_DEFAULT_ID = "pastel";
+
+    public static String defaultIdForGender(boolean male) {
+        return male ? MALE_DEFAULT_ID : FEMALE_DEFAULT_ID;
+    }
+
+    /** Theme to apply after profile save: gender default unless the user
+     *  has manually chosen a theme (then keep theirs). */
+    public static String resolveAfterProfileSave(boolean male, boolean manualChosen,
+                                                 String currentId) {
+        if (manualChosen && isValidId(currentId)) return currentId;
+        return defaultIdForGender(male);
+    }
 
     public static final class Theme {
         public final String id, nameFa;

@@ -160,10 +160,25 @@ public class TestMain {
         check("update repo", UpdateChecker.latestReleaseUrl()
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
         check("google not configured yet", !GoogleAuth.isConfigured());
-        check("current version 0.1.3", UpdateChecker.CURRENT_VERSION.equals("0.1.3"));
+        check("current version 0.1.4", UpdateChecker.CURRENT_VERSION.equals("0.1.4"));
+        // default theme by gender (manual choice always wins)
+        check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
+        check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
+        check("first save male applies ocean",
+                Themes.resolveAfterProfileSave(true, false, "pastel").equals("ocean"));
+        check("first save female applies pastel",
+                Themes.resolveAfterProfileSave(false, false, "ocean").equals("pastel"));
+        check("manual theme kept for male",
+                Themes.resolveAfterProfileSave(true, true, "night").equals("night"));
+        check("manual theme kept for female",
+                Themes.resolveAfterProfileSave(false, true, "sunset").equals("sunset"));
+        check("gender change without manual re-applies",
+                Themes.resolveAfterProfileSave(false, false, "ocean").equals("pastel"));
+        check("invalid manual id falls back to gender default",
+                Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.3", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.4", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.4", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.5", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"

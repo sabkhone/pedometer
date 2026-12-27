@@ -66,8 +66,12 @@ public class MainActivity extends Activity {
     }
 
     private void loadTheme() {
-        theme = Themes.byId(getSharedPreferences("pedometer", MODE_PRIVATE)
-                .getString(Themes.PREF_KEY, Themes.DEFAULT_ID));
+        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+        // Before 0.1.4 only the manual picker wrote theme_id, so an existing
+        // value with no manual flag is a manual choice: protect it.
+        if (prefs.contains(Themes.PREF_KEY) && !prefs.contains(Themes.PREF_MANUAL))
+            prefs.edit().putBoolean(Themes.PREF_MANUAL, true).apply();
+        theme = Themes.byId(prefs.getString(Themes.PREF_KEY, Themes.DEFAULT_ID));
         applyThemeColors();
     }
 
@@ -109,7 +113,7 @@ public class MainActivity extends Activity {
     }
 
 
-    // ---------- splash: athlete illustration + motivational quote ----------
+    // ---------- splash: sunrise walking photo + motivational quote ----------
     private void showSplash() {
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
         long launches = prefs.getLong("launch_count", 0) + 1;
@@ -121,15 +125,15 @@ public class MainActivity extends Activity {
         Quotes.Quote quote = Quotes.choose(cached, launches, epochDay);
 
         FrameLayout overlay = new FrameLayout(this);
-        SplashArtView splashArt = new SplashArtView(this);
-        splashArt.theme = theme;
+        PhotoView splashArt = new PhotoView(this);
+        splashArt.gradientOverlay = true;
         overlay.addView(splashArt,
                 new FrameLayout.LayoutParams(-1, -1));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(28), dp(40), dp(28), dp(24));
-        TextView title = tv("قدم‌شمار 👣", 30, TEAL_DARK, true);
+        TextView title = tv("قدم‌شمار 👣", 30, Color.WHITE, true);
         title.setGravity(Gravity.CENTER);
         box.addView(title);
         LinearLayout cardBox = new LinearLayout(this);
@@ -151,7 +155,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(18);
         box.addView(cardBox, lp);
-        TextView hint = tv("برای ورود، روی صفحه بزن", 13, MUTED, false);
+        TextView hint = tv("برای ورود، روی صفحه بزن", 13, Color.WHITE, true);
         hint.setGravity(Gravity.CENTER);
         box.addView(hint);
         overlay.addView(box, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
@@ -206,9 +210,9 @@ public class MainActivity extends Activity {
         float hr = dp(28);
         g.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
         header.setBackground(g);
-        MascotView mascot = new MascotView(this);
-        mascot.mood = 1;
-        header.addView(mascot, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        PhotoView headerPhoto = new PhotoView(this);
+        headerPhoto.cornerRadius = dp(20);
+        header.addView(headerPhoto, new LinearLayout.LayoutParams(dp(64), dp(76)));
         LinearLayout headerText = new LinearLayout(this);
         headerText.setOrientation(LinearLayout.VERTICAL);
         headerText.setPadding(dp(6), 0, 0, 0);
@@ -268,12 +272,12 @@ public class MainActivity extends Activity {
         long steps = db.stepsOn(today);
 
         LinearLayout card = card();
-        MascotView mascot = new MascotView(this);
         int goal = StepService.savedGoal(this);
-        mascot.mood = steps >= goal ? 2 : (steps > 0 ? 1 : 0);
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(120), dp(120));
-        mp.gravity = Gravity.CENTER_HORIZONTAL;
-        card.addView(mascot, mp);
+        PhotoView homePhoto = new PhotoView(this);
+        homePhoto.cornerRadius = dp(24);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, dp(170));
+        mp.bottomMargin = dp(10);
+        card.addView(homePhoto, mp);
         TextView cheer = tv(steps >= goal ? "آفرین! امروز به هدف رسیدی 🎉"
                 : steps >= goal / 2 ? "نصف راه را رفتی، ادامه بده 💪"
                 : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو"
@@ -699,6 +703,15 @@ public class MainActivity extends Activity {
             if (!p.isValid()) { toast("عددها را درست وارد کن (قد، وزن و سن)"); return; }
             profile = p;
             db.saveProfile(p);
+            SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+            boolean manual = prefs.getBoolean(Themes.PREF_MANUAL, false);
+            String resolved = Themes.resolveAfterProfileSave(p.male, manual, theme.id);
+            if (!resolved.equals(theme.id)) {
+                theme = Themes.byId(resolved);
+                applyThemeColors();
+                prefs.edit().putString(Themes.PREF_KEY, resolved)
+                        .putBoolean(Themes.PREF_MANUAL, false).apply();
+            }
             toast("ذخیره شد ✅ طول قدم تو حدود " + Fa.num(p.strideMeters() * 100, 0) + " سانتی‌متر است");
             tab = 0; buildShell();
         });
@@ -749,7 +762,8 @@ public class MainActivity extends Activity {
                 theme = t;
                 applyThemeColors();
                 getSharedPreferences("pedometer", MODE_PRIVATE).edit()
-                        .putString(Themes.PREF_KEY, t.id).apply();
+                        .putString(Themes.PREF_KEY, t.id)
+                        .putBoolean(Themes.PREF_MANUAL, true).apply();
                 PedometerWidget.refreshAll(this);
                 buildShell(); // live re-render in the new theme, stays on settings tab
                 toast("پوسته «" + t.nameFa + "» فعال شد");
@@ -1048,6 +1062,8 @@ public class MainActivity extends Activity {
             } catch (Exception e) { toast("مرورگر پیدا نشد"); }
         });
         uCard.addView(credit);
+        uCard.addView(tv("عکس صفحه ورود: تصویر واقع‌گرایانه پیاده‌روی هنگام طلوع، "
+                + "ساخته‌شده برای sabkhone", 11, MUTED, false));
         content.addView(uCard);
     }
 
