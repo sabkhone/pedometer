@@ -15,7 +15,8 @@ public final class UpdateChecker {
     // ====== تنظیم مخزن به‌روزرسانی (تنها جای تغییر) ======
     public static final String GITHUB_OWNER = "sabkhone";
     public static final String GITHUB_REPO = "pedometer";
-    public static final String CURRENT_VERSION = "0.1.1";
+    public static final String CURRENT_VERSION = "0.1.2";
+    public static final String GITHUB_PROFILE_URL = "https://github.com/sabkhone";
     // =====================================================
 
     public static String latestReleaseUrl() {

@@ -160,9 +160,10 @@ public class TestMain {
         check("update repo", UpdateChecker.latestReleaseUrl()
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
         check("google not configured yet", !GoogleAuth.isConfigured());
-        check("current version 0.1.1", UpdateChecker.CURRENT_VERSION.equals("0.1.1"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.1", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.2", UpdateChecker.CURRENT_VERSION));
+        check("current version 0.1.2", UpdateChecker.CURRENT_VERSION.equals("0.1.2"));
+        check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.2", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.3", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
@@ -172,6 +173,24 @@ public class TestMain {
         check("release apk asset picked", rel != null && rel.apkUrl != null
                 && rel.apkUrl.endsWith(".apk"));
         check("google explanation mentions password", GoogleAuth.explanationFa().contains("رمز"));
+
+
+        // --- motivational quotes (splash) ---
+        Quotes.Quote zq = Quotes.parseZenQuotes(
+                "[{\"q\":\"Walk on.\",\"a\":\"Some One\",\"h\":\"<blockquote>x</blockquote>\"}]");
+        check("zenquotes parse text", zq != null && zq.text.equals("Walk on."));
+        check("zenquotes parse author", zq != null && zq.author.equals("Some One"));
+        check("zenquotes bad json null", Quotes.parseZenQuotes("not json") == null);
+        check("zenquotes empty null", Quotes.parseZenQuotes(null) == null);
+        check("persian quote never empty", !Quotes.persianForDay(20000).text.isEmpty());
+        check("persian quote rotates", !Quotes.persianForDay(20000).text
+                .equals(Quotes.persianForDay(20001).text));
+        check("choose fallback without cache",
+                Quotes.choose(null, 2, 20000).text.equals(Quotes.persianForDay(20000).text));
+        check("choose cached api on even launch",
+                Quotes.choose(zq, 2, 20000).text.equals("Walk on."));
+        check("choose persian on odd launch",
+                Quotes.choose(zq, 3, 20000).text.equals(Quotes.persianForDay(20000).text));
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);

@@ -23,6 +23,8 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.FrameLayout;
+import android.content.SharedPreferences;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -71,6 +73,7 @@ public class MainActivity extends Activity {
         buildShell();
         if (profile == null) { profile = Profile.defaults(); tab = 2; showTab(); }
         checkUpdateSilently();
+        showSplash();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -92,6 +95,84 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         if (ticker != null) ui.removeCallbacks(ticker);
+    }
+
+
+    // ---------- splash: athlete illustration + motivational quote ----------
+    private void showSplash() {
+        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+        long launches = prefs.getLong("launch_count", 0) + 1;
+        prefs.edit().putLong("launch_count", launches).apply();
+        String cachedText = prefs.getString("quote_text", "");
+        Quotes.Quote cached = cachedText.isEmpty() ? null
+                : new Quotes.Quote(cachedText, prefs.getString("quote_author", ""));
+        long epochDay = System.currentTimeMillis() / 86400000L;
+        Quotes.Quote quote = Quotes.choose(cached, launches, epochDay);
+
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.addView(new SplashArtView(this),
+                new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(28), dp(40), dp(28), dp(24));
+        TextView title = tv("قدم‌شمار 👣", 30, TEAL_DARK, true);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+        LinearLayout cardBox = new LinearLayout(this);
+        cardBox.setOrientation(LinearLayout.VERTICAL);
+        cardBox.setPadding(dp(20), dp(16), dp(20), dp(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(225, 255, 255, 255));
+        bg.setCornerRadius(dp(24));
+        cardBox.setBackground(bg);
+        TextView q = tv("«" + quote.text + "»", 21, TEAL_DARK, true);
+        q.setGravity(Gravity.CENTER);
+        cardBox.addView(q);
+        if (!quote.author.isEmpty()) {
+            TextView a = tv("— " + quote.author, 15, CORAL, true);
+            a.setGravity(Gravity.CENTER);
+            cardBox.addView(a);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(18);
+        box.addView(cardBox, lp);
+        TextView hint = tv("برای ورود، روی صفحه بزن", 13, MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        box.addView(hint);
+        overlay.addView(box, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        addContentView(overlay, new FrameLayout.LayoutParams(-1, -1));
+
+        Runnable dismiss = () -> {
+            if (overlay.getParent() != null)
+                ((android.view.ViewGroup) overlay.getParent()).removeView(overlay);
+        };
+        overlay.setOnClickListener(v -> { ui.removeCallbacks(dismiss); dismiss.run(); });
+        ui.postDelayed(dismiss, 2200);
+        fetchQuoteForNextLaunch(prefs);
+    }
+
+    /** Background fetch from ZenQuotes (free, no key); cached for a later launch. */
+    private void fetchQuoteForNextLaunch(SharedPreferences prefs) {
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(Quotes.API_URL).openConnection();
+                c.setConnectTimeout(4000);
+                c.setReadTimeout(4000);
+                c.setRequestProperty("User-Agent", "pedometer-android");
+                if (c.getResponseCode() != 200) return;
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader r = new BufferedReader(
+                        new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line);
+                }
+                Quotes.Quote q = Quotes.parseZenQuotes(sb.toString());
+                if (q != null && !q.text.isEmpty())
+                    prefs.edit().putString("quote_text", q.text)
+                            .putString("quote_author", q.author).apply();
+            } catch (Exception ignored) { /* offline: Persian fallback covers it */ }
+        }).start();
     }
 
     // ---------- shell ----------
@@ -481,8 +562,15 @@ public class MainActivity extends Activity {
         Button upd = bigButton("🔄 بررسی به‌روزرسانی", TEAL_DARK);
         upd.setOnClickListener(v -> checkUpdate(true));
         uCard.addView(upd);
-        uCard.addView(tv("نسخه " + Fa.digits(UpdateChecker.CURRENT_VERSION)
-                + " • ساخته sabkhone / pouriasoft", 12, MUTED, false));
+        uCard.addView(tv("نسخه " + Fa.digits(UpdateChecker.CURRENT_VERSION), 12, MUTED, false));
+        Button credit = bigButton("✍️ نوشته‌شده توسط sabkhone", CORAL);
+        credit.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(UpdateChecker.GITHUB_PROFILE_URL)));
+            } catch (Exception e) { toast("مرورگر پیدا نشد"); }
+        });
+        uCard.addView(credit);
         content.addView(uCard);
     }
 
