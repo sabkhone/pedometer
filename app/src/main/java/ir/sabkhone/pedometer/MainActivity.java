@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        CrashLog.install(this);
         db = Db.get(this);
         loadTheme();
         profile = db.loadProfile();
@@ -1747,6 +1748,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         if (ble != null) ble.disconnect();
         db.deleteAllData();
+        CrashLog.clear(this);
         getSharedPreferences("pedometer", MODE_PRIVATE).edit().clear().apply();
         deleteRecursive(new File(getFilesDir(), "tiles"));
         GoogleAuth.profilePhotoFile(this).delete(); // cached Google photo too

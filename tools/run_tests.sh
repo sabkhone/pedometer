@@ -25,5 +25,6 @@ javac -encoding UTF-8 -cp $HOME/workspace/tools/android-sdk/platforms/android-34
   app/src/main/java/ir/sabkhone/pedometer/WidgetSync.java \
   app/src/main/java/ir/sabkhone/pedometer/CounterSession.java \
   app/src/main/java/ir/sabkhone/pedometer/Diagnostics.java \
+  app/src/main/java/ir/sabkhone/pedometer/CrashLog.java \
   tests/TestMain.java
 java -cp build/test-classes TestMain

@@ -230,6 +230,17 @@ public final class Diagnostics {
                                   boolean backgroundAllowed,
                                   boolean activityAllowed,
                                   long todaySteps, List<String> logLines) {
+        return reportFa(version, model, android, sensor, state, batterySaverOn,
+                backgroundAllowed, activityAllowed, todaySteps, logLines, "");
+    }
+
+    public static String reportFa(String version, String model, String android,
+                                  String sensor, String state,
+                                  boolean batterySaverOn,
+                                  boolean backgroundAllowed,
+                                  boolean activityAllowed,
+                                  long todaySteps, List<String> logLines,
+                                  String crashRecord) {
         StringBuilder sb = new StringBuilder();
         sb.append("🩺 گزارش آزمایش قدم‌شمار\n");
         sb.append("نسخه برنامه: ").append(version).append('\n');
@@ -244,6 +255,7 @@ public final class Diagnostics {
                 .append('\n');
         sb.append("اجازه تشخیص فعالیت بدنی: ").append(yesNoFa(activityAllowed))
                 .append('\n');
+        sb.append(CrashLog.sectionFa(crashRecord)).append('\n');
         List<String> last = tail(logLines, REPORT_LINES);
         sb.append("\nرویدادهای اخیر (").append(last.size()).append(" خط آخر):\n");
         if (last.isEmpty()) sb.append("هنوز رویدادی ثبت نشده است.\n");
@@ -342,7 +354,8 @@ public final class Diagnostics {
                 + "\n"
                 + "اجازه اجرای پس‌زمینه: " + yesNoFa(backgroundAllowed(ctx))
                 + "\n"
-                + "اجازه تشخیص فعالیت بدنی: " + yesNoFa(activityAllowed(ctx));
+                + "اجازه تشخیص فعالیت بدنی: " + yesNoFa(activityAllowed(ctx))
+                + "\n" + CrashLog.sectionFa(CrashLog.lastRecord(ctx));
     }
 
     /** Full shareable report from live state. */
@@ -355,7 +368,8 @@ public final class Diagnostics {
                 sensorFa(hasStepSensor(ctx), hasAccelerometer(ctx)),
                 stateFa(running, manualPause, pausedBySaver, pausedByIdle(ctx)),
                 batterySaverOn, backgroundAllowed(ctx),
-                activityAllowed(ctx), todaySteps, lines(ctx));
+                activityAllowed(ctx), todaySteps, lines(ctx),
+                CrashLog.lastRecord(ctx));
     }
 
     private static boolean pausedByIdle(Context ctx) {

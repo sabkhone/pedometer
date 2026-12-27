@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.37", UpdateChecker.CURRENT_VERSION.equals("0.1.37"));
+        check("current version 0.1.38", UpdateChecker.CURRENT_VERSION.equals("0.1.38"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.37", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.38", UpdateChecker.CURRENT_VERSION));
         // v0.1.36: several updates pending -> offer latest directly,
         // never one by one; stale cache never offered
         StringBuilder relListJson = new StringBuilder("[");
@@ -447,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.38", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.39", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -750,26 +750,26 @@ public class TestMain {
         // widget/notification failure must not stop counting: the sensor
         // path persists first and guards side effects (source guard)
         try {
-            String svc = new String(java.nio.file.Files.readAllBytes(
+            String crashSvc = new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get(
                     "app/src/main/java/ir/sabkhone/pedometer/StepService.java")),
                     java.nio.charset.StandardCharsets.UTF_8);
-            int sensorAt = svc.indexOf("onSensorChanged");
-            int persistAt = svc.indexOf("addStepsWithBaseline", sensorAt);
-            int guardAt = svc.indexOf("catch (Throwable", persistAt);
+            int sensorAt = crashSvc.indexOf("onSensorChanged");
+            int persistAt = crashSvc.indexOf("addStepsWithBaseline", sensorAt);
+            int guardAt = crashSvc.indexOf("catch (Throwable", persistAt);
             check("sensor path persists then guards side effects",
                     sensorAt >= 0 && persistAt > sensorAt && guardAt > persistAt);
             check("deliberate stop clears recovery",
-                    svc.contains("stopCounting(true,"));
+                    crashSvc.contains("stopCounting(true,"));
             check("destroy keeps recovery armed",
-                    svc.contains("stopCounting(manualPause(this))"));
+                    crashSvc.contains("stopCounting(manualPause(this))"));
             // v0.1.35: idle auto-stop removed entirely — nothing may
             // enter idle pause; legacy resume path stays for migration
             check("no idle auto-stop entry point",
-                    !svc.contains("pauseForIdle")
-                            && !svc.contains("scheduleAutoPauseCheck"));
+                    !crashSvc.contains("pauseForIdle")
+                            && !crashSvc.contains("scheduleAutoPauseCheck"));
             check("legacy idle resume kept for migration",
-                    svc.contains("resumeFromIdle"));
+                    crashSvc.contains("resumeFromIdle"));
         } catch (Exception e) {
             check("sensor path persists then guards side effects", false);
         }
@@ -1368,6 +1368,51 @@ public class TestMain {
                             && !main.contains("StepService.todaySteps,"));
         } catch (Exception e) {
             check("update regression source guards", false);
+        }
+
+        // v0.1.38 crash record: format + report section + source guards
+        try {
+            NullPointerException npe = new NullPointerException("boom");
+            npe.setStackTrace(new StackTraceElement[]{
+                    new StackTraceElement("ir.sabkhone.pedometer.StepService",
+                            "startForegroundCompat", "StepService.java", 640),
+                    new StackTraceElement("android.app.Service", "onStart",
+                            "Service.java", 1)});
+            String rec = CrashLog.formatRecord(1798400000000L, "0.1.38",
+                    "main", npe);
+            check("crash record has version/thread/exception",
+                    rec.contains("0.1.38") && rec.contains("main")
+                            && rec.contains("NullPointerException")
+                            && rec.contains("boom"));
+            check("crash record keeps app frame only",
+                    rec.contains("StepService.startForegroundCompat:640")
+                            && !rec.contains("android.app.Service"));
+            check("crash record null-safe",
+                    CrashLog.formatRecord(0, null, null, null)
+                            .contains("خطای نامشخص"));
+            check("crash section empty is plain",
+                    CrashLog.sectionFa("").contains("خرابی ثبت نشده")
+                            && CrashLog.sectionFa(null).contains("خرابی ثبت نشده"));
+            check("crash section shows record",
+                    CrashLog.sectionFa(rec).startsWith("آخرین خرابی برنامه: ")
+                            && CrashLog.sectionFa(rec).contains("NullPointerException"));
+            String crashRep = Diagnostics.reportFa("0.1.38", "Jubiter M25", "14",
+                    "سنسور", "در حال شمارش", false, true, true, 44,
+                    java.util.Collections.emptyList(), rec);
+            check("report includes crash section + today preserved",
+                    crashRep.contains("آخرین خرابی برنامه")
+                            && crashRep.contains("قدم‌های امروز: 44"));
+            String crashSvc = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/StepService.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("fgs start guarded, sticky kept",
+                    crashSvc.contains("startForegroundCompat")
+                            && crashSvc.contains("stopSelf()")
+                            && crashSvc.contains("START_STICKY")
+                            && crashSvc.contains("CrashLog.install(this)"));
+        } catch (Exception e) {
+            check("crash record tests", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

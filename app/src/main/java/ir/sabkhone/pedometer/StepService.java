@@ -299,6 +299,7 @@ public class StepService extends Service implements SensorEventListener {
 
     @Override public void onCreate() {
         super.onCreate();
+        CrashLog.install(this);
         sm = (SensorManager) getSystemService(SENSOR_SERVICE);
         Sensor step = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
         usingStepSensor = step != null;
@@ -637,14 +638,30 @@ public class StepService extends Service implements SensorEventListener {
         prevBestOtherDays = best;
     }
 
+    /** Android 14 refuses a foreground type whose permission is missing
+     *  (health needs activity recognition, location needs location) and
+     *  the untyped fallback can throw too — that crash showed as
+     *  «قدم‌شمار has stopped» (v0.1.38). Try typed, then health-only,
+     *  then untyped; if all are refused, log plainly and stop self
+     *  inside the start window instead of crashing the process. */
     private void startForegroundCompat(boolean wantRoute) {
-        if (Build.VERSION.SDK_INT >= 29) {
-            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
-            if (wantRoute) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-            try { startForeground(1, buildNotification(), type); }
-            catch (Exception e) { startForeground(1, buildNotification()); }
-        } else {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
+                if (wantRoute) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                try { startForeground(1, buildNotification(), type); return; }
+                catch (Exception e) { /* fall through to health-only */ }
+                try {
+                    startForeground(1, buildNotification(),
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH);
+                    return;
+                } catch (Exception e) { /* fall through to untyped */ }
+            }
             startForeground(1, buildNotification());
+        } catch (Throwable t) {
+            Diagnostics.log(this, "شروع شمارش در پس‌زمینه از طرف گوشی رد شد؛ "
+                    + "اجازه تشخیص فعالیت بدنی را بررسی کن");
+            try { stopSelf(); } catch (Throwable ignored) {}
         }
     }
 

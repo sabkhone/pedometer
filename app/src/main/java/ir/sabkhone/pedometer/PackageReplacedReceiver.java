@@ -17,6 +17,15 @@ import android.os.Build;
  *  fallback and the log says so plainly. */
 public class PackageReplacedReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context ctx, Intent intent) {
+        CrashLog.install(ctx);
+        try { onReceiveGuarded(ctx, intent); }
+        catch (Throwable t) {
+            Diagnostics.log(ctx, "بعد از به‌روزرسانی خطایی پیش آمد؛ "
+                    + "با باز کردن برنامه شمارش ادامه پیدا می‌کند");
+        }
+    }
+
+    private void onReceiveGuarded(Context ctx, Intent intent) {
         if (intent == null
                 || !Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction()))
             return;
