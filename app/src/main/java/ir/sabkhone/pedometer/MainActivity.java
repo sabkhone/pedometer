@@ -50,6 +50,8 @@ public class MainActivity extends Activity {
     private Typeface font, fontBold;
     private Db db;
     private Profile profile;
+    /** True once a profile was saved (drives save vs update label). */
+    private boolean profileSaved = false;
     private LinearLayout content;
     private ScrollView scrollView;
     /** Settings accordion: title of the open section (session memory). */
@@ -116,6 +118,7 @@ public class MainActivity extends Activity {
         db = Db.get(this);
         loadTheme();
         profile = db.loadProfile();
+        profileSaved = profile != null;
         try {
             font = Typeface.createFromAsset(getAssets(), "fonts/Vazirmatn-Regular.ttf");
             fontBold = Typeface.createFromAsset(getAssets(), "fonts/Vazirmatn-Bold.ttf");
@@ -129,6 +132,7 @@ public class MainActivity extends Activity {
         buildShell();
         maybeAutoStartCounting();
         checkUpdateSilently();
+        maybeShowWhatsNewOnce();
         try { showSplash(); } catch (Exception ignored) { /* splash is decorative */ }
         if (getIntent() != null
                 && getIntent().getBooleanExtra(EXTRA_CONFIRM_RESET, false))
@@ -314,7 +318,7 @@ public class MainActivity extends Activity {
             item.setContentDescription(labels[i]);
             if (i == tab) {
                 GradientDrawable pill = new GradientDrawable();
-                pill.setCornerRadius(dp(22));
+                pill.setCornerRadius(dp(14));
                 pill.setColor(PINK_SOFT);
                 item.setBackground(pill);
             }
@@ -854,7 +858,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < modes.length; i++) {
             final int idx = i;
             Button b = new Button(this);
-            b.setText(modes[i]); b.setTypeface(font); b.setAllCaps(false); b.setTextSize(13);
+            b.setText(modes[i]); b.setTypeface(font); b.setAllCaps(false); b.setTextSize(12);
+            b.setMinWidth(0); b.setMinimumWidth(0);
             refreshSegStyle(b, i == reportMode);
             b.setOnClickListener(v -> { reportMode = idx; showTab(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -1011,7 +1016,8 @@ public class MainActivity extends Activity {
         EditText age = input("سن", Fa.num(profile.age));
         card.addView(height); card.addView(weight); card.addView(target); card.addView(age);
 
-        Button save = bigButton("💾 ذخیره مشخصات", CORAL);
+        final boolean wasSaved = profileSaved;
+        Button save = bigButton(Profile.saveButtonLabelFa(wasSaved), CORAL);
         save.setOnClickListener(v -> {
             double wIn = Fa.parse(weight.getText().toString(), 0);
             double tIn = Fa.parse(target.getText().toString(), 0);
@@ -1023,6 +1029,7 @@ public class MainActivity extends Activity {
             if (!p.isValid()) { toast("عددها را درست وارد کن (قد، وزن و سن)"); return; }
             profile = p;
             db.saveProfile(p);
+            profileSaved = true;
             SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
             boolean manual = prefs.getBoolean(Themes.PREF_MANUAL, false);
             String resolved = Themes.resolveAfterProfileSave(p.male, manual, theme.id);
@@ -1032,7 +1039,7 @@ public class MainActivity extends Activity {
                 prefs.edit().putString(Themes.PREF_KEY, resolved)
                         .putBoolean(Themes.PREF_MANUAL, false).apply();
             }
-            toast("ذخیره شد ✅ طول قدم تو حدود " + Fa.num(p.strideMeters() * 100, 0) + " سانتی‌متر است");
+            toast(Profile.savedToastFa(wasSaved) + " طول قدم تو حدود " + Fa.num(p.strideMeters() * 100, 0) + " سانتی‌متر است");
             tab = 0; buildShell();
             maybeAutoStartCounting();
         });
@@ -1122,7 +1129,8 @@ public class MainActivity extends Activity {
 
     private Button segButton(String label, boolean selected) {
         Button b = new Button(this);
-        b.setText(label); b.setTypeface(font); b.setAllCaps(false);
+        b.setText(label); b.setTypeface(font); b.setAllCaps(false); b.setTextSize(13);
+        b.setMinWidth(0); b.setMinimumWidth(0);
         refreshSegStyle(b, selected);
         return b;
     }
@@ -1138,7 +1146,10 @@ public class MainActivity extends Activity {
         b.setSingleLine(true);
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setMinHeight(dp(50));
-        b.setPadding(dp(8), dp(10), dp(8), dp(10));
+        b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setIncludeFontPadding(false);
+        b.setPadding(dp(4), dp(10), dp(4), dp(10));
+        autoFit(b, 10, 13);
         b.setElevation(dp(3));
         b.setStateListAnimator(null);
     }
@@ -1793,6 +1804,12 @@ public class MainActivity extends Activity {
                 + "آی‌پی گوشی‌ات را می‌بیند ولی داده شخصی‌ای فرستاده نمی‌شود. دانلود و "
                 + "نصب فقط با تأیید خودت است. همین بررسی هنگام باز کردن برنامه هم "
                 + "بی‌صدا انجام می‌شود."));
+        Button whatsNew = bigButton("🆕 تغییرات نسخه‌ها", TEAL);
+        whatsNew.setOnClickListener(v -> showChangelog(false));
+        uCard.addView(whatsNew);
+        uCard.addView(caption("فهرست تغییرهای هر نسخه از GitHub گرفته و روی گوشی "
+                + "ذخیره می‌شود تا آفلاین هم باز شود؛ GitHub آی‌پی گوشی‌ات را "
+                + "می‌بیند ولی داده شخصی‌ای فرستاده نمی‌شود."));
         uCard.addView(tv("نسخه " + Fa.digits(UpdateChecker.CURRENT_VERSION), 12, MUTED, false));
         Button credit = bigButton("✍️ نوشته‌شده توسط sabkhone", CORAL);
         credit.setOnClickListener(v -> {
@@ -1870,6 +1887,87 @@ public class MainActivity extends Activity {
     }
 
     // ---------- update ----------
+    /** «تغییرات نسخه‌ها»: fetch releases from GitHub, cache on-device,
+     *  show clean version/date/notes; offline falls back to the cache. */
+    private void showChangelog(boolean onlyLatest) {
+        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+        String cached = prefs.getString("changelog_cache", null);
+        if (cached != null && !cached.isEmpty())
+            presentChangelog(cached, true, onlyLatest);
+        else if (!onlyLatest)
+            toast("در حال گرفتن تغییرات نسخه‌ها…");
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(Changelog.releasesUrl(
+                        UpdateChecker.GITHUB_OWNER, UpdateChecker.GITHUB_REPO)).openConnection();
+                c.setRequestProperty("User-Agent", "pedometer-android");
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+                BufferedReader r = new BufferedReader(new InputStreamReader(
+                        c.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                String json = sb.toString();
+                if (Changelog.parseReleases(json).isEmpty()) throw new Exception("empty");
+                prefs.edit().putString("changelog_cache", json).apply();
+                if (cached == null || !cached.equals(json))
+                    ui.post(() -> presentChangelog(json, false, onlyLatest));
+            } catch (Exception e) {
+                if (cached == null || cached.isEmpty())
+                    ui.post(() -> { if (!onlyLatest) toast(
+                            "تغییرات نسخه‌ها گرفته نشد؛ اینترنت را بررسی کن و دوباره بزن"); });
+            }
+        }).start();
+    }
+
+    private void presentChangelog(String json, boolean fromCache, boolean onlyLatest) {
+        java.util.List<Changelog.Entry> entries = Changelog.parseReleases(json);
+        if (entries.isEmpty()) { if (!onlyLatest) toast("تغییراتی برای نمایش نیست"); return; }
+        if (onlyLatest) entries = entries.subList(0, 1);
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(14), dp(20), dp(14));
+        if (fromCache && !onlyLatest)
+            box.addView(tv("نسخه ذخیره‌شده روی گوشی است؛ اگر اینترنت وصل شود "
+                    + "خودش تازه می‌شود.", 11, MUTED, false));
+        for (Changelog.Entry e : entries) {
+            String head = "🆕 " + e.versionFa()
+                    + (e.dateFa().isEmpty() ? "" : "  •  " + e.dateFa());
+            TextView h = tv(head, 16, TEAL_DARK, true);
+            h.setPadding(0, dp(14), 0, dp(2));
+            box.addView(h);
+            if (!e.name.isEmpty() && !e.name.contains(e.tag))
+                box.addView(tv(e.name, 13, TEAL_DARK, true));
+            box.addView(tv(e.notes.isEmpty() ? "بهبودها و رفع اشکال‌های کوچک." : e.notes,
+                    13, TEAL_DARK, false));
+        }
+        sv.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle(onlyLatest ? "🆕 در این نسخه چه خبر است؟" : "🆕 تغییرات نسخه‌ها")
+                .setView(sv)
+                .setPositiveButton("باشه", null)
+                .show();
+    }
+
+    /** After an update installs, show the latest notes once. */
+    private void maybeShowWhatsNewOnce() {
+        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+        String seen = prefs.getString("whats_new_seen_version", null);
+        if (seen == null && !profileSaved) { // fresh install: nothing to announce
+            prefs.edit().putString("whats_new_seen_version",
+                    UpdateChecker.CURRENT_VERSION).apply();
+            return;
+        }
+        if (!seen.equals(UpdateChecker.CURRENT_VERSION)) {
+            prefs.edit().putString("whats_new_seen_version",
+                    UpdateChecker.CURRENT_VERSION).apply();
+            ui.postDelayed(() -> showChangelog(true), 5200); // after splash
+        }
+    }
+
     private void checkUpdateSilently() { checkUpdate(false); }
 
     private void checkUpdate(boolean manual) {
@@ -2041,25 +2139,40 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /** Shrink text to fit its box instead of spilling (API 26+; older
+     *  phones keep the base size, already chosen to fit). */
+    private void autoFit(TextView v, int minSp, int maxSp) {
+        if (Build.VERSION.SDK_INT >= 26)
+            v.setAutoSizeTextTypeUniformWithConfiguration(minSp, maxSp, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP);
+    }
+
     private LinearLayout statCard(String label, String value) {
         return statCard(label, value, CARD);
     }
 
     private LinearLayout statCard(String label, String value, int tint) {
         LinearLayout c = card();
+        // tight padding: card()'s 20dp sides starved 3-column stat boxes
+        // and big values spilled out (Pouria's Jupiter, v0.1.13)
+        c.setPadding(dp(6), dp(12), dp(6), dp(12));
         GradientDrawable tintBg = new GradientDrawable();
-        tintBg.setCornerRadius(dp(26));
+        tintBg.setCornerRadius(dp(16));
         tintBg.setColor(tint);
         c.setBackground(tintBg);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView v = tv(value, 20, TEAL_DARK, true);
+        TextView v = tv(value, 19, TEAL_DARK, true);
         v.setGravity(Gravity.CENTER);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
-        TextView l = tv(label, 12, MUTED, false);
+        v.setIncludeFontPadding(false);
+        autoFit(v, 11, 19);
+        TextView l = tv(label, 11, MUTED, false);
         l.setGravity(Gravity.CENTER);
         l.setSingleLine(true);
         l.setEllipsize(TextUtils.TruncateAt.END);
+        l.setIncludeFontPadding(false);
+        autoFit(l, 9, 11);
         c.addView(v); c.addView(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
         lp.setMargins(dp(4), dp(6), dp(4), dp(6));
@@ -2074,20 +2187,21 @@ public class MainActivity extends Activity {
                 ? Color.WHITE : Color.parseColor("#1A1A2E");
     }
 
-    /** Filled pill background: soft gradient, light rim, darker pressed. */
+    /** Modern rounded-rectangle button background (v0.1.14, was oval pill):
+     *  soft gradient, light rim, darker pressed. */
     private StateListDrawable pillBg(int color) {
         GradientDrawable normal = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{soften(color), color, darken(color)});
-        normal.setCornerRadius(dp(30));
+        normal.setCornerRadius(dp(16));
         normal.setStroke(dp(1), soften(color));
         GradientDrawable pressed = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{darken(color), darken(darken(color))});
-        pressed.setCornerRadius(dp(30));
+        pressed.setCornerRadius(dp(16));
         pressed.setStroke(dp(1), darken(color));
         GradientDrawable disabled = new GradientDrawable();
-        disabled.setCornerRadius(dp(30));
+        disabled.setCornerRadius(dp(16));
         disabled.setColor(MUTED);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
@@ -2108,8 +2222,11 @@ public class MainActivity extends Activity {
         b.setStateListAnimator(null);
         b.setLetterSpacing(0.01f);
         b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
         b.setMinHeight(dp(56));
-        b.setPadding(dp(18), dp(12), dp(18), dp(12));
+        b.setPadding(dp(14), dp(12), dp(14), dp(12));
+        autoFit(b, 12, 16);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(8), 0, dp(8));
         b.setLayoutParams(lp);

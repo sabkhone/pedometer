@@ -20,5 +20,6 @@ javac -encoding UTF-8 -cp $HOME/workspace/tools/android-sdk/platforms/android-34
   app/src/main/java/ir/sabkhone/pedometer/Plan.java \
   app/src/main/java/ir/sabkhone/pedometer/Route.java \
   app/src/main/java/ir/sabkhone/pedometer/Privacy.java \
+  app/src/main/java/ir/sabkhone/pedometer/Changelog.java \
   tests/TestMain.java
 java -cp build/test-classes TestMain

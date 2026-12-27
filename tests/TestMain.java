@@ -224,7 +224,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.13", UpdateChecker.CURRENT_VERSION.equals("0.1.13"));
+        check("current version 0.1.14", UpdateChecker.CURRENT_VERSION.equals("0.1.14"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -241,11 +241,39 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.13", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.14", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.activationStepsFa().contains("کنسول")
                         && !GoogleAuth.activationStepsFa().contains("Client ID"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.14", UpdateChecker.CURRENT_VERSION));
+        // v0.1.14: profile save vs update label
+        check("first save label", Profile.saveButtonLabelFa(false).contains("ذخیره مشخصات"));
+        check("update label after save", Profile.saveButtonLabelFa(true).contains("به‌روزرسانی مشخصات"));
+        check("update toast wording", Profile.savedToastFa(true).contains("به‌روز شد"));
+        // v0.1.14: changelog parse (multiple releases, nested assets,
+        // braces/quotes inside notes, markdown cleaned)
+        String clJson = "[{\"tag_name\":\"v0.1.14\",\"name\":\"قدم‌شمار ۰٫۱٫۱۴\","
+                + "\"published_at\":\"2026-12-27T20:00:00Z\","
+                + "\"body\":\"## تازه‌ها\\n- **دکمه‌ها** قشنگ‌تر شدند {واقعاً}\\n"
+                + "- [لینک](https://example.com) و `کد`\","
+                + "\"assets\":[{\"name\":\"a.apk\"}]},"
+                + "{\"tag_name\":\"v0.1.13\",\"name\":\"\","
+                + "\"published_at\":\"2026-12-27T19:00:00Z\",\"body\":\"رفع اشکال\"}]";
+        java.util.List<Changelog.Entry> cl = Changelog.parseReleases(clJson);
+        check("changelog two entries", cl.size() == 2);
+        check("changelog newest first", cl.get(0).tag.equals("v0.1.14"));
+        check("changelog version fa", cl.get(0).versionFa().equals("نسخه ۰٫۱٫۱۴"));
+        check("changelog date fa", cl.get(0).dateFa().equals("۲۰۲۶/۱۲/۲۷"));
+        check("changelog markdown cleaned", !cl.get(0).notes.contains("**")
+                && !cl.get(0).notes.contains("##") && !cl.get(0).notes.contains("`")
+                && cl.get(0).notes.contains("• دکمه‌ها قشنگ‌تر شدند")
+                && cl.get(0).notes.contains("لینک"));
+        check("changelog empty json", Changelog.parseReleases("[]").isEmpty());
+        check("changelog null json", Changelog.parseReleases(null).isEmpty());
+        check("changelog url", Changelog.releasesUrl("sabkhone", "pedometer")
+                .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
+        check("privacy mentions changelog fetch",
+                Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
+        check("next release newer", UpdateChecker.isNewer("v0.1.15", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"

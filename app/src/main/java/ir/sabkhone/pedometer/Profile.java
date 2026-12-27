@@ -19,6 +19,16 @@ public final class Profile {
 
     public static Profile defaults() { return new Profile(true, 175, 75, 35); }
 
+    /** Save-button label: first save vs updating an already-saved profile
+     *  (Pouria, 2026-12-27: after saving once it should say update). */
+    public static String saveButtonLabelFa(boolean alreadySaved) {
+        return alreadySaved ? "💾 به‌روزرسانی مشخصات" : "💾 ذخیره مشخصات";
+    }
+
+    public static String savedToastFa(boolean alreadySaved) {
+        return alreadySaved ? "مشخصات به‌روز شد ✅" : "ذخیره شد ✅";
+    }
+
     public boolean isValid() {
         return heightCm >= 80 && heightCm <= 250 && weightKg >= 20 && weightKg <= 300
                 && age >= 5 && age <= 120
