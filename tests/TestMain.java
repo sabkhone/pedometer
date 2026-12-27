@@ -213,7 +213,8 @@ public class TestMain {
         check("version same", UpdateChecker.compareVersions("v0.1.0", "0.1.0") == 0);
         check("update repo", UpdateChecker.latestReleaseUrl()
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
-        check("google not configured yet", !GoogleAuth.isConfigured());
+        check("google configured", GoogleAuth.isConfigured()
+                && GoogleAuth.CLIENT_ID.endsWith(".apps.googleusercontent.com"));
         check("picture url parsed", "https://lh3.googleusercontent.com/a/x=s96-c"
                 .equals(GoogleAuth.parsePictureUrl(
                         "{\"sub\":\"1\",\"picture\":\"https://lh3.googleusercontent.com/a/x=s96-c\"}")));
@@ -224,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.14", UpdateChecker.CURRENT_VERSION.equals("0.1.14"));
+        check("current version 0.1.15", UpdateChecker.CURRENT_VERSION.equals("0.1.15"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -241,10 +242,11 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.14", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.15", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
-                !GoogleAuth.activationStepsFa().contains("کنسول")
-                        && !GoogleAuth.activationStepsFa().contains("Client ID"));
+                !GoogleAuth.homeCardFa().contains("کنسول")
+                        && !GoogleAuth.homeCardFa().contains("Client ID")
+                        && !GoogleAuth.explanationFa().contains("کنسول"));
         // v0.1.14: profile save vs update label
         check("first save label", Profile.saveButtonLabelFa(false).contains("ذخیره مشخصات"));
         check("update label after save", Profile.saveButtonLabelFa(true).contains("به‌روزرسانی مشخصات"));
@@ -273,7 +275,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.15", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.16", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
@@ -283,6 +285,56 @@ public class TestMain {
         check("release apk asset picked", rel != null && rel.apkUrl != null
                 && rel.apkUrl.endsWith(".apk"));
         check("google explanation mentions password", GoogleAuth.explanationFa().contains("رمز"));
+        // v0.1.15: Google sign-in live — home prompt decision
+        check("home card when fresh", GoogleAuth.homePrompt(false, false)
+                == GoogleAuth.HomePrompt.CARD);
+        check("home chip after offline", GoogleAuth.homePrompt(false, true)
+                == GoogleAuth.HomePrompt.CHIP);
+        check("home nothing when signed in", GoogleAuth.homePrompt(true, false)
+                == GoogleAuth.HomePrompt.NONE);
+        check("signed in wins over offline", GoogleAuth.homePrompt(true, true)
+                == GoogleAuth.HomePrompt.NONE);
+        // userinfo parse: name/email/picture, unicode escapes, missing fields
+        String[] ui1 = GoogleAuth.parseUserinfo(
+                "{\"sub\":\"1\",\"name\":\"\\u067e\\u0648\\u0631\\u06cc\\u0627\","
+                + "\"email\":\"a@b.com\","
+                + "\"picture\":\"https://lh3.googleusercontent.com/a/x=s96-c\"}");
+        check("userinfo name unicode", ui1[0].equals("پوریا"));
+        check("userinfo email", ui1[1].equals("a@b.com"));
+        check("userinfo picture", ui1[2] != null && ui1[2].startsWith("https://"));
+        String[] ui2 = GoogleAuth.parseUserinfo("{\"sub\":\"1\"}");
+        check("userinfo missing fields empty",
+                ui2[0].isEmpty() && ui2[1].isEmpty() && ui2[2] == null);
+        String[] ui3 = GoogleAuth.parseUserinfo(null);
+        check("userinfo null safe", ui3[0].isEmpty() && ui3[2] == null);
+        // token response parse
+        String[] tok = GoogleAuth.parseTokenResponse(
+                "{\"access_token\":\"ya29.x\",\"expires_in\":3599,"
+                + "\"refresh_token\":\"1//0g\",\"scope\":\"openid\"}");
+        check("token access parsed", "ya29.x".equals(tok[0]));
+        check("token refresh parsed", "1//0g".equals(tok[1]));
+        check("token refresh may be absent", GoogleAuth.parseTokenResponse(
+                "{\"access_token\":\"ya29.y\"}")[1] == null);
+        // auth url: offline access + consent only when needed
+        String url1 = GoogleAuth.authUrl("CH", true);
+        check("auth url offline+consent", url1.contains("access_type=offline")
+                && url1.contains("prompt=consent")
+                && url1.contains("code_challenge=CH")
+                && url1.contains("drive.appdata"));
+        check("auth url no consent when refresh stored",
+                !GoogleAuth.authUrl("CH", false).contains("prompt="));
+        // error handling: plain Persian, no raw codes/jargon
+        check("oauth access_denied fa",
+                GoogleAuth.oauthErrorFa("access_denied").contains("لغو شد"));
+        check("oauth other error fa no jargon",
+                !GoogleAuth.oauthErrorFa("server_error").contains("server_error")
+                && GoogleAuth.oauthErrorFa("server_error").contains("انجام نشد"));
+        check("failure network fa", GoogleAuth.failureFa(
+                new java.net.UnknownHostException("x")).contains("اینترنت"));
+        check("failure denied fa no raw code", GoogleAuth.failureFa(
+                new Exception("google HTTP 403")).contains("اجازه نداد")
+                && !GoogleAuth.failureFa(new Exception("google HTTP 403"))
+                        .contains("403"));
 
 
         // --- motivational quotes (splash) ---
@@ -555,8 +607,10 @@ public class TestMain {
         check("privacy zenquotes", priv.contains("ZenQuotes"));
         check("privacy osm tiles", priv.contains("OpenStreetMap"));
         check("privacy routes not in backup", priv.contains("مسیرهای GPS داخلش نمی‌رود"));
-        check("privacy google inactive", priv.contains("ورود با گوگل")
-                && priv.contains("فعال نیست") && !GoogleAuth.isConfigured());
+        check("privacy google live and optional", priv.contains("ورود با گوگل فعال")
+                && priv.contains("کاملاً اختیاری") && GoogleAuth.isConfigured());
+        check("privacy google stored on device", priv.contains("کلید دسترسی")
+                && priv.contains("داخل فایل پشتیبان نمی‌رود"));
         check("privacy health connect not wired", priv.contains("Health Connect")
                 && priv.contains("وصل نیست"));
         check("privacy no push token", priv.contains("توکن پوش نداریم")

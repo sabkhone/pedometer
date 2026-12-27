@@ -123,13 +123,13 @@ public class MainActivity extends Activity {
             font = Typeface.createFromAsset(getAssets(), "fonts/Vazirmatn-Regular.ttf");
             fontBold = Typeface.createFromAsset(getAssets(), "fonts/Vazirmatn-Bold.ttf");
         } catch (Exception e) { font = Typeface.DEFAULT; fontBold = Typeface.DEFAULT_BOLD; }
-        handleOAuthRedirect(getIntent());
         // Fresh install: profile is null until the user saves it. Defaults
         // MUST be set before buildShell(), because buildShell() immediately
         // renders a tab and every tab dereferences profile (v0.1.9 crash:
         // buildShell ran first, showHome hit profile.calories() on null).
         if (profile == null) { profile = Profile.defaults(); tab = 3; }
         buildShell();
+        handleOAuthRedirect(getIntent());
         maybeAutoStartCounting();
         checkUpdateSilently();
         maybeShowWhatsNewOnce();
@@ -367,6 +367,7 @@ public class MainActivity extends Activity {
     private void showHome() {
         long today = Stats.todayEpochDay();
         long steps = db.stepsOn(today);
+        addGoogleHomePrompt();
 
         LinearLayout card = card();
         int goal = StepService.savedGoal(this);
@@ -512,6 +513,94 @@ public class MainActivity extends Activity {
                 + (StepService.routeEnabled(this)
                         ? "؛ مسیر GPS فقط هنگام شمارش و فقط روی گوشی ثبت می‌شود."
                         : " (GPS نیست؛ ثبت مسیر از تنظیمات قابل روشن کردن است).")));
+    }
+
+    /** Home Google prompt (Pouria's design 2026-12-27): sign-in card until
+     *  he signs in or chooses offline; after offline, only a small fixed
+     *  chip in the corner so sign-in stays easy to find; signed in, nothing. */
+    private void addGoogleHomePrompt() {
+        GoogleAuth.HomePrompt prompt = GoogleAuth.homePrompt(
+                GoogleAuth.isSignedIn(this), GoogleAuth.offlineChosen(this));
+        if (prompt == GoogleAuth.HomePrompt.NONE) return;
+        if (prompt == GoogleAuth.HomePrompt.CHIP) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.START);
+            Button chip = new Button(this);
+            chip.setText("🔐 گوگل");
+            chip.setTypeface(fontBold);
+            chip.setTextSize(13);
+            chip.setAllCaps(false);
+            int blue = Color.parseColor("#4285F4");
+            chip.setTextColor(onColor(blue));
+            chip.setBackground(pillBg(blue));
+            chip.setElevation(dp(4));
+            chip.setStateListAnimator(null);
+            chip.setMinHeight(dp(40));
+            chip.setPadding(dp(16), dp(6), dp(16), dp(6));
+            chip.setContentDescription("ورود با گوگل");
+            chip.setOnClickListener(v -> showGoogleSignInDialog());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, dp(2), 0, dp(2));
+            row.addView(chip, lp);
+            content.addView(row);
+            return;
+        }
+        LinearLayout gCard = card();
+        gCard.addView(tv("🔐 ورود با گوگل", 18, TEAL_DARK, true));
+        gCard.addView(tv(GoogleAuth.homeCardFa(), 13, MUTED, false));
+        Button signIn = bigButton("🔐 ورود با گوگل", Color.parseColor("#4285F4"));
+        signIn.setOnClickListener(v -> GoogleAuth.startSignIn(this));
+        gCard.addView(signIn);
+        gCard.addView(caption("مرورگر باز می‌شود و حسابت را از فهرست انتخاب "
+                + "می‌کنی؛ رمز داخل برنامه نوشته نمی‌شود و برنامه آن را نمی‌بیند."));
+        Button offline = bigButton("فعلاً آفلاین ادامه بده", ORANGE);
+        offline.setOnClickListener(v -> {
+            GoogleAuth.setOfflineChosen(this);
+            toast("باشه، آفلاین ادامه می‌دهی؛ دکمه کوچک گوگل گوشه صفحه خانه می‌ماند");
+            showTab();
+        });
+        gCard.addView(offline);
+        gCard.addView(caption("بدون گوگل هم شمارش و پشتیبان فایلی کامل کار "
+                + "می‌کنند؛ هر وقت خواستی از دکمه کوچک گوشه صفحه خانه وارد شو."));
+        content.addView(gCard);
+    }
+
+    private void showGoogleSignInDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("🔐 ورود با گوگل")
+                .setMessage(GoogleAuth.homeCardFa())
+                .setPositiveButton("ورود با گوگل", (d, w) -> GoogleAuth.startSignIn(this))
+                .setNegativeButton("بعداً", null)
+                .show();
+    }
+
+    /** Drive backup: refresh-token path when signed in, sign-in otherwise. */
+    private void driveBackupNow() {
+        if (!GoogleAuth.isSignedIn(this)) {
+            toast("اول با گوگل وارد شو");
+            GoogleAuth.startSignIn(this);
+            return;
+        }
+        toast("در حال ذخیره پشتیبان در گوگل‌درایو…");
+        final Profile snapshot = profile;
+        new Thread(() -> {
+            try {
+                String token = GoogleAuth.refreshAccessToken(this);
+                if (token == null) { // no refresh token stored: sign in again
+                    ui.post(() -> {
+                        toast("برای پشتیبان درایو یک بار دیگر وارد گوگل شو");
+                        GoogleAuth.startSignIn(this);
+                    });
+                    return;
+                }
+                GoogleAuth.uploadBackup(token, Backup.exportJson(snapshot, db.allDays()));
+                ui.post(() -> toast("پشتیبان در گوگل‌درایو ذخیره شد ✅"));
+            } catch (Exception e) {
+                ui.post(() -> toast("پشتیبان درایو انجام نشد؛ "
+                        + GoogleAuth.failureFa(e)));
+            }
+        }).start();
     }
 
     private void requestPermissionsThenStart() {
@@ -1175,7 +1264,7 @@ public class MainActivity extends Activity {
         Button wipe = bigButton("🗑️ حذف همه داده‌ها", CORAL);
         wipe.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("همه داده‌ها حذف شود؟")
-                .setMessage("قدم‌ها، پروفایل، مسیرهای GPS، ضربان قلب، آب، تنظیمات و "
+                .setMessage("قدم‌ها، پروفایل، مسیرهای GPS، ضربان قلب، آب، تنظیمات، حساب گوگل و "
                         + "نقشه‌های ذخیره‌شده از این گوشی پاک می‌شود و برگشتی ندارد. "
                         + "فایل‌هایی که قبلاً خروجی گرفته‌ای سر جایشان می‌مانند.")
                 .setPositiveButton("بله، همه را حذف کن", (d, w) -> deleteAllData())
@@ -1771,28 +1860,56 @@ public class MainActivity extends Activity {
         LinearLayout gCard = card();
         gCard.addView(tv("🔐 گوگل", 18, TEAL_DARK, true));
         gCard.addView(tv(GoogleAuth.explanationFa(), 12, MUTED, false));
-        Button signIn = bigButton("🔐 ورود با گوگل", Color.parseColor("#4285F4"));
-        signIn.setOnClickListener(v -> {
-            if (!GoogleAuth.isConfigured()) showInfo("ورود با گوگل", GoogleAuth.activationStepsFa());
-            else GoogleAuth.startSignIn(this);
-        });
-        gCard.addView(signIn);
-        gCard.addView(caption("در این نسخه فعال نیست و با زدنش فقط توضیح می‌آید؛ چیزی "
-                + "به گوگل فرستاده نمی‌شود و رمزت را برنامه هرگز نمی‌بیند. بعد از "
-                + "فعال‌سازی و اتصال، اگر حسابت عکس داشته باشد همان عکس بالای صفحه "
-                + "پروفایل می‌نشیند و فقط روی همین گوشی ذخیره می‌شود؛ اگر نداشت، "
-                + "عکس پیش‌فرض برنامه می‌ماند."));
-        Button driveBackup = bigButton("☁️ پشتیبان در گوگل‌درایو", Color.parseColor("#34A853"));
-        driveBackup.setOnClickListener(v -> {
-            if (!GoogleAuth.isConfigured()) showInfo("پشتیبان گوگل‌درایو", GoogleAuth.activationStepsFa());
-            else toast("اول با گوگل وارد شو");
-        });
-        gCard.addView(driveBackup);
-        gCard.addView(caption("در این نسخه فعال نیست؛ پشتیبان فایلی روی گوشی همین حالا "
-                + "کار می‌کند و فایل دست خودت می‌ماند."));
-        if (!GoogleAuth.isConfigured())
-            gCard.addView(tv("ورود گوگل در این نسخه هنوز فعال نیست و به‌زودی اضافه می‌شود؛ "
-                    + "برنامه بدون آن کامل کار می‌کند.", 12, MUTED, false));
+        if (GoogleAuth.isSignedIn(this)) {
+            String name = GoogleAuth.accountName(this);
+            String email = GoogleAuth.accountEmail(this);
+            gCard.addView(tv("✅ وارد شده‌ای"
+                    + (name.isEmpty() ? "" : ": " + name)
+                    + (email.isEmpty() ? "" : " (" + email + ")"),
+                    14, TEAL_DARK, true));
+            gCard.addView(caption("نام و ایمیل و عکس حسابت فقط روی همین گوشی "
+                    + "ذخیره شده تا بدانی با کدام حساب واردی و عکس بالای صفحه "
+                    + "پروفایل دیده شود؛ داخل فایل پشتیبان نمی‌رود."));
+            Button driveBackup = bigButton("☁️ پشتیبان در گوگل‌درایو",
+                    Color.parseColor("#34A853"));
+            driveBackup.setOnClickListener(v -> driveBackupNow());
+            gCard.addView(driveBackup);
+            gCard.addView(caption("پشتیبان قدم‌ها و مشخصات در پوشه خصوصی خود "
+                    + "برنامه در گوگل‌درایو خودت ذخیره می‌شود؛ مسیرهای GPS داخلش "
+                    + "نمی‌رود و بدون پرسیدن رمز انجام می‌شود."));
+            Button signOut = bigButton("🚪 خروج از حساب گوگل", CORAL);
+            signOut.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("از حساب گوگل خارج شوی؟")
+                    .setMessage("نام و ایمیل و عکس و اجازه دسترسی از این گوشی "
+                            + "پاک می‌شود و کارت ورود به صفحه خانه برمی‌گردد. "
+                            + "قدم‌ها و پشتیبان‌های قبلی در درایو دست نمی‌خورند.")
+                    .setPositiveButton("بله، خارج شو", (d, w) -> {
+                        GoogleAuth.signOut(this);
+                        toast("از حساب گوگل خارج شدی");
+                        rerenderPreservingScroll();
+                    })
+                    .setNegativeButton("نه", null)
+                    .show());
+            gCard.addView(signOut);
+            gCard.addView(caption("با خروج، برنامه آفلاین ادامه می‌دهد و هر وقت "
+                    + "خواستی دوباره وارد می‌شوی؛ چیزی از قدم‌هایت پاک نمی‌شود."));
+        } else {
+            Button signIn = bigButton("🔐 ورود با گوگل", Color.parseColor("#4285F4"));
+            signIn.setOnClickListener(v -> GoogleAuth.startSignIn(this));
+            gCard.addView(signIn);
+            gCard.addView(caption("مرورگر باز می‌شود و حسابت را از فهرست انتخاب "
+                    + "می‌کنی؛ رمز داخل برنامه نوشته نمی‌شود و برنامه آن را "
+                    + "نمی‌بیند. اگر حسابت عکس داشته باشد همان عکس بالای صفحه "
+                    + "پروفایل می‌نشیند و فقط روی همین گوشی ذخیره می‌شود؛ اگر "
+                    + "نداشت، عکس پیش‌فرض برنامه می‌ماند."));
+            Button driveBackup = bigButton("☁️ پشتیبان در گوگل‌درایو",
+                    Color.parseColor("#34A853"));
+            driveBackup.setOnClickListener(v -> driveBackupNow());
+            gCard.addView(driveBackup);
+            gCard.addView(caption("بعد از ورود، پشتیبان در پوشه خصوصی خود برنامه "
+                    + "در گوگل‌درایو خودت ذخیره می‌شود. پشتیبان فایلی روی گوشی "
+                    + "همین حالا هم کار می‌کند و فایل دست خودت می‌ماند."));
+        }
         backupBody.addView(gCard);
 
         LinearLayout uCard = card();
@@ -1872,16 +1989,41 @@ public class MainActivity extends Activity {
 
     private void handleOAuthRedirect(Intent intent) {
         if (intent == null || intent.getData() == null) return;
-        String code = intent.getData().getQueryParameter("code");
-        if (code == null || !GoogleAuth.isConfigured()) return;
+        Uri data = intent.getData();
+        if (!"ir.sabkhone.pedometer".equals(data.getScheme())) return;
+        String error = data.getQueryParameter("error");
+        if (error != null) {
+            toast(GoogleAuth.oauthErrorFa(error));
+            return;
+        }
+        String code = data.getQueryParameter("code");
+        if (code == null) return;
+        toast("در حال کامل کردن ورود گوگل…");
+        final Profile snapshot = profile == null ? Profile.defaults() : profile;
         new Thread(() -> {
             try {
-                String token = GoogleAuth.exchangeCode(code);
-                GoogleAuth.fetchProfilePhoto(token, GoogleAuth.profilePhotoFile(this));
-                GoogleAuth.uploadBackup(token, Backup.exportJson(profile, db.allDays()));
-                ui.post(() -> { toast("ورود گوگل و پشتیبان در درایو انجام شد ✅"); buildShell(); });
+                String token = GoogleAuth.exchangeCode(this, code);
+                String[] info = GoogleAuth.fetchAndStoreAccount(this, token);
+                GoogleAuth.downloadProfilePhoto(info[2],
+                        GoogleAuth.profilePhotoFile(this));
+                boolean backedUp = true;
+                try {
+                    GoogleAuth.uploadBackup(token,
+                            Backup.exportJson(snapshot, db.allDays()));
+                } catch (Exception e) { backedUp = false; }
+                final boolean ok = backedUp;
+                final String who = info[0].isEmpty() ? info[1] : info[0];
+                ui.post(() -> {
+                    toast(ok ? "ورود گوگل انجام شد ✅"
+                                    + (who.isEmpty() ? "" : " " + who)
+                                    + " و پشتیبان در درایو ذخیره شد"
+                            : "ورود گوگل انجام شد ✅ ولی پشتیبان درایو ذخیره نشد؛ "
+                                    + "از تنظیمات دوباره بزن");
+                    tab = 0;
+                    buildShell();
+                });
             } catch (Exception e) {
-                ui.post(() -> toast("ورود گوگل ناموفق بود: " + e.getMessage()));
+                ui.post(() -> toast(GoogleAuth.failureFa(e)));
             }
         }).start();
     }
