@@ -17,12 +17,23 @@ public class PedometerWidget extends AppWidgetProvider {
     }
 
     static void refreshAll(Context ctx) {
+      try {
         AppWidgetManager wm = AppWidgetManager.getInstance(ctx);
         int[] ids = wm.getAppWidgetIds(new ComponentName(ctx, PedometerWidget.class));
         for (int id : ids) updateOne(ctx, wm, id);
+      } catch (Throwable ignored) { /* widget must never crash callers */ }
     }
 
+    /** Never throws: fancy rendering, else the plain fallback widget. */
     static void updateOne(Context ctx, AppWidgetManager wm, int id) {
+        try {
+            updateOneFancy(ctx, wm, id);
+        } catch (Throwable e) {
+            WidgetFallback.update(ctx, wm, id);
+        }
+    }
+
+    private static void updateOneFancy(Context ctx, AppWidgetManager wm, int id) {
         Db db = Db.get(ctx);
         long steps = db.stepsOn(Stats.todayEpochDay());
         Profile p = db.loadProfile();
@@ -33,9 +44,13 @@ public class PedometerWidget extends AppWidgetProvider {
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_pedometer);
         // themed gradient + footprint trail, drawn as a bitmap (RemoteViews
         // cannot do per-theme gradients/shapes reliably)
-        rv.setImageViewBitmap(R.id.widget_bg_img, WidgetArt.background(theme));
-        rv.setImageViewBitmap(R.id.widget_progress_img,
-                WidgetArt.progressBar(Features.goalFraction(steps, goal), theme.accent));
+        try {
+            rv.setImageViewBitmap(R.id.widget_bg_img, WidgetArt.background(theme));
+            rv.setImageViewBitmap(R.id.widget_progress_img,
+                    WidgetArt.progressBar(Features.goalFraction(steps, goal), theme.accent));
+        } catch (Throwable ignored) {
+            // keep the layout's own drawable background; text still shows
+        }
         rv.setTextViewText(R.id.widget_steps, Fa.num(steps) + " قدم");
         rv.setTextViewText(R.id.widget_remaining, Features.remainingFa(steps, goal));
         rv.setTextViewText(R.id.widget_cal,

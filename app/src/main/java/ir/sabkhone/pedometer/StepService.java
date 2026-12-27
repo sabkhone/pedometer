@@ -127,8 +127,10 @@ public class StepService extends Service implements SensorEventListener {
     private final Runnable widgetFlush = () -> {
         widgetPending = false;
         lastWidgetMs = System.currentTimeMillis();
-        PedometerWidget.refreshAll(this);
-        PedometerWidgetLarge.refreshAll(this);
+        try {
+            PedometerWidget.refreshAll(this);
+            PedometerWidgetLarge.refreshAll(this);
+        } catch (Throwable ignored) { /* see updateWidgets */ }
     };
     // accelerometer mode only: some OEMs throttle/kill sensor delivery
     // with the screen off; a partial wakelock while counting keeps samples
@@ -509,8 +511,10 @@ public class StepService extends Service implements SensorEventListener {
         handler.removeCallbacks(widgetFlush);
         widgetPending = false;
         lastWidgetMs = System.currentTimeMillis();
-        PedometerWidget.refreshAll(this);
-        PedometerWidgetLarge.refreshAll(this);
+        try {
+            PedometerWidget.refreshAll(this);
+            PedometerWidgetLarge.refreshAll(this);
+        } catch (Throwable ignored) { /* widget trouble must not kill counting */ }
     }
 
     /** Step-driven refresh, throttled to ~5s so the widget number is

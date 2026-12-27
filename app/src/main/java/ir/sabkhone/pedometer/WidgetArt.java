@@ -15,10 +15,11 @@ import android.graphics.Shader;
 final class WidgetArt {
     private WidgetArt() {}
 
+
     /** Rounded diagonal gradient in the theme's header colors, with soft
      *  translucent circles and a trail of footprints for a bit of soul. */
     static Bitmap background(Themes.Theme theme) {
-        int w = 480, h = 320;
+        int w = WidgetBudget.BG_W, h = WidgetBudget.BG_H;
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -52,7 +53,7 @@ final class WidgetArt {
     /** Rounded progress bar: translucent track, white fill with a soft
      *  accent tip. fraction is clamped to 0..1 by the caller logic. */
     static Bitmap progressBar(double fraction, int accent) {
-        int w = 640, h = 40;
+        int w = WidgetBudget.PROGRESS_W, h = WidgetBudget.PROGRESS_H;
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

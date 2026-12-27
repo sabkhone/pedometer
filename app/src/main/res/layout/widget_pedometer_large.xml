@@ -34,8 +34,10 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="4dp" android:text="۰٪ هدف"
             android:textSize="13sp" android:textColor="#FFFFFF" />
-        <View android:layout_width="match_parent" android:layout_height="0dp"
-            android:layout_weight="1" />
+        <!-- spacer: LinearLayout, NOT plain View — RemoteViews refuses
+             to inflate <View> and the launcher shows "Can't load widget" -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:orientation="vertical" />
         <TextView android:id="@+id/widget_large_reset"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"

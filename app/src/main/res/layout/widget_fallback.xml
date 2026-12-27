@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Minimal fallback widget: only RemoteViews-supported views, no bitmaps.
+     Shown if fancy rendering ever fails, so the launcher never has to
+     display "Can't load widget". -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_fallback_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="12dp"
+    android:background="@drawable/widget_bg">
+    <TextView
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="👣 قدم‌شمار • امروز" android:textSize="13sp"
+        android:textStyle="bold" android:textColor="#FFFFFF" />
+    <TextView android:id="@+id/widget_fallback_steps"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="۰ قدم" android:textSize="30sp" android:textStyle="bold"
+        android:includeFontPadding="false" android:textColor="#FFFFFF" />
+</LinearLayout>
