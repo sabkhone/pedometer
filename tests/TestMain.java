@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.25", UpdateChecker.CURRENT_VERSION.equals("0.1.25"));
+        check("current version 0.1.26", UpdateChecker.CURRENT_VERSION.equals("0.1.26"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -294,7 +294,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.25", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.26", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -361,7 +361,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.26", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.27", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -839,6 +839,41 @@ public class TestMain {
                         && Diagnostics.stateFa(false, true, false).contains("توقف دستی")
                         && Diagnostics.stateFa(false, false, true).contains("ذخیره باتری")
                         && Diagnostics.stateFa(false, false, false).equals("متوقف"));
+        // v0.1.26: decisive diagnostics — first reading after start,
+        // idle-pause heartbeat, idle state in the report header
+        check("diag idle state distinguishes soft pause",
+                Diagnostics.stateFa(false, false, false, true)
+                        .equals("توقف موقت (با راه رفتن ادامه می‌دهد)"));
+        check("diag first reading step sensor",
+                Diagnostics.firstReadingFa(true, 12345, 12314, 31)
+                        .contains("اولین خوانش سنسور بعد از شروع")
+                        && Diagnostics.firstReadingFa(true, 12345, 12314, 31)
+                                .contains("عدد خام 12345")
+                        && Diagnostics.firstReadingFa(true, 12345, 12314, 31)
+                                .contains("قدم امروز 31"));
+        check("diag first reading accelerometer",
+                Diagnostics.firstReadingFa(false, -1, -1, 7)
+                        .contains("اولین خوانش شتاب‌سنج بعد از شروع"));
+        check("diag minutes since",
+                Diagnostics.minutesSince(100000, 100000 + 5 * 60000) == 5
+                        && Diagnostics.minutesSince(0, 999999) == -1
+                        && Diagnostics.minutesSince(200000, 100000) == -1);
+        String hb = Diagnostics.idleHeartbeatFa(true, 12345, 31, 5, false);
+        check("diag idle heartbeat raw/today/minutes",
+                hb.contains("ضربان سنسور هنگام توقف موقت")
+                        && hb.contains("آخرین عدد خام سنسور 12345")
+                        && hb.contains("قدم امروز 31")
+                        && hb.contains("5 دقیقه از آخرین قدم"));
+        check("diag idle heartbeat no reading is decisive",
+                Diagnostics.idleHeartbeatFa(true, -1, 31, -1, true)
+                        .contains("هیچ خوانش سنسوری نرسیده")
+                        && Diagnostics.idleHeartbeatFa(true, -1, 31, -1, true)
+                                .contains("قدمی ثبت نشده"));
+        check("diag idle heartbeat accelerometer",
+                Diagnostics.idleHeartbeatFa(false, -1, 9, 6, false)
+                        .contains("شتاب‌سنج")
+                        && Diagnostics.idleHeartbeatFa(false, -1, 9, 6, false)
+                                .contains("6 دقیقه"));
         String rep = Diagnostics.reportFa("0.1.22", "Jupiter N25", "13",
                 Diagnostics.sensorFa(true, true),
                 Diagnostics.stateFa(true, false, false),

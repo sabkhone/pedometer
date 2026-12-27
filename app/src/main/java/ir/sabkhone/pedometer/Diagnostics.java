@@ -77,11 +77,57 @@ public final class Diagnostics {
         if (running) return "در حال شمارش";
         if (pausedBySaver) return "متوقف به‌خاطر ذخیره باتری";
         if (manualPause) return "توقف دستی (خودت متوقف کرده‌ای)";
-        if (pausedByIdle) return "توقف موقت بعد از بی‌قدمی (با راه رفتن خودش ادامه می‌دهد)";
+        if (pausedByIdle) return "توقف موقت (با راه رفتن ادامه می‌دهد)";
         return "متوقف";
     }
 
     public static String yesNoFa(boolean yes) { return yes ? "بله" : "نه"; }
+
+    /** Whole minutes between two timestamps; -1 when the earlier one is
+     *  unknown (0) or the clock went backwards. Pure, for the heartbeat. */
+    public static long minutesSince(long earlierMs, long nowMs) {
+        if (earlierMs <= 0 || nowMs < earlierMs) return -1;
+        return (nowMs - earlierMs) / 60000;
+    }
+
+    /** First sensor event after a counting start/resume (v0.1.26).
+     *  TYPE_STEP_COUNTER delivers a reading right after registration, so
+     *  this line proves the listener is alive and shows the hardware
+     *  value — its absence after a start is itself the diagnosis. */
+    public static String firstReadingFa(boolean stepSensor, long rawValue,
+                                        long baseline, long todaySteps) {
+        if (!stepSensor)
+            return "اولین خوانش شتاب‌سنج بعد از شروع رسید"
+                    + " — قدم امروز: " + todaySteps;
+        return "اولین خوانش سنسور بعد از شروع: عدد خام " + rawValue
+                + "، مبنا " + baseline + "، قدم امروز " + todaySteps;
+    }
+
+    /** Heartbeat logged when the idle auto-pause triggers (v0.1.26):
+     *  last raw hardware value, today's steps, minutes since the last
+     *  real step — or plainly that no sensor reading arrived at all
+     *  since this counting session started (awaitingFirstReading). */
+    public static String idleHeartbeatFa(boolean stepSensor, long lastRawValue,
+                                         long todaySteps,
+                                         long minutesSinceLastStep,
+                                         boolean awaitingFirstReading) {
+        StringBuilder sb = new StringBuilder("ضربان سنسور هنگام توقف موقت: ");
+        if (awaitingFirstReading)
+            sb.append("از شروع این نوبت هیچ خوانش سنسوری نرسیده");
+        else if (stepSensor && lastRawValue >= 0)
+            sb.append("آخرین عدد خام سنسور ").append(lastRawValue);
+        else if (stepSensor)
+            sb.append("عدد خام سنسور در این نوبت ثبت نشده");
+        else
+            sb.append("شتاب‌سنج در این نوبت خوانش داشته");
+        sb.append("، قدم امروز ").append(todaySteps);
+        if (minutesSinceLastStep >= 0)
+            sb.append("، ").append(minutesSinceLastStep)
+                    .append(" دقیقه از آخرین قدم گذشته");
+        else
+            sb.append("، از شروع این نوبت قدمی ثبت نشده");
+        return sb.toString();
+    }
 
     /** Clean report for pasting into chat. Persian labels; only version,
      *  phone, sensor, state, permissions and the event log — callers must
@@ -197,9 +243,7 @@ public final class Diagnostics {
                 + "سنسور شمارش: " + sensorFa(hasStepSensor(ctx),
                         hasAccelerometer(ctx)) + "\n"
                 + "وضعیت شمارش: " + stateFa(running, manualPause, pausedBySaver,
-                        ctx.getSharedPreferences("pedometer",
-                                Context.MODE_PRIVATE)
-                                .getBoolean("paused_by_idle", false))
+                        pausedByIdle(ctx))
                 + "\n"
                 + "قدم‌های امروز: " + Fa.num(todaySteps) + "\n"
                 + "حالت ذخیره باتری گوشی: " + (batterySaverOn ? "روشن" : "خاموش")
@@ -217,9 +261,16 @@ public final class Diagnostics {
                 Build.MANUFACTURER + " " + Build.MODEL,
                 String.valueOf(Build.VERSION.RELEASE),
                 sensorFa(hasStepSensor(ctx), hasAccelerometer(ctx)),
-                stateFa(running, manualPause, pausedBySaver),
+                stateFa(running, manualPause, pausedBySaver, pausedByIdle(ctx)),
                 batterySaverOn, backgroundAllowed(ctx),
                 activityAllowed(ctx), todaySteps, lines(ctx));
+    }
+
+    private static boolean pausedByIdle(Context ctx) {
+        try {
+            return ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE)
+                    .getBoolean("paused_by_idle", false);
+        } catch (Throwable t) { return false; }
     }
 
     public static boolean hasStepSensor(Context ctx) {

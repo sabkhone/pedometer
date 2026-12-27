@@ -75,6 +75,12 @@ public class StepService extends Service implements SensorEventListener {
     // diagnostics throttling (v0.1.22): sensor/widget log lines are rare
     private long lastDiagSteps = -1;
     private long lastDiagMs = 0;
+    // decisive diagnostics (v0.1.26): first sensor event after each
+    // start/resume is logged, so a report proves the listener is alive;
+    // last raw value + last real step feed the idle-pause heartbeat
+    private boolean awaitingFirstReading = false;
+    private long lastRawValue = -1;
+    private long lastRealStepAtMs = 0;
     private long lastWidgetOkLogMs = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     // GPS route recording (opt-in pref "route_recording", default off)
@@ -327,6 +333,9 @@ public class StepService extends Service implements SensorEventListener {
         // Accelerometer: explicit 20ms, no batching latency, so screen-off
         // throttling only lowers the rate, which the time-aware detector
         // tolerates, instead of delivering stale bursts.
+        awaitingFirstReading = false;
+        lastRawValue = -1;
+        lastRealStepAtMs = 0;
         boolean ok = usingStepSensor
                 ? sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 0)
                 : sm.registerListener(this, sensor, 20000, 0);
@@ -337,6 +346,7 @@ public class StepService extends Service implements SensorEventListener {
             Diagnostics.log(this, "سنسور پاسخ نداد؛ شمارش شروع نشد");
             toastFa("سنسور قدم‌شمار پاسخ نداد؛ شمارش شروع نشد");
         } else {
+            awaitingFirstReading = true;
             lastDiagSteps = todaySteps;
             lastDiagMs = System.currentTimeMillis();
             Diagnostics.log(this, "شمارش شروع شد با "
@@ -414,6 +424,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void pauseForSaver() {
+        awaitingFirstReading = false;
         releaseWakeLock();
         stopRouteRecording(); // route ends here; a new one starts next count
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
@@ -501,11 +512,17 @@ public class StepService extends Service implements SensorEventListener {
         startForegroundCompat(false); // stays alive to hear movement
         Diagnostics.log(this, "شمارش بعد از ۵ دقیقه بی‌قدمی موقت ایستاد؛"
                 + " با راه رفتن خودش ادامه می‌دهد — قدم امروز: " + todaySteps);
+        Diagnostics.log(this, Diagnostics.idleHeartbeatFa(usingStepSensor,
+                lastRawValue, todaySteps,
+                Diagnostics.minutesSince(lastRealStepAtMs,
+                        System.currentTimeMillis()),
+                awaitingFirstReading));
         updateWidgets();
     }
 
     /** Movement (or app open / start tap) during idle soft-pause. */
     private void resumeFromIdle(long recoveredSteps) {
+        awaitingFirstReading = true;
         idlePaused = false;
         running = true;
         lastStepAtMs = System.currentTimeMillis();
@@ -606,6 +623,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void stopCounting(boolean deliberate, String reasonFa) {
+        awaitingFirstReading = false;
         releaseWakeLock();
         stopRouteRecording();
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
@@ -669,13 +687,25 @@ public class StepService extends Service implements SensorEventListener {
             long t = e.timestamp / 1_000_000L;
             if (detector.onSample(t, e.values[0], e.values[1], e.values[2])) delta = 1;
         }
-        if (delta <= 0) return;
-        if (idlePaused) {
+        if (usingStepSensor) lastRawValue = (long) rawValue;
+        if (delta > 0 && idlePaused) {
             int kind = Features.pauseKind(manualPause(this), true,
                     prefs().getBoolean(PREF_PAUSED_BY_SAVER, false));
             if (!Features.shouldResumeOnMovement(kind, delta)) return;
             resumeFromIdle(delta); // delta itself added below, once
         }
+        if (awaitingFirstReading) {
+            // proof the listener is alive after this start/resume; on a
+            // movement-resume this very event is that first reading
+            awaitingFirstReading = false;
+            try {
+                Diagnostics.log(this, Diagnostics.firstReadingFa(
+                        usingStepSensor, (long) rawValue,
+                        (long) session.baseline(),
+                        todaySteps + Math.max(0, delta)));
+            } catch (Throwable ignored) { /* logging never stops counting */ }
+        }
+        if (delta <= 0) return;
         long beforeSteps = todaySteps;
         try {
             todaySteps = usingStepSensor
@@ -686,6 +716,7 @@ public class StepService extends Service implements SensorEventListener {
             todaySteps = beforeSteps + delta; // keep UI honest; DB retries next step
         }
         lastStepAtMs = System.currentTimeMillis();
+        lastRealStepAtMs = lastStepAtMs;
         try {
             if (wasRecovered && delta > 0)
                 Diagnostics.log(this, "بازیابی انجام شد: " + delta
