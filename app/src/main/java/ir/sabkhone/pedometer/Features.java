@@ -11,8 +11,71 @@ public final class Features {
     private Features() {}
 
     public static final int DEFAULT_GOAL = 10000;
+    /** Range the goal textbox/slider accept (v0.1.12). */
+    public static final int GOAL_MIN = 1000, GOAL_MAX = 30000, GOAL_STEP = 500;
     public static int clampGoal(int goal) {
         return Math.max(1000, Math.min(50000, goal));
+    }
+
+    /** Parse a goal typed with Persian, Arabic or Latin digits, with or
+     *  without thousand separators. Returns -1 when empty, not a plain
+     *  whole number, or outside GOAL_MIN..GOAL_MAX. */
+    public static int parseGoal(String s) {
+        if (s == null) return -1;
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.trim().toCharArray()) {
+            if (c >= '0' && c <= '9') sb.append(c);
+            else if (c >= '۰' && c <= '۹') sb.append((char) ('0' + c - '۰'));
+            else if (c >= '٠' && c <= '٩') sb.append((char) ('0' + c - '٠'));
+            else if (c == '٬' || c == ',' || c == ' ' || c == '‌') { /* separator */ }
+            else return -1;
+        }
+        if (sb.length() == 0 || sb.length() > 6) return -1;
+        int v = Integer.parseInt(sb.toString());
+        return (v >= GOAL_MIN && v <= GOAL_MAX) ? v : -1;
+    }
+
+    /** Slider position (0-based) for a goal, clamped into the slider range. */
+    public static int goalToSlider(int goal) {
+        int g = Math.max(GOAL_MIN, Math.min(GOAL_MAX, goal));
+        return Math.round((g - GOAL_MIN) / (float) GOAL_STEP);
+    }
+    public static int sliderToGoal(int pos) {
+        return GOAL_MIN + Math.max(0, Math.min(
+                (GOAL_MAX - GOAL_MIN) / GOAL_STEP, pos)) * GOAL_STEP;
+    }
+
+    // --- auto-start vs manual pause (v0.1.12) ---
+    /** Counting auto-starts on app open only when the activity permission
+     *  is already granted, it is not already running, and the user has not
+     *  manually paused (a manual «توقف شمارش» is respected until resume). */
+    public static boolean shouldAutoStart(boolean permissionGranted,
+                                          boolean manualPause, boolean running) {
+        return permissionGranted && !manualPause && !running;
+    }
+
+    // --- reset-to-zero re-baseline (v0.1.12) ---
+    /** Steps to add for a step-counter sensor reading. Counting is purely
+     *  delta-based, so after a reset (today := 0) the next readings keep
+     *  adding from the last seen counter value: no jump, no double count.
+     *  A lower reading means the counter restarted (reboot): re-baseline. */
+    public static long counterDelta(float lastCounter, float current) {
+        if (lastCounter < 0 || current <= lastCounter) return 0;
+        return Math.round(current - lastCounter);
+    }
+
+    // --- battery saver pause/resume (v0.1.12) ---
+    public static final int BATTERY_NONE = 0, BATTERY_PAUSE = 1, BATTERY_RESUME = 2;
+    /** Decide what a power-save-mode change (or toggle change) should do.
+     *  Saver on + toggle on + counting -> pause. Saver off (or toggle off)
+     *  + we paused for saver + user did not manually pause -> resume. */
+    public static int batteryDecision(boolean saverOn, boolean toggleOn,
+                                      boolean running, boolean manualPause,
+                                      boolean pausedBySaver) {
+        if (saverOn && toggleOn && running) return BATTERY_PAUSE;
+        if ((!saverOn || !toggleOn) && pausedBySaver && !manualPause && !running)
+            return BATTERY_RESUME;
+        return BATTERY_NONE;
     }
     public static boolean goalReached(long steps, int goal) { return steps >= clampGoal(goal); }
     public static int goalPercent(long steps, int goal) {

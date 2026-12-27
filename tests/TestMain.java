@@ -187,7 +187,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.11", UpdateChecker.CURRENT_VERSION.equals("0.1.11"));
+        check("current version 0.1.12", UpdateChecker.CURRENT_VERSION.equals("0.1.12"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -204,11 +204,11 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.11", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.12", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.activationStepsFa().contains("کنسول")
                         && !GoogleAuth.activationStepsFa().contains("Client ID"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.12", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.13", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
@@ -253,6 +253,57 @@ public class TestMain {
         check("goal clamp high", Features.clampGoal(999999) == 50000);
         check("goal percent", Features.goalPercent(5000, 10000) == 50);
         check("goal percent cap", Features.goalPercent(20000, 10000) == 100);
+        // --- v0.1.12: goal textbox/slider parsing ---
+        check("goal parse latin", Features.parseGoal("8000") == 8000);
+        check("goal parse persian", Features.parseGoal("۸۰۰۰") == 8000);
+        check("goal parse persian separator", Features.parseGoal("۱۲٬۵۰۰") == 12500);
+        check("goal parse latin separator", Features.parseGoal("12,500") == 12500);
+        check("goal parse arabic digits", Features.parseGoal("٨٠٠٠") == 8000);
+        check("goal parse min ok", Features.parseGoal("1000") == 1000);
+        check("goal parse max ok", Features.parseGoal("30000") == 30000);
+        check("goal parse too low", Features.parseGoal("999") == -1);
+        check("goal parse too high", Features.parseGoal("30001") == -1);
+        check("goal parse empty", Features.parseGoal("") == -1
+                && Features.parseGoal(null) == -1);
+        check("goal parse letters", Features.parseGoal("abc") == -1);
+        check("goal parse decimal rejected", Features.parseGoal("8000.5") == -1);
+        check("goal slider roundtrip", Features.sliderToGoal(
+                Features.goalToSlider(10000)) == 10000);
+        check("goal slider min", Features.sliderToGoal(0) == 1000);
+        check("goal slider max", Features.sliderToGoal(999) == 30000);
+        check("goal slider clamp high goal", Features.goalToSlider(50000)
+                == Features.goalToSlider(30000));
+        // --- v0.1.12: auto-start vs manual pause ---
+        check("auto-start when granted", Features.shouldAutoStart(true, false, false));
+        check("no auto-start without permission",
+                !Features.shouldAutoStart(false, false, false));
+        check("manual pause blocks auto-start",
+                !Features.shouldAutoStart(true, true, false));
+        check("no auto-start when already running",
+                !Features.shouldAutoStart(true, false, true));
+        // --- v0.1.12: reset re-baseline (delta counting) ---
+        check("counter first reading baselines", Features.counterDelta(-1, 5000) == 0);
+        check("counter delta normal", Features.counterDelta(5000, 5010) == 10);
+        check("counter no movement", Features.counterDelta(5000, 5000) == 0);
+        check("counter reboot rebaselines", Features.counterDelta(5000, 12) == 0);
+        // after reset today=0 with lastCounter=5000: next readings add from 0
+        long afterReset = 0 + Features.counterDelta(5000, 5003);
+        check("steps after reset count from zero", afterReset == 3);
+        // --- v0.1.12: battery saver pause/resume ---
+        check("saver on pauses counting", Features.batteryDecision(
+                true, true, true, false, false) == Features.BATTERY_PAUSE);
+        check("saver on toggle off keeps counting", Features.batteryDecision(
+                true, false, true, false, false) == Features.BATTERY_NONE);
+        check("saver off resumes saver pause", Features.batteryDecision(
+                false, true, false, false, true) == Features.BATTERY_RESUME);
+        check("manual pause blocks saver resume", Features.batteryDecision(
+                false, true, false, true, true) == Features.BATTERY_NONE);
+        check("toggle off resumes saver pause", Features.batteryDecision(
+                true, false, false, false, true) == Features.BATTERY_RESUME);
+        check("saver off nothing to resume", Features.batteryDecision(
+                false, true, false, false, false) == Features.BATTERY_NONE);
+        check("saver on not running no pause", Features.batteryDecision(
+                true, true, false, false, false) == Features.BATTERY_NONE);
         java.util.Map<Long, Long> hist = new java.util.TreeMap<>();
         today = Stats.epochDay(2026, 12, 27);
         hist.put(today - 3, 12000L); hist.put(today - 2, 11000L);

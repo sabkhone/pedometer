@@ -12,6 +12,7 @@ public class BootReceiver extends BroadcastReceiver {
         boolean enabled = ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE)
                 .getBoolean("start_on_boot", false);
         if (!enabled) return;
+        if (StepService.manualPause(ctx)) return; // user stopped it on purpose
         try {
             Intent i = new Intent(ctx, StepService.class).setAction(StepService.ACTION_START)
                     .putExtra(StepService.EXTRA_FROM_BOOT, true); // no GPS route from boot

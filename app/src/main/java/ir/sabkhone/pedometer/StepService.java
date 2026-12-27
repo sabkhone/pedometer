@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.appwidget.AppWidgetManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -24,6 +25,8 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.widget.Toast;
 
 /** Foreground step-counting service.
  *  Uses TYPE_STEP_COUNTER when the phone has it; otherwise falls back to
@@ -33,8 +36,20 @@ public class StepService extends Service implements SensorEventListener {
     public static final String ACTION_START = "ir.sabkhone.pedometer.START";
     public static final String ACTION_PAUSE = "ir.sabkhone.pedometer.PAUSE";
     public static final String ACTION_SENSITIVITY = "ir.sabkhone.pedometer.SENSITIVITY";
+    public static final String ACTION_RESET = "ir.sabkhone.pedometer.RESET_TODAY";
+    public static final String ACTION_CHECK_BATTERY = "ir.sabkhone.pedometer.CHECK_BATTERY";
     public static final String EXTRA_LEVEL = "level";
     public static final String EXTRA_FROM_BOOT = "from_boot";
+    /** User explicitly tapped start: overrides battery-saver pause. */
+    public static final String EXTRA_MANUAL = "manual";
+    /** Pause that is not the user's choice (delete-all): no manual flag. */
+    public static final String EXTRA_NOT_MANUAL = "not_manual";
+    // prefs: manual_pause (user tapped stop; auto-start respects it),
+    // paused_by_saver (we paused for battery saver; resume when it ends),
+    // battery_pause (settings toggle, default on)
+    public static final String PREF_MANUAL_PAUSE = "manual_pause";
+    public static final String PREF_PAUSED_BY_SAVER = "paused_by_saver";
+    public static final String PREF_BATTERY_PAUSE = "battery_pause";
     private static final String PREF_SENSITIVITY = "sensitivity";
     public static volatile boolean running = false;
     public static volatile boolean usingStepSensor = false;
@@ -55,6 +70,42 @@ public class StepService extends Service implements SensorEventListener {
     private long routeStartSteps;
     public static volatile boolean routeRecordingActive = false;
 
+    public static boolean manualPause(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(PREF_MANUAL_PAUSE, false);
+    }
+
+    public static boolean batteryPauseEnabled(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(PREF_BATTERY_PAUSE, true);
+    }
+
+    public static boolean powerSaveOn(Context ctx) {
+        PowerManager pm = (PowerManager) ctx.getSystemService(POWER_SERVICE);
+        return pm != null && pm.isPowerSaveMode();
+    }
+
+    /** Zero today's steps. Goes through the service when it is alive
+     *  (counting or saver-paused) so its in-memory count re-baselines too;
+     *  otherwise writes the DB directly. Previous days untouched. */
+    public static void resetToday(Context ctx) {
+        boolean saverPaused = ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(PREF_PAUSED_BY_SAVER, false);
+        if (running || saverPaused) {
+            try {
+                ctx.startService(new Intent(ctx, StepService.class)
+                        .setAction(ACTION_RESET));
+                return;
+            } catch (Exception ignored) { /* fall through to direct write */ }
+        }
+        Db.get(ctx).resetDay(Stats.todayEpochDay());
+        todaySteps = 0;
+        ctx.getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                .remove("goal_notified_day").remove("record_notified_day").apply();
+        PedometerWidget.refreshAll(ctx);
+        PedometerWidgetLarge.refreshAll(ctx);
+    }
+
     public static boolean routeEnabled(Context ctx) {
         return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getBoolean("route_recording", false);
@@ -68,6 +119,7 @@ public class StepService extends Service implements SensorEventListener {
                         == PackageManager.PERMISSION_GRANTED;
     }
     private Runnable autoPauseCheck;
+    private BroadcastReceiver powerSaveReceiver;
 
     public static int savedGoal(Context ctx) {
         return Features.clampGoal(ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
@@ -99,6 +151,20 @@ public class StepService extends Service implements SensorEventListener {
         detector.setSensitivity(savedSensitivity(this));
         currentDay = Stats.todayEpochDay();
         todaySteps = Db.get(this).stepsOn(currentDay);
+        // Battery saver: pause counting while it is on (toggle in settings,
+        // default on), resume when it turns off if we were the ones who
+        // paused. The service stays alive (foreground, sensor off) while
+        // saver-paused so this receiver can hear saver turn off.
+        powerSaveReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context ctx, Intent intent) {
+                evaluateBattery();
+            }
+        };
+        try {
+            registerReceiver(powerSaveReceiver,
+                    new android.content.IntentFilter(
+                            PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+        } catch (Exception ignored) { /* counting still works without it */ }
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -109,27 +175,50 @@ public class StepService extends Service implements SensorEventListener {
             return START_STICKY;
         }
         if (ACTION_PAUSE.equals(action)) {
+            boolean notManual = intent != null
+                    && intent.getBooleanExtra(EXTRA_NOT_MANUAL, false);
+            if (!notManual)
+                prefs().edit().putBoolean(PREF_MANUAL_PAUSE, true)
+                        .putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
             stopCounting();
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (ACTION_RESET.equals(action)) {
+            doResetToday();
+            if (!running && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
+                stopSelf();
+            return START_STICKY;
+        }
+        if (ACTION_CHECK_BATTERY.equals(action)) {
+            evaluateBattery();
+            if (!running && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
+                stopSelf();
+            return START_STICKY;
+        }
+        boolean manual = intent != null && intent.getBooleanExtra(EXTRA_MANUAL, false);
+        if (manual)
+            prefs().edit().putBoolean(PREF_MANUAL_PAUSE, false)
+                    .putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
+        // Battery saver on + toggle on + not a manual start: stay paused
+        // (foreground, sensor off) until saver turns off.
+        if (!manual && !running && powerSaveOn(this) && batteryPauseEnabled(this)) {
+            prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, true).apply();
+            startForegroundCompat(false);
+            toastFa("به‌خاطر حالت ذخیره باتری شمارش متوقف شد");
+            return START_STICKY;
         }
         // FGS type: location only when opted in AND permission granted
         // (Android 14 requires the permission before a location FGS start);
         // otherwise health only, and counting works without any route.
         boolean wantRoute = routeEnabled(this) && hasLocationPermission(this)
                 && !(intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false));
-        if (Build.VERSION.SDK_INT >= 29) {
-            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
-            if (wantRoute) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-            try { startForeground(1, buildNotification(), type); }
-            catch (Exception e) { startForeground(1, buildNotification()); }
-        } else {
-            startForeground(1, buildNotification());
-        }
+        startForegroundCompat(wantRoute);
         if (!running && sensor != null) {
+            prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
             detector.setSensitivity(savedSensitivity(this));
             detector.reset();
-            lastCounter = -1;
+            lastCounter = -1; // re-baseline: steps while stopped not counted
             sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
             running = true;
             lastStepAtMs = System.currentTimeMillis();
@@ -140,6 +229,78 @@ public class StepService extends Service implements SensorEventListener {
         return START_STICKY;
     }
 
+    private void startForegroundCompat(boolean wantRoute) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
+            if (wantRoute) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            try { startForeground(1, buildNotification(), type); }
+            catch (Exception e) { startForeground(1, buildNotification()); }
+        } else {
+            startForeground(1, buildNotification());
+        }
+    }
+
+    private void toastFa(String s) {
+        try { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+        catch (Exception ignored) {}
+    }
+
+    /** Apply the battery-saver decision (pure logic in Features). */
+    private void evaluateBattery() {
+        int decision = Features.batteryDecision(powerSaveOn(this),
+                batteryPauseEnabled(this), running, manualPause(this),
+                prefs().getBoolean(PREF_PAUSED_BY_SAVER, false));
+        if (decision == Features.BATTERY_PAUSE) pauseForSaver();
+        else if (decision == Features.BATTERY_RESUME) resumeFromSaver();
+    }
+
+    private void pauseForSaver() {
+        stopRouteRecording(); // route ends here; a new one starts next count
+        if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
+        if (sm != null) sm.unregisterListener(this);
+        running = false;
+        prefs().edit().putBoolean("running", false)
+                .putBoolean(PREF_PAUSED_BY_SAVER, true).apply();
+        startForegroundCompat(false); // stays alive to hear saver turn off
+        toastFa("به‌خاطر حالت ذخیره باتری شمارش متوقف شد");
+        updateWidgets();
+    }
+
+    private void resumeFromSaver() {
+        prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
+        if (sensor == null) { stopSelf(); return; }
+        detector.setSensitivity(savedSensitivity(this));
+        detector.reset();
+        lastCounter = -1; // re-baseline: steps during saver are not counted
+        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
+        running = true;
+        lastStepAtMs = System.currentTimeMillis();
+        prefs().edit().putBoolean("running", true).apply();
+        startForegroundCompat(false); // no GPS route auto-restart after saver
+        scheduleAutoPauseCheck();
+        toastFa("حالت ذخیره باتری خاموش شد؛ شمارش قدم ادامه دارد 👟");
+        updateWidgets();
+    }
+
+    /** Zero today in DB + memory. Delta-based counting means the sensor
+     *  baseline (lastCounter) stays valid: next steps add from 0. */
+    private void doResetToday() {
+        long day = Stats.todayEpochDay();
+        routeStartSteps -= todaySteps; // keep in-progress route step count
+        currentDay = day;
+        todaySteps = 0;
+        Db.get(this).resetDay(day);
+        detector.reset();
+        prefs().edit().remove("goal_notified_day")
+                .remove("record_notified_day").apply();
+        NotificationManager nm = (NotificationManager)
+                getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null && (running
+                || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false)))
+            nm.notify(1, buildNotification());
+        updateWidgets();
+    }
+
     private void scheduleAutoPauseCheck() {
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         autoPauseCheck = () -> {
@@ -147,7 +308,7 @@ public class StepService extends Service implements SensorEventListener {
             if (prefs().getBoolean("auto_pause", false)
                     && Features.autoPauseDue(lastStepAtMs, System.currentTimeMillis(), 5)) {
                 notifySimple(3, "شمارش خودکار متوقف شد",
-                        "۵ دقیقه قدمی ثبت نشد؛ برای ادامه دکمه شروع را بزن.");
+                        "۵ دقیقه قدمی ثبت نشد؛ برای ادامه برنامه را باز کن یا دکمه شروع را بزن.");
                 stopCounting();
                 stopSelf();
                 return;
@@ -217,6 +378,10 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     @Override public void onDestroy() {
+        if (powerSaveReceiver != null) {
+            try { unregisterReceiver(powerSaveReceiver); } catch (Exception ignored) {}
+            powerSaveReceiver = null;
+        }
         stopCounting();
         super.onDestroy();
     }
@@ -230,9 +395,8 @@ public class StepService extends Service implements SensorEventListener {
         long delta = 0;
         if (usingStepSensor) {
             float v = e.values[0];
-            if (lastCounter < 0) lastCounter = v;
-            else if (v > lastCounter) { delta = Math.round(v - lastCounter); lastCounter = v; }
-            else if (v < lastCounter) lastCounter = v; // reboot reset
+            delta = Features.counterDelta(lastCounter, v);
+            lastCounter = v; // reboot (lower value) simply re-baselines
         } else {
             long t = e.timestamp / 1_000_000L;
             if (detector.onSample(t, e.values[0], e.values[1], e.values[2])) delta = 1;
@@ -323,8 +487,11 @@ public class StepService extends Service implements SensorEventListener {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, channelId)
                 : new Notification.Builder(this);
+        boolean saverPaused = prefs().getBoolean(PREF_PAUSED_BY_SAVER, false);
         return b.setContentTitle("قدم‌شمار")
-                .setContentText("امروز: " + Fa.num(todaySteps) + " قدم")
+                .setContentText(saverPaused
+                        ? "به‌خاطر حالت ذخیره باتری شمارش متوقف شد"
+                        : "امروز: " + Fa.num(todaySteps) + " قدم")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setContentIntent(pi)
                 .setOngoing(true)

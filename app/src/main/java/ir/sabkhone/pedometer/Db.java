@@ -122,6 +122,16 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** Zero one day's steps and its hourly buckets (reset-to-zero button).
+     *  Other days are untouched. */
+    public synchronized void resetDay(long epochDay) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("epochDay", epochDay); v.put("steps", 0);
+        db.insertWithOnConflict("days", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        db.delete("hours", "epochDay=?", new String[]{String.valueOf(epochDay)});
+    }
+
     public long stepsOn(long epochDay) {
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT steps FROM days WHERE epochDay=?",

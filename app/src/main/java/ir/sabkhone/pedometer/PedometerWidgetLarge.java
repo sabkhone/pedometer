@@ -50,6 +50,15 @@ public class PedometerWidgetLarge extends AppWidgetProvider {
         Intent open = new Intent(ctx, MainActivity.class);
         rv.setOnClickPendingIntent(R.id.widget_large_root, PendingIntent.getActivity(ctx, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        // Reset button: opens the app and asks for confirmation there, so a
+        // stray tap on the home screen never wipes today's steps.
+        rv.setTextColor(R.id.widget_large_reset, theme.onHeader);
+        Intent reset = new Intent(ctx, MainActivity.class)
+                .putExtra(MainActivity.EXTRA_CONFIRM_RESET, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        rv.setOnClickPendingIntent(R.id.widget_large_reset, PendingIntent.getActivity(ctx, 7, reset,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         wm.updateAppWidget(id, rv);
     }
 }

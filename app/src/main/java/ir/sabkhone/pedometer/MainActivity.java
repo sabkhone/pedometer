@@ -40,11 +40,20 @@ import java.util.List;
 import java.util.Map;
 
 public class MainActivity extends Activity {
+    /** Widget reset button: open app and ask before zeroing today. */
+    public static final String EXTRA_CONFIRM_RESET = "confirm_reset_today";
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_PERM = 13, REQ_CSV = 14, REQ_BLE = 15;
+    private static final int REQ_PERM_ROW = 16, REQ_ROUTE_PERM = 17;
     private Typeface font, fontBold;
     private Db db;
     private Profile profile;
     private LinearLayout content;
+    private ScrollView scrollView;
+    /** Settings accordion: title of the open section (session memory). */
+    private String openSettingsSection = null;
+    private final List<Button> sectionHeaders = new ArrayList<>();
+    private final List<LinearLayout> sectionBodies = new ArrayList<>();
+    private final List<String> sectionTitles = new ArrayList<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Runnable ticker;
     private int tab = 0; // 0 home, 1 reports, 2 history, 3 profile, 4 settings
@@ -113,13 +122,20 @@ public class MainActivity extends Activity {
         // buildShell ran first, showHome hit profile.calories() on null).
         if (profile == null) { profile = Profile.defaults(); tab = 3; }
         buildShell();
+        maybeAutoStartCounting();
         checkUpdateSilently();
         try { showSplash(); } catch (Exception ignored) { /* splash is decorative */ }
+        if (getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_CONFIRM_RESET, false))
+            confirmResetToday();
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
         handleOAuthRedirect(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_CONFIRM_RESET, false))
+            confirmResetToday();
     }
 
     @Override protected void onResume() {
@@ -259,12 +275,12 @@ public class MainActivity extends Activity {
         header.addView(headerText);
         root.addView(header);
 
-        ScrollView scroll = new ScrollView(this);
+        scrollView = new ScrollView(this);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(18), dp(18), dp(22));
-        scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        scrollView.addView(content);
+        root.addView(scrollView, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
@@ -295,12 +311,24 @@ public class MainActivity extends Activity {
     }
 
     private void showTab() {
+        final int keepY = scrollView == null ? 0 : scrollView.getScrollY();
         content.removeAllViews();
         if (tab == 0) showHome();
         else if (tab == 1) showReports();
         else if (tab == 2) showHistory();
         else if (tab == 3) showProfile();
         else showSettings();
+        if (keepY > 0 && scrollView != null)
+            scrollView.post(() -> scrollView.scrollTo(0, keepY));
+    }
+
+    /** Rebuild the whole shell (theme/unit change) without losing the
+     *  scroll position or the open settings section. */
+    private void rerenderPreservingScroll() {
+        final int keepY = scrollView == null ? 0 : scrollView.getScrollY();
+        buildShell();
+        if (keepY > 0 && scrollView != null)
+            scrollView.post(() -> scrollView.scrollTo(0, keepY));
     }
 
     // ---------- home ----------
@@ -319,7 +347,10 @@ public class MainActivity extends Activity {
         TextView cheer = tv(steps >= goal ? "آفرین! امروز به هدف رسیدی 🎉"
                 : steps >= goal / 2 ? "نصف راه را رفتی، ادامه بده 💪"
                 : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو"
-                : "هنوز قدمی ثبت نشده؛ شروع شمارش را بزن 👟", 15, TEAL_DARK, true);
+                : StepService.running ? "هنوز قدمی ثبت نشده؛ راه برو تا شمرده شود 👟"
+                : StepService.manualPause(this)
+                        ? "شمارش را خودت متوقف کرده‌ای؛ برای ادامه «شروع شمارش» را بزن"
+                        : "هنوز قدمی ثبت نشده؛ شروع شمارش را بزن 👟", 15, TEAL_DARK, true);
         cheer.setGravity(Gravity.CENTER);
         card.addView(cheer);
         RingView ring = new RingView(this);
@@ -357,6 +388,7 @@ public class MainActivity extends Activity {
         toggle.setOnClickListener(v -> {
             if (StepService.running) {
                 startService(new Intent(this, StepService.class).setAction(StepService.ACTION_PAUSE));
+                toast("شمارش قدم متوقف شد؛ تا خودت شروع نکنی، خودکار شروع نمی‌شود");
                 ui.postDelayed(this::showTab, 400);
             } else {
                 requestPermissionsThenStart();
@@ -364,11 +396,20 @@ public class MainActivity extends Activity {
         });
         content.addView(toggle);
         content.addView(caption(StepService.running
-                ? "با زدن توقف، شمارش همین حالا می‌ایستد و اگر ثبت مسیر روشن بوده مسیرت "
-                        + "ذخیره می‌شود. قدم‌های تا اینجا روی گوشی می‌مانند و جایی نمی‌روند."
+                ? "شمارش خودکار است: لازم نیست برای هر راه رفتن دکمه بزنی و با باز "
+                        + "کردن برنامه هم خودش شروع می‌شود. با زدن توقف، شمارش همین حالا "
+                        + "می‌ایستد و تا خودت شروع نکنی خودکار شروع نمی‌شود؛ اگر ثبت مسیر "
+                        + "روشن بوده مسیرت ذخیره می‌شود."
                 : "با زدن شروع، قدم‌هایت با سنسور گوشی شمرده و فقط روی همین گوشی ذخیره "
-                        + "می‌شود. اگر ثبت مسیر را روشن کرده باشی، مسیر GPS هم فقط روی "
-                        + "گوشی ذخیره می‌شود؛ وگرنه موقعیتت اصلاً ثبت نمی‌شود."));
+                        + "می‌شود و از آن به بعد با باز کردن برنامه شمارش خودش شروع می‌شود. "
+                        + "اگر ثبت مسیر را روشن کرده باشی، مسیر GPS هم فقط روی گوشی ذخیره "
+                        + "می‌شود؛ وگرنه موقعیتت اصلاً ثبت نمی‌شود."));
+        Button resetToday = bigButton("🔄 صفر کردن قدم‌های امروز", TEAL);
+        resetToday.setOnClickListener(v -> confirmResetToday());
+        content.addView(resetToday);
+        content.addView(caption("فقط قدم‌های امروز صفر می‌شود و شمارش از همان لحظه "
+                + "از صفر ادامه پیدا می‌کند؛ روزهای قبلی و تاریخچه دست نمی‌خورند. "
+                + "قبلش از تو تأیید گرفته می‌شود. همین دکمه روی ویجت‌ها هم هست."));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.addView(statCard("⏱️ زمان فعال (تخمینی)",
@@ -440,19 +481,79 @@ public class MainActivity extends Activity {
             requestPermissions(need.toArray(new String[0]), REQ_PERM);
             return;
         }
-        startCounting();
+        startCounting(true);
     }
 
     @Override public void onRequestPermissionsResult(int req, String[] perms, int[] grants) {
         super.onRequestPermissionsResult(req, perms, grants);
-        if (req == REQ_PERM) startCounting(); // accel fallback works even if denied
+        if (req == REQ_PERM) {
+            // accel fallback works even if denied, but say so honestly
+            for (int i = 0; i < perms.length; i++)
+                if (Manifest.permission.ACTIVITY_RECOGNITION.equals(perms[i])
+                        && grants[i] != PackageManager.PERMISSION_GRANTED)
+                    toast("اجازه تشخیص فعالیت داده نشد؛ شمارش با شتاب‌سنج ادامه "
+                            + "دارد و شاید کم‌دقت‌تر باشد");
+            startCounting(true);
+        } else if (req == REQ_ROUTE_PERM) {
+            boolean granted = grants.length > 0
+                    && grants[0] == PackageManager.PERMISSION_GRANTED;
+            toast(granted ? "اجازه موقعیت داده شد؛ ثبت مسیر فعال شد ✅"
+                    : "اجازه موقعیت داده نشد؛ ثبت مسیر فعال نمی‌شود تا اجازه بدهی");
+            if (tab == 4) rerenderPreservingScroll();
+        } else if (req == REQ_PERM_ROW) {
+            boolean granted = grants.length > 0
+                    && grants[0] == PackageManager.PERMISSION_GRANTED;
+            toast(granted ? "اجازه داده شد ✅"
+                    : "اجازه داده نشد؛ این بخش بدون اجازه فعال نمی‌شود");
+            if (tab == 4) rerenderPreservingScroll();
+        } else if (req == REQ_BLE) {
+            boolean granted = grants.length > 0;
+            for (int g : grants) if (g != PackageManager.PERMISSION_GRANTED) granted = false;
+            toast(granted ? "اجازه بلوتوث داده شد؛ حالا «جستجوی گجت نزدیک» را بزن"
+                    : "اجازه بلوتوث داده نشد؛ جستجوی گجت فعال نمی‌شود");
+        }
     }
 
-    private void startCounting() {
-        Intent i = new Intent(this, StepService.class).setAction(StepService.ACTION_START);
+    private boolean activityPermissionGranted() {
+        return Build.VERSION.SDK_INT < 29
+                || checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION)
+                        == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Auto-start on app open / after profile save: only when permission is
+     *  already granted and the user has not manually paused. The first-ever
+     *  start still needs the tap that asks for permission. */
+    private void maybeAutoStartCounting() {
+        if (Features.shouldAutoStart(activityPermissionGranted(),
+                StepService.manualPause(this), StepService.running))
+            startCounting(false);
+    }
+
+    private void startCounting(boolean manual) {
+        Intent i = new Intent(this, StepService.class)
+                .setAction(StepService.ACTION_START)
+                .putExtra(StepService.EXTRA_MANUAL, manual);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
         ui.postDelayed(this::showTab, 500);
-        toast("شمارش قدم شروع شد 👟");
+        if (manual) toast("شمارش قدم شروع شد 👟");
+    }
+
+    /** Confirm, then zero today's steps (home button and widget button). */
+    private void confirmResetToday() {
+        long steps = db.stepsOn(Stats.todayEpochDay());
+        new AlertDialog.Builder(this)
+                .setTitle("قدم‌های امروز صفر شود؟")
+                .setMessage("الان " + Fa.num(steps) + " قدم برای امروز ثبت شده. "
+                        + "با صفر کردن، شمارش از همین لحظه از صفر ادامه پیدا "
+                        + "می‌کند و روزهای قبلی دست نمی‌خورند.")
+                .setPositiveButton("بله، صفر کن", (d, w) -> {
+                    StepService.resetToday(this);
+                    toast("قدم‌های امروز صفر شد؛ از همین حالا دوباره شمرده می‌شود 👟");
+                    tab = 0;
+                    ui.postDelayed(this::rerenderPreservingScroll, 300);
+                })
+                .setNegativeButton("نه، نگه دار", null)
+                .show();
     }
 
     private void shareToday(long steps, int goal) {
@@ -852,8 +953,10 @@ public class MainActivity extends Activity {
         genderRow.setOrientation(LinearLayout.HORIZONTAL);
         Button bMale = segButton("👨 مرد", male[0]);
         Button bFemale = segButton("👩 زن", !male[0]);
-        bMale.setOnClickListener(v -> { male[0] = true; refreshSeg(bMale, bFemale, true); });
-        bFemale.setOnClickListener(v -> { male[0] = false; refreshSeg(bMale, bFemale, false); });
+        bMale.setOnClickListener(v -> { male[0] = true; refreshSeg(bMale, bFemale, true);
+            toast("جنسیت: مرد انتخاب شد"); });
+        bFemale.setOnClickListener(v -> { male[0] = false; refreshSeg(bMale, bFemale, false);
+            toast("جنسیت: زن انتخاب شد"); });
         genderRow.addView(bMale, new LinearLayout.LayoutParams(0, -2, 1));
         genderRow.addView(bFemale, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(genderRow);
@@ -894,6 +997,7 @@ public class MainActivity extends Activity {
             }
             toast("ذخیره شد ✅ طول قدم تو حدود " + Fa.num(p.strideMeters() * 100, 0) + " سانتی‌متر است");
             tab = 0; buildShell();
+            maybeAutoStartCounting();
         });
         card.addView(save);
         card.addView(caption("مشخصاتت فقط روی همین گوشی ذخیره می‌شود تا طول قدم، کالری، "
@@ -1035,7 +1139,8 @@ public class MainActivity extends Activity {
     private void deleteAllData() {
         try {
             startService(new Intent(this, StepService.class)
-                    .setAction(StepService.ACTION_PAUSE));
+                    .setAction(StepService.ACTION_PAUSE)
+                    .putExtra(StepService.EXTRA_NOT_MANUAL, true));
         } catch (Exception ignored) {}
         if (ble != null) ble.disconnect();
         db.deleteAllData();
@@ -1060,9 +1165,51 @@ public class MainActivity extends Activity {
         f.delete();
     }
 
-    // ---------- settings: backup, google, update ----------
+    /** One collapsible settings section: header row + body that expands in
+     *  place. Only one section open at a time; the open one is remembered
+     *  across re-renders. Expanding never re-renders, so scroll stays put. */
+    private LinearLayout settingsSection(String title) {
+        Button header = bigButton("", TEAL_DARK);
+        header.setTextSize(15);
+        header.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        sectionHeaders.add(header);
+        sectionBodies.add(body);
+        sectionTitles.add(title);
+        header.setOnClickListener(v -> {
+            openSettingsSection = title.equals(openSettingsSection) ? null : title;
+            refreshSettingsSections();
+        });
+        content.addView(header);
+        content.addView(body);
+        refreshSettingsSections();
+        return body;
+    }
+
+    private void refreshSettingsSections() {
+        for (int i = 0; i < sectionTitles.size(); i++) {
+            boolean open = sectionTitles.get(i).equals(openSettingsSection);
+            sectionHeaders.get(i).setText((open ? "▲ " : "▼ ") + sectionTitles.get(i));
+            sectionBodies.get(i).setVisibility(open ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    // ---------- settings: sectioned menu (accordion) ----------
     private void showSettings() {
-        content.addView(privacyCard());
+        sectionHeaders.clear(); sectionBodies.clear(); sectionTitles.clear();
+        content.addView(tv("⚙️ تنظیمات — هر بخش را بزن تا باز شود؛ فقط همان بخش باز می‌ماند.",
+                14, TEAL_DARK, true));
+        LinearLayout privacyBody = settingsSection("🔒 حریم خصوصی و حذف داده‌ها");
+        LinearLayout themeBody = settingsSection("🎨 پوسته و واحدها");
+        LinearLayout goalBody = settingsSection("🎯 هدف و حساسیت قدم");
+        LinearLayout routeBody = settingsSection("🗺️ ثبت مسیر روی نقشه");
+        LinearLayout notifBody = settingsSection("🔔 اعلان‌ها و توقف‌های خودکار");
+        LinearLayout bleBody = settingsSection("⌚ گجت سلامتی");
+        LinearLayout permBody = settingsSection("🔐 دسترسی‌ها");
+        LinearLayout backupBody = settingsSection("💾 پشتیبان‌گیری و گوگل");
+        LinearLayout updateBody = settingsSection("🔄 به‌روزرسانی و درباره برنامه");
+        privacyBody.addView(privacyCard());
 
         // --- theme picker (live switch, persisted) ---
         LinearLayout tCard = card();
@@ -1078,14 +1225,15 @@ public class MainActivity extends Activity {
                         .putString(Themes.PREF_KEY, t.id)
                         .putBoolean(Themes.PREF_MANUAL, true).apply();
                 PedometerWidget.refreshAll(this);
-                buildShell(); // live re-render in the new theme, stays on settings tab
-                toast("پوسته «" + t.nameFa + "» فعال شد");
+                PedometerWidgetLarge.refreshAll(this);
+                rerenderPreservingScroll(); // live re-render, same place
+                toast("پوسته «" + t.nameFa + "» فعال شد ✅");
             });
             tCard.addView(b);
         }
         tCard.addView(caption("فقط رنگ برنامه و ویجت‌ها عوض می‌شود و انتخابت روی گوشی "
                 + "ذخیره می‌شود؛ هیچ داده‌ای جابه‌جا نمی‌شود."));
-        content.addView(tCard);
+        themeBody.addView(tCard);
 
         // --- GPS route recording (opt-in, local-only) ---
         LinearLayout routeCard = card();
@@ -1102,15 +1250,18 @@ public class MainActivity extends Activity {
             boolean next = !StepService.routeEnabled(this);
             getSharedPreferences("pedometer", MODE_PRIVATE).edit()
                     .putBoolean("route_recording", next).apply();
-            if (next && !StepService.hasLocationPermission(this)
-                    && Build.VERSION.SDK_INT >= 23) {
+            boolean needPerm = next && !StepService.hasLocationPermission(this)
+                    && Build.VERSION.SDK_INT >= 23;
+            if (needPerm) {
                 requestPermissions(new String[]{
                         Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION}, 17);
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_ROUTE_PERM);
             }
-            toast(next ? "ثبت مسیر روشن شد؛ از شروع شمارش بعدی مسیر ذخیره می‌شود"
-                    : "ثبت مسیر خاموش شد");
-            buildShell();
+            toast(!next ? "ثبت مسیر غیرفعال شد"
+                    : needPerm ? "ثبت مسیر فعال شد، ولی اجازه موقعیت داده نشده؛ "
+                            + "تا اجازه ندهی مسیر ثبت نمی‌شود"
+                    : "ثبت مسیر فعال شد ✅ از شروع شمارش بعدی مسیر ذخیره می‌شود");
+            rerenderPreservingScroll();
         });
         routeCard.addView(routeToggle);
         routeCard.addView(caption(routeOn
@@ -1122,7 +1273,7 @@ public class MainActivity extends Activity {
         if (routeOn && !StepService.hasLocationPermission(this))
             routeCard.addView(tv("⚠️ اجازه موقعیت داده نشده؛ مسیر ثبت نمی‌شود تا اجازه بدهی.",
                     12, CORAL, true));
-        content.addView(routeCard);
+        routeBody.addView(routeCard);
 
         // --- display units (kg/lb, km/mile; storage stays metric) ---
         LinearLayout unitCard = card();
@@ -1135,7 +1286,8 @@ public class MainActivity extends Activity {
         wUnit.setOnClickListener(v -> {
             getSharedPreferences("pedometer", MODE_PRIVATE).edit()
                     .putBoolean("unit_weight_lb", !weightLb()).apply();
-            buildShell();
+            toast("واحد وزن: " + weightUnitFa() + " شد ✅");
+            rerenderPreservingScroll();
         });
         unitCard.addView(wUnit);
         unitCard.addView(caption("فقط نمایش وزن بین کیلوگرم و پوند عوض می‌شود؛ وزن "
@@ -1147,12 +1299,13 @@ public class MainActivity extends Activity {
                     .putBoolean("unit_distance_mile", !distanceMile()).apply();
             PedometerWidget.refreshAll(this);
             PedometerWidgetLarge.refreshAll(this);
-            buildShell();
+            toast("واحد مسافت: " + distUnitFa() + " شد ✅");
+            rerenderPreservingScroll();
         });
         unitCard.addView(dUnit);
         unitCard.addView(caption("فقط نمایش مسافت و سرعت بین کیلومتر و مایل عوض "
                 + "می‌شود؛ عددهای ذخیره‌شده عوض نمی‌شوند."));
-        content.addView(unitCard);
+        themeBody.addView(unitCard);
 
         // --- sensitivity (default high, manually adjustable) ---
         LinearLayout sCard = card();
@@ -1179,8 +1332,12 @@ public class MainActivity extends Activity {
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {}
             @Override public void onStopTrackingTouch(SeekBar bar) {
-                toast("حساسیت ذخیره شد: "
-                        + StepDetector.labelFa(bar.getProgress() + StepDetector.MIN_LEVEL));
+                String lvl = StepDetector.labelFa(
+                        bar.getProgress() + StepDetector.MIN_LEVEL);
+                toast(StepService.hasStepSensor(MainActivity.this)
+                        ? "حساسیت «" + lvl + "» ذخیره شد؛ ولی گوشی‌ات سنسور قدم "
+                                + "دارد و حساسیت فقط برای حالت شتاب‌سنج است"
+                        : "حساسیت «" + lvl + "» فعال شد ✅");
             }
         });
         sCard.addView(seek);
@@ -1196,42 +1353,96 @@ public class MainActivity extends Activity {
                 + "غیرقدم (مثل تکان خوردن گوشی در جیب) هم شمرده شد، حساسیت را کمتر کن؛ "
                 + "اگر قدم‌هایت جا می‌افتد، بیشترش کن. تغییر همان لحظه اعمال و فقط روی "
                 + "گوشی ذخیره می‌شود و فقط حالت شتاب‌سنج را تغییر می‌دهد."));
-        content.addView(sCard);
+        goalBody.addView(sCard);
 
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
 
-        // --- daily goal ---
+        // --- daily goal: textbox + slider + presets, all synced ---
         LinearLayout goalCard = card();
         goalCard.addView(tv("🎯 هدف قدم روزانه", 18, TEAL_DARK, true));
-        goalCard.addView(tv("هدف فعلی: " + Fa.num(StepService.savedGoal(this)) + " قدم", 14, CORAL, true));
+        final TextView goalLabel = tv("هدف فعلی: "
+                + Fa.num(StepService.savedGoal(this)) + " قدم", 15, CORAL, true);
+        goalCard.addView(goalLabel);
+        final EditText goalInput = input("هدف را بنویس (مثلاً ۸۰۰۰)",
+                Fa.num(StepService.savedGoal(this)));
+        goalCard.addView(goalInput);
+        final SeekBar goalSeek = new SeekBar(this);
+        goalSeek.setMax((Features.GOAL_MAX - Features.GOAL_MIN) / Features.GOAL_STEP);
+        goalSeek.setProgress(Features.goalToSlider(StepService.savedGoal(this)));
+        goalSeek.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        // shared saver: persist, sync label/textbox/slider, refresh widgets
+        final java.util.function.IntConsumer saveGoal = g -> {
+            prefs.edit().putInt("goal", g).apply();
+            goalLabel.setText("هدف فعلی: " + Fa.num(g) + " قدم");
+            goalInput.setText(Fa.num(g));
+            goalSeek.setProgress(Features.goalToSlider(g));
+            PedometerWidget.refreshAll(this);
+            PedometerWidgetLarge.refreshAll(this);
+            toast("هدف روزانه " + Fa.num(g) + " قدم فعال شد ✅");
+        };
+        Button goalSave = bigButton("💾 ذخیره هدف", TEAL);
+        goalSave.setOnClickListener(v -> {
+            int g = Features.parseGoal(goalInput.getText().toString());
+            if (g < 0) {
+                toast("هدف فعال نشد: عددی بین " + Fa.num(Features.GOAL_MIN)
+                        + " تا " + Fa.num(Features.GOAL_MAX) + " قدم بنویس");
+                goalInput.setText(Fa.num(StepService.savedGoal(this)));
+                return;
+            }
+            saveGoal.accept(g);
+        });
+        goalCard.addView(goalSave);
+        goalCard.addView(caption("عدد هدف را خودت بنویس (فارسی یا انگلیسی، بین "
+                + Fa.num(Features.GOAL_MIN) + " تا " + Fa.num(Features.GOAL_MAX)
+                + " قدم) و ذخیره را بزن؛ یا از نوار زیر و دکمه‌های آماده انتخاب کن."));
+        goalSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress,
+                                                    boolean fromUser) {
+                if (!fromUser) return;
+                int g = Features.sliderToGoal(progress);
+                goalLabel.setText("هدف فعلی: " + Fa.num(g) + " قدم");
+                goalInput.setText(Fa.num(g));
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                saveGoal.accept(Features.sliderToGoal(bar.getProgress()));
+            }
+        });
+        goalCard.addView(goalSeek);
+        LinearLayout goalEnds = new LinearLayout(this);
+        goalEnds.setOrientation(LinearLayout.HORIZONTAL);
+        TextView gLo = tv(Fa.num(Features.GOAL_MIN), 11, MUTED, false);
+        TextView gHi = tv(Fa.num(Features.GOAL_MAX), 11, MUTED, false);
+        gHi.setGravity(Gravity.END);
+        goalEnds.addView(gLo, new LinearLayout.LayoutParams(0, -2, 1));
+        goalEnds.addView(gHi, new LinearLayout.LayoutParams(0, -2, 1));
+        goalCard.addView(goalEnds);
         LinearLayout goalRow = new LinearLayout(this);
         goalRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int g : new int[]{5000, 8000, 10000, 12000, 15000}) {
             Button gb = bigButton(Fa.num(g), g == StepService.savedGoal(this) ? TEAL : ORANGE);
             gb.setTextSize(12);
             gb.setOnClickListener(v -> {
-                prefs.edit().putInt("goal", Features.clampGoal(g)).apply();
-                PedometerWidget.refreshAll(this);
-                PedometerWidgetLarge.refreshAll(this);
-                buildShell();
-                toast("هدف روزانه " + Fa.num(g) + " قدم شد");
+                saveGoal.accept(g);
+                rerenderPreservingScroll(); // preset highlight, same place
             });
             goalRow.addView(gb, new LinearLayout.LayoutParams(0, -2, 1));
         }
         goalCard.addView(goalRow);
         goalCard.addView(caption("هدف روزانه‌ات روی گوشی ذخیره می‌شود و درصد پیشرفت، "
-                + "برنامه امروز و ویجت با آن حساب می‌شوند؛ جایی فرستاده نمی‌شود."));
-        content.addView(goalCard);
+                + "برنامه امروز، اعلان رسیدن به هدف و ویجت با آن حساب می‌شوند؛ "
+                + "جایی فرستاده نمی‌شود."));
+        goalBody.addView(goalCard, 0); // goal first, sensitivity below it
 
         // --- notifications ---
         LinearLayout nCard = card();
         nCard.addView(tv("🔔 اعلان‌ها", 18, TEAL_DARK, true));
         nCard.addView(toggleButton("اعلان شمارش کم‌صدا (تا حد مجاز اندروید)",
-                prefs.getBoolean("notif_quiet", false), on -> {
-                    prefs.edit().putBoolean("notif_quiet", on).apply();
-                    toast("از شمارش بعدی اعمال می‌شود");
-                }, "اعلان همیشگی شمارش را تا جایی که اندروید اجازه دهد بی‌صداتر و "
-                        + "کم‌اهمیت‌تر می‌کند؛ شمارش و داده‌ات عوض نمی‌شود."));
+                prefs.getBoolean("notif_quiet", false), on ->
+                        prefs.edit().putBoolean("notif_quiet", on).apply(),
+                "اعلان همیشگی شمارش را تا جایی که اندروید اجازه دهد بی‌صداتر و "
+                        + "کم‌اهمیت‌تر می‌کند و از شمارش بعدی اعمال می‌شود؛ شمارش و "
+                        + "داده‌ات عوض نمی‌شود."));
         nCard.addView(toggleButton("اعلان رسیدن به هدف روزانه",
                 prefs.getBoolean("goal_notif", true), on ->
                         prefs.edit().putBoolean("goal_notif", on).apply(),
@@ -1254,7 +1465,8 @@ public class MainActivity extends Activity {
             int next = cur >= 4 ? 1 : cur + 1;
             prefs.edit().putInt("reminder_hours", next).apply();
             ReminderReceiver.schedule(this);
-            buildShell();
+            toast("یادآوری بعد از " + Fa.num(next) + " ساعت بی‌تحرکی فعال شد ✅");
+            rerenderPreservingScroll();
         });
         nCard.addView(remHours);
         nCard.addView(caption("فقط فاصله یادآوری عوض می‌شود (۱ تا ۴ ساعت) و روی گوشی "
@@ -1270,12 +1482,25 @@ public class MainActivity extends Activity {
                         prefs.edit().putBoolean("auto_pause", on).apply(),
                 "اگر ۵ دقیقه قدم نزنی شمارش خودش می‌ایستد تا باتری کمتر مصرف شود؛ "
                         + "قدم‌های ثبت‌شده سر جایشان می‌مانند."));
+        nCard.addView(toggleButton("توقف شمارش در حالت ذخیره باتری",
+                StepService.batteryPauseEnabled(this), on -> {
+                    prefs.edit().putBoolean(StepService.PREF_BATTERY_PAUSE, on).apply();
+                    // apply right away if counting or saver-paused
+                    if (StepService.running
+                            || prefs.getBoolean(StepService.PREF_PAUSED_BY_SAVER, false))
+                        startService(new Intent(this, StepService.class)
+                                .setAction(StepService.ACTION_CHECK_BATTERY));
+                }, "اگر گوشی وارد حالت ذخیره باتری شود شمارش خودش متوقف می‌شود و "
+                        + "وقتی آن حالت خاموش شود، اگر خودت شمارش را متوقف نکرده "
+                        + "باشی، خودش ادامه پیدا می‌کند. قدم‌هایی که در مدت ذخیره "
+                        + "باتری راه بروی شمرده نمی‌شوند و ثبت مسیر هم همان‌جا "
+                        + "تمام می‌شود."));
         nCard.addView(toggleButton("شروع شمارش بعد از روشن شدن گوشی",
                 prefs.getBoolean("start_on_boot", false), on ->
                         prefs.edit().putBoolean("start_on_boot", on).apply(),
                 "بعد از روشن شدن گوشی شمارش قدم خودش شروع می‌شود؛ مسیر GPS از این "
                         + "راه شروع نمی‌شود و موقعیتت ثبت نمی‌شود."));
-        content.addView(nCard);
+        notifBody.addView(nCard);
 
         // --- health gadget (BLE) + Health Connect ---
         LinearLayout bleCard = card();
@@ -1296,7 +1521,10 @@ public class MainActivity extends Activity {
                         bleListView.removeAllViews();
                         for (String[] d : devices) {
                             Button db2 = bigButton("⌚ " + d[0] + " (" + Fa.num(Integer.parseInt(d[2])) + " dBm)", TEAL);
-                            db2.setOnClickListener(v -> ble.connect(d[1]));
+                            db2.setOnClickListener(v -> {
+                                toast("در حال وصل شدن به " + d[0] + "…");
+                                ble.connect(d[1]);
+                            });
                             bleListView.addView(db2);
                         }
                     });
@@ -1326,14 +1554,22 @@ public class MainActivity extends Activity {
             if (!missing.isEmpty()) {
                 requestPermissions(missing.toArray(new String[0]), REQ_BLE);
                 bleStatus.setText("اول اجازه بلوتوث را بده، بعد دوباره جستجو را بزن.");
-            } else ble.startScan();
+                toast("جستجوی گجت فعال نشد: اول اجازه بلوتوث را بده");
+            } else {
+                toast("جستجوی گجت نزدیک شروع شد 🔍");
+                ble.startScan();
+            }
         });
         bleCard.addView(scan);
         bleCard.addView(caption("با زدن جستجو، نام گجت‌های بلوتوثی نزدیک روی صفحه "
                 + "دیده می‌شود تا انتخاب کنی؛ نام‌ها ذخیره و جایی فرستاده نمی‌شوند. "
                 + "روی هر گجت بزنی به همان وصل می‌شود و ضربانش روی گوشی ذخیره می‌شود."));
         Button disc = bigButton("✂️ قطع اتصال گجت", ORANGE);
-        disc.setOnClickListener(v -> { ble.disconnect(); bleStatus.setText("اتصال قطع شد."); });
+        disc.setOnClickListener(v -> {
+            ble.disconnect();
+            bleStatus.setText("اتصال قطع شد.");
+            toast("اتصال گجت قطع شد");
+        });
         bleCard.addView(disc);
         bleCard.addView(caption("اتصال گجت همان لحظه قطع می‌شود و دیگر ضربانی خوانده "
                 + "نمی‌شود؛ ضربان‌های قبلی روی گوشی می‌مانند."));
@@ -1356,7 +1592,7 @@ public class MainActivity extends Activity {
         bleCard.addView(hc);
         bleCard.addView(caption("این دکمه فقط برنامه Health Connect گوشی را باز می‌کند؛ "
                 + "در این نسخه قدم‌شمار هیچ داده‌ای از آن نمی‌خواند."));
-        content.addView(bleCard);
+        bleBody.addView(bleCard);
 
         // --- permissions ---
         LinearLayout permCard = card();
@@ -1407,7 +1643,7 @@ public class MainActivity extends Activity {
                 + "اجازه جداگانه‌ای از تو نمی‌خواهند؛ روشن/خاموششان از بخش اعلان‌هاست. "
                 + "موقعیت مکانی فقط با روشن کردن «ثبت مسیر» و هنگام شمارش استفاده می‌شود "
                 + "و روی گوشی می‌ماند.", 11, MUTED, false));
-        content.addView(permCard);
+        permBody.addView(permCard);
 
         LinearLayout card = card();
         card.addView(tv("پشتیبان‌گیری", 18, TEAL_DARK, true));
@@ -1448,7 +1684,7 @@ public class MainActivity extends Activity {
         card.addView(csv);
         card.addView(caption("فایل جدولی تاریخ، قدم، مسافت و کالری هر روز ساخته "
                 + "می‌شود و خودت انتخاب می‌کنی کجا برود؛ مشخصات بدنی و مسیر داخلش نیست."));
-        content.addView(card);
+        backupBody.addView(card);
 
         LinearLayout gCard = card();
         gCard.addView(tv("گوگل", 18, TEAL_DARK, true));
@@ -1475,7 +1711,7 @@ public class MainActivity extends Activity {
         if (!GoogleAuth.isConfigured())
             gCard.addView(tv("ورود گوگل در این نسخه هنوز فعال نیست و به‌زودی اضافه می‌شود؛ "
                     + "برنامه بدون آن کامل کار می‌کند.", 12, MUTED, false));
-        content.addView(gCard);
+        backupBody.addView(gCard);
 
         LinearLayout uCard = card();
         uCard.addView(tv("به‌روزرسانی", 18, TEAL_DARK, true));
@@ -1500,7 +1736,7 @@ public class MainActivity extends Activity {
         uCard.addView(tv("عکس‌های واقعی با مجوز آزاد (Pexels): Alin Serban، "
                 + "MART PRODUCTION، Kamil Szerlag، Lukas Blazek، Frans van Heerden، "
                 + "Annushka Ahuja، Dario Fernandez Ruz و Maël BALLAND", 11, MUTED, false));
-        content.addView(uCard);
+        updateBody.addView(uCard);
     }
 
     @Override protected void onActivityResult(int req, int result, Intent data) {
@@ -1664,7 +1900,8 @@ public class MainActivity extends Activity {
         b.setOnClickListener(v -> {
             state[0] = !state[0];
             action.run(state[0]);
-            buildShell(); // re-render settings with new state (tab preserved)
+            toast(label + ": " + (state[0] ? "فعال شد ✅" : "غیرفعال شد"));
+            rerenderPreservingScroll(); // new state, same scroll + open section
         });
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -1682,11 +1919,11 @@ public class MainActivity extends Activity {
         b.setTextSize(13);
         b.setOnClickListener(v -> {
             if (granted) {
+                toast("این اجازه فعال است ✅ برای خاموش کردنش تنظیمات گوشی باز شد");
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:" + getPackageName())));
             } else {
-                requestPermissions(new String[]{permission}, 16);
-                ui.postDelayed(this::buildShell, 1200);
+                requestPermissions(new String[]{permission}, REQ_PERM_ROW);
             }
         });
         LinearLayout wrap = new LinearLayout(this);
