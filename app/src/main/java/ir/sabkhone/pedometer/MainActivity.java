@@ -176,11 +176,12 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
         long launches = prefs.getLong("launch_count", 0) + 1;
         prefs.edit().putLong("launch_count", launches).apply();
-        String cachedText = prefs.getString("quote_text", "");
-        Quotes.Quote cached = cachedText.isEmpty() ? null
-                : new Quotes.Quote(cachedText, prefs.getString("quote_author", ""));
+        // Quotes are bundled Persian only (v0.1.16); clear any English
+        // quote cached by older versions so it never shows again.
+        if (prefs.contains("quote_text") || prefs.contains("quote_author"))
+            prefs.edit().remove("quote_text").remove("quote_author").apply();
         long epochDay = System.currentTimeMillis() / 86400000L;
-        Quotes.Quote quote = Quotes.choose(cached, launches, epochDay);
+        Quotes.Quote quote = Quotes.choose(launches, epochDay);
 
         FrameLayout overlay = new FrameLayout(this);
         PhotoView splashArt = new PhotoView(this, "photo-splash.jpg");
@@ -225,30 +226,6 @@ public class MainActivity extends Activity {
         };
         overlay.setOnClickListener(v -> { ui.removeCallbacks(dismiss); dismiss.run(); });
         ui.postDelayed(dismiss, 4500); // time to read the quote; tap dismisses
-        fetchQuoteForNextLaunch(prefs);
-    }
-
-    /** Background fetch from ZenQuotes (free, no key); cached for a later launch. */
-    private void fetchQuoteForNextLaunch(SharedPreferences prefs) {
-        new Thread(() -> {
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(Quotes.API_URL).openConnection();
-                c.setConnectTimeout(4000);
-                c.setReadTimeout(4000);
-                c.setRequestProperty("User-Agent", "pedometer-android");
-                if (c.getResponseCode() != 200) return;
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader r = new BufferedReader(
-                        new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = r.readLine()) != null) sb.append(line);
-                }
-                Quotes.Quote q = Quotes.parseZenQuotes(sb.toString());
-                if (q != null && !q.text.isEmpty())
-                    prefs.edit().putString("quote_text", q.text)
-                            .putString("quote_author", q.author).apply();
-            } catch (Exception ignored) { /* offline: Persian fallback covers it */ }
-        }).start();
     }
 
     // ---------- shell ----------
@@ -1616,8 +1593,8 @@ public class MainActivity extends Activity {
                 prefs.getBoolean("quote_notif", false), on -> {
                     prefs.edit().putBoolean("quote_notif", on).apply();
                     QuoteReceiver.schedule(this);
-                }, "ساعت ۸ صبح روی گوشی جمله می‌آید؛ جمله‌ها از قبل روی گوشی‌اند یا "
-                        + "هنگام باز کردن برنامه از ZenQuotes گرفته می‌شوند."));
+                }, "ساعت ۸ صبح روی گوشی یک جمله انگیزشی فارسی می‌آید؛ جمله‌ها داخل "
+                        + "خود برنامه‌اند و اینترنتی لازم نیست."));
         nCard.addView(toggleButton("توقف خودکار شمارش بعد از ۵ دقیقه بی‌قدمی",
                 prefs.getBoolean("auto_pause", false), on ->
                         prefs.edit().putBoolean("auto_pause", on).apply(),

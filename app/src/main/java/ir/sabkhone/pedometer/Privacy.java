@@ -2,8 +2,9 @@ package ir.sabkhone.pedometer;
 
 /** Privacy policy text shown in settings and mirrored in README-fa.md.
  *  Every claim here was checked against the v0.1.6 code: local SQLite +
- *  SharedPreferences only; network only for GitHub update check/download,
- *  ZenQuotes quote fetch, and OpenStreetMap tiles when viewing a route;
+ *  SharedPreferences only; network only for GitHub update check/download
+ *  and OpenStreetMap tiles when viewing a route (quotes are bundled
+ *  Persian, offline, since v0.1.16);
  *  Google sign-in live since v0.1.15 (optional, Testing consent); Health Connect
  *  data reading not wired; no ads, no analytics, no tracking SDKs.
  *  Pure logic (no Android imports) so tests can guard the key truths. */
@@ -40,19 +41,15 @@ public final class Privacy {
          + "تغییرهای هر نسخه را از GitHub می‌گیرد و روی گوشی ذخیره می‌کند تا "
          + "آفلاین هم باز شود. اگر نسخه تازه را خودت تأیید کنی، فایل برنامه "
          + "از GitHub دانلود و با اجازه خودت نصب می‌شود.\n"
-         + "۲) جمله انگیزشی: هنگام باز شدن برنامه یک جمله از سرویس ZenQuotes گرفته "
-         + "و برای دفعه بعد روی گوشی ذخیره می‌شود؛ آن سرویس آی‌پی‌ات را می‌بیند و "
-         + "داده شخصی‌ای نمی‌گیرد. اگر اینترنت نباشد جمله‌های فارسی داخل برنامه "
-         + "نشان داده می‌شوند.\n"
-         + "۳) نقشه مسیر: فقط وقتی مسیر ذخیره‌شده‌ای را باز می‌کنی، تصویرهای نقشه "
+         + "۲) نقشه مسیر: فقط وقتی مسیر ذخیره‌شده‌ای را باز می‌کنی، تصویرهای نقشه "
          + "از OpenStreetMap گرفته می‌شود؛ سرور نقشه آی‌پی‌ات و محدوده تقریبی "
          + "نقشه‌ای را که خواسته‌ای می‌بیند. تصویرها روی گوشی ذخیره می‌شوند تا "
          + "دفعه بعد آفلاین هم دیده شوند.\n"
-         + "۴) فقط با زدن دکمه خودت: اشتراک نتیجه امروز (متن و عکس قدم و کالری)، "
+         + "۳) فقط با زدن دکمه خودت: اشتراک نتیجه امروز (متن و عکس قدم و کالری)، "
          + "خروجی CSV، خروجی GPX مسیر، و فایل پشتیبان JSON. این فایل‌ها به هرجا "
          + "خودت بفرستی می‌روند و مسئولیتشان با خودت است. فایل پشتیبان مشخصات و "
          + "تاریخچه قدم‌ها را دارد، ولی مسیرهای GPS داخلش نمی‌رود.\n"
-         + "۵) گوگل، فقط اگر خودت وارد شوی: ورود در مرورگر خود گوگل انجام "
+         + "۴) گوگل، فقط اگر خودت وارد شوی: ورود در مرورگر خود گوگل انجام "
          + "می‌شود و رمزت را برنامه نمی‌بیند. برنامه از گوگل نام و ایمیل و عکس "
          + "حسابت را می‌گیرد و روی گوشی ذخیره می‌کند، و فایل پشتیبان (مشخصات و "
          + "تاریخچه قدم‌ها، بدون مسیر GPS) در پوشه خصوصی خود برنامه در "

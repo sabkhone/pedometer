@@ -347,22 +347,22 @@ public class TestMain {
                         .contains("403"));
 
 
-        // --- motivational quotes (splash) ---
-        Quotes.Quote zq = Quotes.parseZenQuotes(
-                "[{\"q\":\"Walk on.\",\"a\":\"Some One\",\"h\":\"<blockquote>x</blockquote>\"}]");
-        check("zenquotes parse text", zq != null && zq.text.equals("Walk on."));
-        check("zenquotes parse author", zq != null && zq.author.equals("Some One"));
-        check("zenquotes bad json null", Quotes.parseZenQuotes("not json") == null);
-        check("zenquotes empty null", Quotes.parseZenQuotes(null) == null);
+        // --- motivational quotes (splash): bundled Persian only ---
         check("persian quote never empty", !Quotes.persianForDay(20000).text.isEmpty());
         check("persian quote rotates", !Quotes.persianForDay(20000).text
                 .equals(Quotes.persianForDay(20001).text));
-        check("choose fallback without cache",
-                Quotes.choose(null, 2, 20000).text.equals(Quotes.persianForDay(20000).text));
-        check("choose cached api on even launch",
-                Quotes.choose(zq, 2, 20000).text.equals("Walk on."));
-        check("choose persian on odd launch",
-                Quotes.choose(zq, 3, 20000).text.equals(Quotes.persianForDay(20000).text));
+        check("quote set decent size", Quotes.persianCount() >= 20);
+        boolean allPersian = true;
+        for (Quotes.Quote q : Quotes.all()) {
+            boolean hasFa = q.text.chars().anyMatch(ch -> ch >= 0x0600 && ch <= 0x06FF);
+            boolean hasLatin = q.text.chars().anyMatch(
+                    ch -> (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'));
+            if (!hasFa || hasLatin || q.text.isEmpty()) allPersian = false;
+        }
+        check("every bundled quote is Persian, none English", allPersian);
+        check("choose always Persian",
+                Quotes.choose(2, 20000).text.chars()
+                        .anyMatch(ch -> ch >= 0x0600 && ch <= 0x06FF));
 
         // --- themes ---
         check("five themes", Themes.ALL.length == 5);
@@ -614,7 +614,7 @@ public class TestMain {
         check("privacy local only", priv.contains("فقط روی همین گوشی"));
         check("privacy no ads tracking", priv.contains("تبلیغ") && priv.contains("ردیابی"));
         check("privacy github update", priv.contains("GitHub") && priv.contains("آی‌پی"));
-        check("privacy zenquotes", priv.contains("ZenQuotes"));
+        check("privacy no zenquotes contact", !priv.contains("ZenQuotes"));
         check("privacy osm tiles", priv.contains("OpenStreetMap"));
         check("privacy routes not in backup", priv.contains("مسیرهای GPS داخلش نمی‌رود"));
         check("privacy google live and optional", priv.contains("ورود با گوگل فعال")
