@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.17", UpdateChecker.CURRENT_VERSION.equals("0.1.17"));
+        check("current version 0.1.18", UpdateChecker.CURRENT_VERSION.equals("0.1.18"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -242,7 +242,7 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.17", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.18", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -285,7 +285,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.18", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.19", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -394,6 +394,21 @@ public class TestMain {
         check("goal clamp high", Features.clampGoal(999999) == 50000);
         check("goal percent", Features.goalPercent(5000, 10000) == 50);
         check("goal percent cap", Features.goalPercent(20000, 10000) == 100);
+        // v0.1.18: widget remaining-to-goal + progress fraction
+        check("remaining at zero", Features.remainingToGoal(0, 10000) == 10000);
+        check("remaining partial", Features.remainingToGoal(3500, 10000) == 6500);
+        check("remaining reached", Features.remainingToGoal(10000, 10000) == 0);
+        check("remaining over goal", Features.remainingToGoal(12345, 10000) == 0);
+        check("remaining after goal change down", Features.remainingToGoal(6000, 5000) == 0);
+        check("remaining after goal change up", Features.remainingToGoal(6000, 15000) == 9000);
+        check("fraction zero", Features.goalFraction(0, 10000) == 0.0);
+        check("fraction half", Math.abs(Features.goalFraction(5000, 10000) - 0.5) < 1e-9);
+        check("fraction reached", Features.goalFraction(10000, 10000) == 1.0);
+        check("fraction over goal capped", Features.goalFraction(20000, 10000) == 1.0);
+        check("remaining text fa digits", Features.remainingFa(3500, 10000).contains("۶٬۵۰۰")
+                && Features.remainingFa(3500, 10000).contains("تا هدف مانده"));
+        check("remaining text done", Features.remainingFa(10000, 10000).contains("هدف امروز کامل شد"));
+        check("remaining text over goal done", Features.remainingFa(11000, 10000).contains("کامل شد"));
         // --- v0.1.12: goal textbox/slider parsing ---
         check("goal parse latin", Features.parseGoal("8000") == 8000);
         check("goal parse persian", Features.parseGoal("۸۰۰۰") == 8000);

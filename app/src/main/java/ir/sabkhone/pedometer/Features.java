@@ -103,6 +103,24 @@ public final class Features {
         return (int) Math.min(100, steps * 100 / Math.max(1, clampGoal(goal)));
     }
 
+    /** Steps still needed to reach today's goal; 0 once reached/passed. */
+    public static long remainingToGoal(long steps, int goal) {
+        return Math.max(0, clampGoal(goal) - Math.max(0, steps));
+    }
+
+    /** Progress toward goal as a 0..1 fraction for bars/rings. */
+    public static double goalFraction(long steps, int goal) {
+        double f = (double) Math.max(0, steps) / Math.max(1, clampGoal(goal));
+        return Math.max(0, Math.min(1, f));
+    }
+
+    /** Widget/home line: how much is left, or celebration when done. */
+    public static String remainingFa(long steps, int goal) {
+        long left = remainingToGoal(steps, goal);
+        if (left <= 0) return "🎉 هدف امروز کامل شد!";
+        return "🎯 " + Fa.num(left) + " قدم تا هدف مانده";
+    }
+
     /** Consecutive goal-met days ending today (or yesterday if today not yet met). */
     public static int currentStreak(Map<Long, Long> days, long today, int goal) {
         int streak = 0;

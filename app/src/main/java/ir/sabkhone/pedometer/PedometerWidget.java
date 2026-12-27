@@ -3,20 +3,18 @@ package ir.sabkhone.pedometer;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.ComponentName;
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.widget.RemoteViews;
 
-/** Home-screen widget: today's steps + estimated calories. */
+/** Home-screen widget: today's steps, remaining to goal, progress bar. */
 public class PedometerWidget extends AppWidgetProvider {
     @Override public void onUpdate(Context ctx, AppWidgetManager wm, int[] ids) {
         for (int id : ids) updateOne(ctx, wm, id);
     }
 
-    /** Re-render every widget (e.g. after a theme change). */
     static void refreshAll(Context ctx) {
         AppWidgetManager wm = AppWidgetManager.getInstance(ctx);
         int[] ids = wm.getAppWidgetIds(new ComponentName(ctx, PedometerWidget.class));
@@ -28,27 +26,29 @@ public class PedometerWidget extends AppWidgetProvider {
         long steps = db.stepsOn(Stats.todayEpochDay());
         Profile p = db.loadProfile();
         if (p == null) p = Profile.defaults();
-        RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_pedometer);
+        int goal = StepService.savedGoal(ctx);
         SharedPreferences prefs = ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE);
         Themes.Theme theme = Themes.byId(prefs.getString(Themes.PREF_KEY, Themes.DEFAULT_ID));
-        // theme color wash over the rounded background + themed text
-        rv.setInt(R.id.widget_root, "setBackgroundColor",
-                Color.argb(235, Color.red(theme.headerFrom),
-                        Color.green(theme.headerFrom), Color.blue(theme.headerFrom)));
-        rv.setTextColor(R.id.widget_title, theme.onHeader);
-        rv.setTextColor(R.id.widget_steps, theme.onHeader);
-        rv.setTextColor(R.id.widget_cal, theme.onHeader);
+        RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_pedometer);
+        // themed gradient + footprint trail, drawn as a bitmap (RemoteViews
+        // cannot do per-theme gradients/shapes reliably)
+        rv.setImageViewBitmap(R.id.widget_bg_img, WidgetArt.background(theme));
+        rv.setImageViewBitmap(R.id.widget_progress_img,
+                WidgetArt.progressBar(Features.goalFraction(steps, goal), theme.accent));
         rv.setTextViewText(R.id.widget_steps, Fa.num(steps) + " قدم");
+        rv.setTextViewText(R.id.widget_remaining, Features.remainingFa(steps, goal));
         rv.setTextViewText(R.id.widget_cal,
-                Fa.num(p.calories(steps), 0) + " کالری • " + (prefs.getBoolean("unit_distance_mile", false)
+                Fa.num(Features.goalPercent(steps, goal)) + "٪ از هدف "
+                        + Fa.num(goal) + " قدم • "
+                        + Fa.num(p.calories(steps), 0) + " کالری • "
+                        + (prefs.getBoolean("unit_distance_mile", false)
                         ? Fa.num(Plan.kmToMile(p.distanceKm(steps)), 2) + " مایل"
                         : Fa.num(p.distanceKm(steps), 2) + " کیلومتر"));
         Intent open = new Intent(ctx, MainActivity.class);
         rv.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(ctx, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        // Reset button: opens the app and asks for confirmation there, so a
-        // stray tap on the home screen never wipes today's steps.
-        rv.setTextColor(R.id.widget_reset, theme.onHeader);
+        // Reset sits quietly at the bottom; tapping opens the app and asks
+        // for confirmation there, so a stray tap never wipes today's steps.
         Intent reset = new Intent(ctx, MainActivity.class)
                 .putExtra(MainActivity.EXTRA_CONFIRM_RESET, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK

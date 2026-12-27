@@ -1,44 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:gravity="center"
-    android:padding="12dp"
-    android:background="@drawable/widget_bg">
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:id="@+id/widget_title"
-        android:text="👟 قدم‌های امروز"
-        android:textSize="13sp"
-        android:textColor="#FFF1E6" />
-    <TextView
-        android:id="@+id/widget_steps"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="۰ قدم"
-        android:textSize="26sp"
-        android:textStyle="bold"
-        android:textColor="#FFFFFF" />
-    <TextView
-        android:id="@+id/widget_cal"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="۰ کالری"
-        android:textSize="13sp"
-        android:textColor="#FFF7F0" />
-    <TextView
-        android:id="@+id/widget_reset"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:paddingLeft="14dp"
-        android:paddingRight="14dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp"
-        android:text="🔄 صفر کردن قدم‌های امروز"
-        android:textSize="12sp"
-        android:textColor="#FFFFFF" />
-</LinearLayout>
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/widget_bg_img"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="16dp" android:paddingRight="16dp"
+        android:paddingTop="12dp" android:paddingBottom="10dp">
+        <TextView android:id="@+id/widget_title"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="👣 قدم‌شمار • امروز" android:textSize="13sp"
+            android:textStyle="bold" android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/widget_steps"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="۰ قدم" android:textSize="34sp" android:textStyle="bold"
+            android:includeFontPadding="false" android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/widget_remaining"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="🎯 ۱۰٬۰۰۰ قدم تا هدف مانده" android:textSize="13sp"
+            android:textColor="#FFFFFF" />
+        <ImageView android:id="@+id/widget_progress_img"
+            android:layout_width="match_parent" android:layout_height="10dp"
+            android:layout_marginTop="6dp" android:scaleType="fitXY" />
+        <TextView android:id="@+id/widget_cal"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:text="۰٪ هدف"
+            android:textSize="12sp" android:textColor="#FFFFFF" />
+        <View android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" />
+        <TextView android:id="@+id/widget_reset"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:paddingLeft="12dp" android:paddingRight="12dp"
+            android:paddingTop="3dp" android:paddingBottom="3dp"
+            android:background="@drawable/widget_reset_bg"
+            android:text="🔄 صفر کردن" android:textSize="11sp"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+</FrameLayout>

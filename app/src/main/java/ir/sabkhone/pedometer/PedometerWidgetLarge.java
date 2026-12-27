@@ -7,10 +7,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.widget.RemoteViews;
 
-/** Large home-screen widget: steps, goal progress, calories, distance. */
+/** Large home-screen widget: steps, remaining to goal, progress, calories, distance. */
 public class PedometerWidgetLarge extends AppWidgetProvider {
     @Override public void onUpdate(Context ctx, AppWidgetManager wm, int[] ids) {
         for (int id : ids) updateOne(ctx, wm, id);
@@ -31,18 +30,16 @@ public class PedometerWidgetLarge extends AppWidgetProvider {
         SharedPreferences prefs = ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE);
         Themes.Theme theme = Themes.byId(prefs.getString(Themes.PREF_KEY, Themes.DEFAULT_ID));
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_pedometer_large);
-        rv.setInt(R.id.widget_large_root, "setBackgroundColor",
-                Color.argb(235, Color.red(theme.headerFrom),
-                        Color.green(theme.headerFrom), Color.blue(theme.headerFrom)));
-        rv.setTextColor(R.id.widget_large_title, theme.onHeader);
-        rv.setTextColor(R.id.widget_large_steps, theme.onHeader);
-        rv.setTextColor(R.id.widget_large_detail, theme.onHeader);
-        rv.setTextViewText(R.id.widget_large_steps,
-                Fa.num(steps) + " از " + Fa.num(goal) + " قدم");
-        rv.setProgressBar(R.id.widget_large_progress, 100,
-                Features.goalPercent(steps, goal), false);
+        // themed gradient + footprint trail, drawn as a bitmap (RemoteViews
+        // cannot do per-theme gradients/shapes reliably)
+        rv.setImageViewBitmap(R.id.widget_large_bg_img, WidgetArt.background(theme));
+        rv.setImageViewBitmap(R.id.widget_large_progress_img,
+                WidgetArt.progressBar(Features.goalFraction(steps, goal), theme.accent));
+        rv.setTextViewText(R.id.widget_large_steps, Fa.num(steps) + " قدم");
+        rv.setTextViewText(R.id.widget_large_remaining, Features.remainingFa(steps, goal));
         rv.setTextViewText(R.id.widget_large_detail,
-                Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف • "
+                Fa.num(Features.goalPercent(steps, goal)) + "٪ از هدف "
+                        + Fa.num(goal) + " قدم • "
                         + Fa.num(p.calories(steps), 0) + " کالری • "
                         + (prefs.getBoolean("unit_distance_mile", false)
                         ? Fa.num(Plan.kmToMile(p.distanceKm(steps)), 2) + " مایل"
@@ -50,9 +47,8 @@ public class PedometerWidgetLarge extends AppWidgetProvider {
         Intent open = new Intent(ctx, MainActivity.class);
         rv.setOnClickPendingIntent(R.id.widget_large_root, PendingIntent.getActivity(ctx, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        // Reset button: opens the app and asks for confirmation there, so a
-        // stray tap on the home screen never wipes today's steps.
-        rv.setTextColor(R.id.widget_large_reset, theme.onHeader);
+        // Reset sits quietly at the bottom; tapping opens the app and asks
+        // for confirmation there, so a stray tap never wipes today's steps.
         Intent reset = new Intent(ctx, MainActivity.class)
                 .putExtra(MainActivity.EXTRA_CONFIRM_RESET, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
