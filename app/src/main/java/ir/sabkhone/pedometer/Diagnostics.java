@@ -96,11 +96,34 @@ public final class Diagnostics {
      *  value — its absence after a start is itself the diagnosis. */
     public static String firstReadingFa(boolean stepSensor, long rawValue,
                                         long baseline, long todaySteps) {
+        return firstReadingFa(stepSensor, rawValue, baseline, todaySteps, -1);
+    }
+
+    /** As above, plus frozen-counter evidence (v0.1.35): when the first
+     *  raw value equals the last raw value of the previous session, say
+     *  so plainly — on the owner's Jupiter raw stayed 248 across walks
+     *  (01:22/01:36/01:37) while today was stuck, which is exactly the
+     *  frozen-HAL signature the witness fallback now covers. */
+    public static String firstReadingFa(boolean stepSensor, long rawValue,
+                                        long baseline, long todaySteps,
+                                        long prevSessionRaw) {
         if (!stepSensor)
             return "اولین خوانش شتاب‌سنج بعد از شروع رسید"
                     + " — قدم امروز: " + todaySteps;
-        return "اولین خوانش سنسور بعد از شروع: عدد خام " + rawValue
+        String s = "اولین خوانش سنسور بعد از شروع: عدد خام " + rawValue
                 + "، مبنا " + baseline + "، قدم امروز " + todaySteps;
+        if (prevSessionRaw >= 0 && rawValue == prevSessionRaw)
+            s += " (همان عدد خام نوبت قبل است؛ اگر راه رفته‌ای و عوض"
+                    + " نشده، عدد سنسور ثابت مانده و شمارش پشتیبان"
+                    + " تشخیص قدم آن را جبران می‌کند)";
+        return s;
+    }
+
+    /** Frozen-counter fallback activation line (v0.1.35). */
+    public static String frozenFallbackFa(long creditedSteps) {
+        return "عدد سنسور قدم‌شمار ثابت مانده؛ شمارش با تشخیص قدم"
+                + " ادامه دارد (" + creditedSteps
+                + " قدم از تشخیص قدم شمرده شد)";
     }
 
     // Resume causes (v0.1.33): every resume is logged with its cause and

@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.34", UpdateChecker.CURRENT_VERSION.equals("0.1.34"));
+        check("current version 0.1.35", UpdateChecker.CURRENT_VERSION.equals("0.1.35"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.34", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.35", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.35", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.36", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -598,6 +598,103 @@ public class TestMain {
         // midnight while continuously counting: delta lands on new day
         check("midnight delta to new day", cs2.onValue(day0 + 1, 20) == 7);
         check("new day keeps counting", cs2.onValue(day0 + 1, 25) == 5);
+        // --- v0.1.35: frozen hardware counter + witness fallback ---
+        // Jupiter evidence: raw stuck at 248 across walks, today 31.
+        CounterSession frz = new CounterSession();
+        frz.begin(day0, -1, -1, false);
+        check("frozen: first reading baselines at 248",
+                frz.onValue(day0, 248) == 0);
+        long frzTotal = 0;
+        for (int i = 0; i < 9; i++) frzTotal += frz.onWitnessStep();
+        check("frozen: 9 witness steps not yet credited", frzTotal == 0
+                && !frz.fallbackActive());
+        frzTotal += frz.onWitnessStep(); // 10th: fallback activates
+        check("frozen: 10th witness step credits batch of 10",
+                frzTotal == 10 && frz.fallbackActive());
+        for (int i = 0; i < 10; i++) frzTotal += frz.onWitnessStep();
+        check("frozen: witness keeps crediting while raw stuck",
+                frzTotal == 20);
+        check("frozen: stale raw reading credits nothing",
+                frz.onValue(day0, 248) == 0 && frz.fallbackActive());
+        // raw finally jumps by exactly the credited amount: no double
+        check("frozen: raw jump pays back, no double count",
+                frz.onValue(day0, 268) == 0 && !frz.fallbackActive());
+        check("frozen: counting normal after raw recovers",
+                frz.onValue(day0, 273) == 5);
+        // raw jumps beyond credited: only the excess is new
+        CounterSession frz2 = new CounterSession();
+        frz2.begin(day0, -1, -1, false);
+        frz2.onValue(day0, 248);
+        long frz2Total = 0;
+        for (int i = 0; i < 15; i++) frz2Total += frz2.onWitnessStep();
+        check("frozen2: 15 witness credited", frz2Total == 15);
+        check("frozen2: raw +22 credits only excess 7",
+                frz2.onValue(day0, 270) == 7);
+        // raw jumps less than credited (detector overcounted): excess
+        // stays owed, future raw steps are not double-counted either
+        CounterSession frz3 = new CounterSession();
+        frz3.begin(day0, -1, -1, false);
+        frz3.onValue(day0, 248);
+        for (int i = 0; i < 15; i++) frz3.onWitnessStep();
+        check("frozen3: raw +10 after 15 credited adds 0",
+                frz3.onValue(day0, 258) == 0 && frz3.fallbackCredited() == 5);
+        check("frozen3: next raw +5 still payback",
+                frz3.onValue(day0, 263) == 0 && !frz3.fallbackActive());
+        check("frozen3: then raw counts normally",
+                frz3.onValue(day0, 266) == 3);
+        // normal counting unchanged: witness interleaved with raw
+        // events never reaches threshold, raw credits everything once
+        CounterSession nm = new CounterSession();
+        nm.begin(day0, -1, -1, false);
+        nm.onValue(day0, 1000);
+        long nmTotal = 0;
+        for (int i = 1; i <= 50; i++) {
+            nmTotal += nm.onWitnessStep();
+            nmTotal += nm.onValue(day0, 1000 + i);
+        }
+        check("normal: interleaved witness+raw counts 50 once",
+                nmTotal == 50 && !nm.fallbackActive());
+        // batched raw delivery: witness hits threshold first, batch
+        // arrival pays back instead of double-counting
+        CounterSession bt = new CounterSession();
+        bt.begin(day0, -1, -1, false);
+        bt.onValue(day0, 1000);
+        long btTotal = 0;
+        for (int i = 0; i < 12; i++) btTotal += bt.onWitnessStep();
+        btTotal += bt.onValue(day0, 1012);
+        check("batched: witness 12 + raw batch 12 = 12 total",
+                btTotal == 12);
+        // manual / battery-saver pause: witness never credits
+        CounterSession pz = new CounterSession();
+        pz.begin(day0, -1, -1, false);
+        pz.onValue(day0, 248);
+        pz.pause(); // manual and saver both land here
+        long pzTotal = 0;
+        for (int i = 0; i < 20; i++) pzTotal += pz.onWitnessStep();
+        check("paused: witness credits nothing", pzTotal == 0);
+        pz.begin(day0, -1, -1, false);
+        check("paused: resume re-baselines, no resurrection",
+                pz.onValue(day0, 268) == 0 && !pz.fallbackActive());
+        // reset while fallback credited: raw jump must not re-add
+        CounterSession rz = new CounterSession();
+        rz.begin(day0, -1, -1, false);
+        rz.onValue(day0, 248);
+        for (int i = 0; i < 12; i++) rz.onWitnessStep();
+        rz.reset(day0);
+        check("reset: pre-reset raw jump does not re-add",
+                rz.onValue(day0, 260) == 0);
+        check("reset: post-reset steps count from zero",
+                rz.onValue(day0, 265) == 5);
+        // frozen first-reading diagnostics distinguish same raw
+        check("first reading flags frozen raw",
+                Diagnostics.firstReadingFa(true, 248, 248, 31, 248)
+                        .contains("ثابت مانده"));
+        check("first reading no frozen flag when raw moved",
+                !Diagnostics.firstReadingFa(true, 260, 248, 31, 248)
+                        .contains("ثابت مانده"));
+        check("fallback log line wording",
+                Diagnostics.frozenFallbackFa(10).contains(
+                        "عدد سنسور قدم‌شمار ثابت مانده؛ شمارش با تشخیص قدم"));
         // widget/notification failure must not stop counting: the sensor
         // path persists first and guards side effects (source guard)
         try {

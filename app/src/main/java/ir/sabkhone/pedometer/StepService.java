@@ -201,6 +201,14 @@ public class StepService extends Service implements SensorEventListener {
     // detector, registered only while idle-paused
     private TriggerEventListener motionTrigger;
     private SensorEventListener stepDetectorListener;
+    // frozen-counter witness (v0.1.35): while counting with the
+    // hardware counter, a step-detector (else accelerometer) listener
+    // witnesses steps; if the raw counter value freezes (Jupiter HAL,
+    // raw stuck at 248 across walks), CounterSession credits witness
+    // steps and reconciles when raw later jumps — never double counts
+    private SensorEventListener witnessListener;
+    private final StepDetector witnessDetector = new StepDetector();
+    private long prevSessionRaw = -1; // last raw of previous session
     private BroadcastReceiver powerSaveReceiver;
     // widget near-live sync (v0.1.13): refresh at most every ~5s while
     // steps change, immediately on pause/reset; not every 10 steps
@@ -277,6 +285,7 @@ public class StepService extends Service implements SensorEventListener {
         if (ACTION_SENSITIVITY.equals(action)) {
             // live-apply while counting; also persisted by the settings UI
             detector.setSensitivity(intent.getIntExtra(EXTRA_LEVEL, savedSensitivity(this)));
+            witnessDetector.setSensitivity(savedSensitivity(this));
             return START_STICKY;
         }
         if (ACTION_PAUSE.equals(action)) {
@@ -458,6 +467,7 @@ public class StepService extends Service implements SensorEventListener {
         // throttling only lowers the rate, which the time-aware detector
         // tolerates, instead of delivering stale bursts.
         awaitingFirstReading = false;
+        prevSessionRaw = prefs().getLong("last_raw_value", -1);
         lastRawValue = -1;
         lastRealStepAtMs = 0;
         boolean ok = usingStepSensor
@@ -480,8 +490,97 @@ public class StepService extends Service implements SensorEventListener {
                             ? " (بازیابی بعد از بسته شدن برنامه فعال است)" : ""));
         }
         acquireWakeLockIfNeeded();
+        registerWitness();
         updateWidgets(); // counting start/resume: widget matches now
         lastWidgetMs = 0; // first step after start refreshes at once
+    }
+
+    /** Witness for a frozen hardware counter (v0.1.35), step-sensor
+     *  mode only: TYPE_STEP_DETECTOR if present, else the accelerometer
+     *  with the user's sensitivity. Registered while counting; ignored
+     *  while idle-paused (the idle wake nets resume first) and never
+     *  credits during manual/saver pause (listener unregistered there
+     *  and CounterSession.pause clears witness state). */
+    private void registerWitness() {
+        unregisterWitness();
+        if (!usingStepSensor || sm == null) return;
+        try {
+            Sensor det = sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
+            if (det != null) {
+                witnessListener = new SensorEventListener() {
+                    @Override public void onSensorChanged(SensorEvent e) {
+                        onWitnessStep();
+                    }
+                    @Override public void onAccuracyChanged(Sensor s, int a) {}
+                };
+                if (!sm.registerListener(witnessListener, det,
+                        SensorManager.SENSOR_DELAY_NORMAL, 0))
+                    witnessListener = null;
+                return;
+            }
+            Sensor acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (acc == null) return;
+            witnessDetector.setSensitivity(savedSensitivity(this));
+            witnessDetector.reset();
+            witnessListener = new SensorEventListener() {
+                @Override public void onSensorChanged(SensorEvent e) {
+                    long t = e.timestamp / 1_000_000L;
+                    if (witnessDetector.onSample(t, e.values[0],
+                            e.values[1], e.values[2])) onWitnessStep();
+                }
+                @Override public void onAccuracyChanged(Sensor s, int a) {}
+            };
+            if (!sm.registerListener(witnessListener, acc,
+                    SensorManager.SENSOR_DELAY_NORMAL, 0))
+                witnessListener = null;
+        } catch (Throwable ignored) { witnessListener = null; }
+    }
+
+    private void unregisterWitness() {
+        if (sm != null && witnessListener != null) {
+            try { sm.unregisterListener(witnessListener); }
+            catch (Throwable ignored) {}
+        }
+        witnessListener = null;
+    }
+
+    /** One witness step: CounterSession decides whether the raw
+     *  counter looks frozen and credits; persist first, side effects
+     *  guarded, exactly like the main sensor path. */
+    private void onWitnessStep() {
+        try {
+            if (!running || idlePaused || manualPause(this)
+                    || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
+                return;
+            boolean wasActive = session.fallbackActive();
+            long credit = session.onWitnessStep();
+            if (credit <= 0) return;
+            long day = Stats.todayEpochDay();
+            if (day != currentDay) {
+                currentDay = day;
+                todaySteps = Db.get(this).stepsOn(day);
+                todayStepsDay = day;
+                refreshPrevBest();
+            }
+            long beforeSteps = todaySteps;
+            try {
+                todaySteps = session.baseline() >= 0
+                        ? Db.get(this).addStepsWithBaseline(currentDay,
+                                credit, session.baseline())
+                        : Db.get(this).addSteps(currentDay, credit);
+            } catch (Throwable t) {
+                todaySteps = beforeSteps + credit;
+            }
+            lastStepAtMs = System.currentTimeMillis();
+            lastRealStepAtMs = lastStepAtMs;
+            if (!wasActive)
+                Diagnostics.log(this, Diagnostics.frozenFallbackFa(credit)
+                        + " — قدم امروز: " + todaySteps);
+            settlePendingResume(credit);
+            try { prefs().edit().putLong("last_step_at", lastStepAtMs).apply(); }
+            catch (Throwable ignored) {}
+            try { afterSteps(beforeSteps); } catch (Throwable ignored) {}
+        } catch (Throwable ignored) { /* witness never stops counting */ }
     }
 
     private void refreshPrevBest() {
@@ -558,6 +657,7 @@ public class StepService extends Service implements SensorEventListener {
         stopRouteRecording(); // route ends here; a new one starts next count
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         if (sm != null) sm.unregisterListener(this);
+        unregisterWitness(); // saver pause: witness must not credit
         session.pause();
         Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false);
         running = false;
@@ -957,6 +1057,7 @@ public class StepService extends Service implements SensorEventListener {
         stopRouteRecording();
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         if (sm != null) sm.unregisterListener(this);
+        unregisterWitness();
         if (deliberate) {
             session.pause();
             try { Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false); }
@@ -1025,7 +1126,13 @@ public class StepService extends Service implements SensorEventListener {
             long t = e.timestamp / 1_000_000L;
             if (detector.onSample(t, e.values[0], e.values[1], e.values[2])) delta = 1;
         }
-        if (usingStepSensor) lastRawValue = (long) rawValue;
+        if (usingStepSensor && (long) rawValue != lastRawValue) {
+            lastRawValue = (long) rawValue;
+            // remember across sessions so the next first reading can
+            // say plainly whether raw is frozen at the same value
+            try { prefs().edit().putLong("last_raw_value", lastRawValue).apply(); }
+            catch (Throwable ignored) {}
+        }
         if (delta > 0 && idlePaused) {
             int kind = Features.pauseKind(manualPause(this), true,
                     prefs().getBoolean(PREF_PAUSED_BY_SAVER, false));
@@ -1049,7 +1156,7 @@ public class StepService extends Service implements SensorEventListener {
                 Diagnostics.log(this, Diagnostics.firstReadingFa(
                         usingStepSensor, (long) rawValue,
                         (long) session.baseline(),
-                        todaySteps + Math.max(0, delta)));
+                        todaySteps + Math.max(0, delta), prevSessionRaw));
             } catch (Throwable ignored) { /* logging never stops counting */ }
         }
         if (delta <= 0) {
