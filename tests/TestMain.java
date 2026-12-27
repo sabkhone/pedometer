@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.27", UpdateChecker.CURRENT_VERSION.equals("0.1.27"));
+        check("current version 0.1.28", UpdateChecker.CURRENT_VERSION.equals("0.1.28"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.27", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.28", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.28", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.29", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -718,6 +718,46 @@ public class TestMain {
         check("seq restart recovery no double count", deadToday == 51);
         check("diag idle state text",
                 Diagnostics.stateFa(false, false, false, true).contains("توقف موقت"));
+        // --- v0.1.28: idle wake safety nets (Jupiter: idle listener
+        // never fired again; periodic check must credit exactly once)
+        check("wake none on manual pause",
+                Features.idleWakeAction(true, false, true, false, false, true)
+                        == Features.IDLE_WAKE_NONE);
+        check("wake none on saver pause",
+                Features.idleWakeAction(false, true, true, false, false, true)
+                        == Features.IDLE_WAKE_NONE);
+        check("wake none when not idle",
+                Features.idleWakeAction(false, false, false, false, false, true)
+                        == Features.IDLE_WAKE_NONE);
+        check("wake none while running",
+                Features.idleWakeAction(false, false, true, false, true, true)
+                        == Features.IDLE_WAKE_NONE);
+        check("wake alive process hands to service",
+                Features.idleWakeAction(false, false, true, true, false, true)
+                        == Features.IDLE_WAKE_RESUME_SERVICE);
+        check("wake dead process receiver credits",
+                Features.idleWakeAction(false, false, true, false, false, true)
+                        == Features.IDLE_WAKE_CREDIT_RECEIVER);
+        check("wake accelerometer restarts service",
+                Features.idleWakeAction(false, false, true, false, false, false)
+                        == Features.IDLE_WAKE_RESUME_SERVICE);
+        // receiver credit sequence: pause raw 1031 (today 31), process
+        // dead, +20 walked, periodic check credits 51; service then
+        // recovers from the receiver-persisted baseline: no double;
+        // a second periodic check with no new steps credits nothing
+        CounterSession recv = new CounterSession();
+        recv.begin(today, 1031, today, true);
+        long recvToday = 31 + recv.onValue(today, 1051);
+        check("periodic check credits idle steps", recvToday == 51);
+        CounterSession svc = new CounterSession();
+        svc.begin(today, recv.baseline(), today, true);
+        check("service recovery after receiver no double",
+                recvToday + svc.onValue(today, 1051) == 51);
+        check("service continues after wake", svc.onValue(today, 1060) == 9);
+        CounterSession recv2 = new CounterSession();
+        recv2.begin(today, 1060, today, true);
+        check("second periodic check no steps no credit",
+                recv2.onValue(today, 1060) == 0);
         check("hourly sum", Features.hourlySum(new long[]{1, 2, 3}) == 6);
 
         // --- BLE heart-rate parsing ---

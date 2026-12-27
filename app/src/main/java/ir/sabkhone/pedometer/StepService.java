@@ -15,6 +15,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.TriggerEvent;
+import android.hardware.TriggerEventListener;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -39,6 +41,11 @@ public class StepService extends Service implements SensorEventListener {
     public static final String ACTION_SENSITIVITY = "ir.sabkhone.pedometer.SENSITIVITY";
     public static final String ACTION_RESET = "ir.sabkhone.pedometer.RESET_TODAY";
     public static final String ACTION_CHECK_BATTERY = "ir.sabkhone.pedometer.CHECK_BATTERY";
+    /** Wake from idle soft-pause (periodic check / motion trigger). */
+    public static final String ACTION_IDLE_WAKE = "ir.sabkhone.pedometer.IDLE_WAKE";
+    public static final String EXTRA_WAKE_REASON = "wake_reason";
+    public static final int WAKE_PERIODIC = 1, WAKE_MOTION = 2,
+            WAKE_STEP_DETECTOR = 3;
     public static final String EXTRA_LEVEL = "level";
     public static final String EXTRA_FROM_BOOT = "from_boot";
     /** User explicitly tapped start: overrides battery-saver pause. */
@@ -152,6 +159,10 @@ public class StepService extends Service implements SensorEventListener {
                         == PackageManager.PERMISSION_GRANTED;
     }
     private Runnable autoPauseCheck;
+    // idle wake nets (v0.1.28): significant-motion trigger + step
+    // detector, registered only while idle-paused
+    private TriggerEventListener motionTrigger;
+    private SensorEventListener stepDetectorListener;
     private BroadcastReceiver powerSaveReceiver;
     // widget near-live sync (v0.1.13): refresh at most every ~5s while
     // steps change, immediately on pause/reset; not every 10 steps
@@ -213,6 +224,9 @@ public class StepService extends Service implements SensorEventListener {
                 evaluateBattery();
             }
         };
+        if (idlePaused(this) && !manualPause(this))
+            Diagnostics.log(this, "برنامه دوباره بیدار شد؛ شمارش در توقف"
+                    + " موقت بود و قدم‌های سنسور بازیابی می‌شود");
         try {
             registerReceiver(powerSaveReceiver,
                     new android.content.IntentFilter(
@@ -237,11 +251,44 @@ public class StepService extends Service implements SensorEventListener {
                         .putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
             else
                 prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
+            cancelIdleWakeNets();
             stopCounting(true, notManual
                     ? "شمارش متوقف شد (حذف داده‌ها)"
                     : "شمارش با دست خودت متوقف شد");
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (ACTION_IDLE_WAKE.equals(action)) {
+            int reason = intent == null ? WAKE_PERIODIC
+                    : intent.getIntExtra(EXTRA_WAKE_REASON, WAKE_PERIODIC);
+            if (manualPause(this)
+                    || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false)) {
+                cancelIdleWakeNets();
+                if (!running) stopSelf();
+                return START_NOT_STICKY;
+            }
+            startForegroundCompat(false);
+            if (!running && idlePaused && session.isCounting()
+                    && sensor != null) {
+                Diagnostics.log(this, reason == WAKE_PERIODIC
+                        ? "بررسی دوره‌ای شمارش را ادامه داد"
+                        : "با حرکت گوشی بیدار شد");
+                resumeFromIdle(0, false); // flush credits idle delta once
+            } else if (!running && sensor != null
+                    && prefs().getBoolean(PREF_PAUSED_BY_IDLE, false)) {
+                // process was dead; receiver may already have credited
+                // up to the persisted baseline, recovery credits the rest
+                idlePaused = false;
+                prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
+                Diagnostics.log(this, "بررسی دوره‌ای شمارش را ادامه داد"
+                        + " (برنامه بسته بود)");
+                beginCounting(true);
+                running = true;
+                lastStepAtMs = System.currentTimeMillis();
+                prefs().edit().putBoolean("running", true).apply();
+                scheduleAutoPauseCheck();
+            }
+            return START_STICKY;
         }
         if (ACTION_RESET.equals(action)) {
             doResetToday();
@@ -429,6 +476,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void pauseForSaver() {
+        cancelIdleWakeNets();
         clearIdleRaw(); // deliberate stop: idle steps never resurrect
         awaitingFirstReading = false;
         releaseWakeLock();
@@ -473,7 +521,10 @@ public class StepService extends Service implements SensorEventListener {
         todaySteps = 0;
         todayStepsDay = day;
         session.reset(day);
-        Db.get(this).resetDayKeepingBaseline(day, session.baseline(), running);
+        // idle-paused reset: baseline stays recoverable so the periodic
+        // check credits post-reset steps instead of re-baselining
+        Db.get(this).resetDayKeepingBaseline(day, session.baseline(),
+                running || idlePaused);
         detector.reset();
         prefs().edit().remove("goal_notified_day")
                 .remove("record_notified_day").apply();
@@ -520,22 +571,16 @@ public class StepService extends Service implements SensorEventListener {
                 sm.registerListener(this, sensor,
                         SensorManager.SENSOR_DELAY_NORMAL, 0);
             } catch (Exception ignored) {}
-        } else if (usingStepSensor && sm != null && sensor != null) {
-            // Step counter stays registered (wake-up sensor), but some
-            // OEM HALs batch its events at SENSOR_DELAY_NORMAL even with
-            // maxReportLatency=0, so auto-resume fired late on the
-            // owner's Jupiter (2026-12-28). Re-register at UI rate for
-            // the idle window: no steps = no events = no battery cost,
-            // and the cumulative baseline recovers any step taken in
-            // the re-register gap or during a batched delay.
-            try {
-                sm.unregisterListener(this);
-                if (!sm.registerListener(this, sensor,
-                        SensorManager.SENSOR_DELAY_UI, 0))
-                    sm.registerListener(this, sensor,
-                            SensorManager.SENSOR_DELAY_NORMAL, 0);
-            } catch (Exception ignored) {}
         }
+        // Step sensor: the listener is deliberately NOT unregistered /
+        // re-registered here (v0.1.28). On the owner's Jupiter M25 the
+        // v0.1.26 re-register at UI rate was followed by total silence:
+        // 20 steps walked, no event, no resume. Keeping the exact
+        // counting registration removes that gap; the wake nets below
+        // (motion trigger, step detector, 15-min periodic check) cover
+        // OEMs that still batch or kill us. No wakelock is held while
+        // idle: the hardware counter counts at near-zero battery, and
+        // a held wakelock would cost real battery all night.
         idlePausedAtMs = System.currentTimeMillis();
         running = false;
         idlePaused = true;
@@ -544,6 +589,7 @@ public class StepService extends Service implements SensorEventListener {
         startForegroundCompat(false); // stays alive to hear movement
         Diagnostics.log(this, "شمارش بعد از ۵ دقیقه بی‌قدمی موقت ایستاد؛"
                 + " با راه رفتن خودش ادامه می‌دهد — قدم امروز: " + todaySteps);
+        armIdleWakeNets();
         Diagnostics.log(this, Diagnostics.idleHeartbeatFa(usingStepSensor,
                 lastRawValue, todaySteps,
                 Diagnostics.minutesSince(lastRealStepAtMs,
@@ -559,6 +605,7 @@ public class StepService extends Service implements SensorEventListener {
      *  an immediate cumulative reading, whose delta credits the idle
      *  steps exactly once and is logged in onSensorChanged. */
     private void resumeFromIdle(long recoveredSteps, boolean viaMovement) {
+        cancelIdleWakeNets();
         awaitingFirstReading = true;
         idlePaused = false;
         running = true;
@@ -573,9 +620,13 @@ public class StepService extends Service implements SensorEventListener {
                             SensorManager.SENSOR_DELAY_NORMAL);
             } catch (Exception ignored) {}
             detector.reset();
-        } else if (usingStepSensor && sm != null && sensor != null) {
-            // back to normal rate for counting (UI rate was idle-only);
-            // cumulative baseline makes the re-register gap lossless
+        } else if (usingStepSensor && !viaMovement
+                && sm != null && sensor != null) {
+            // App-open / periodic / trigger resume: no step event has
+            // arrived yet, so re-register once to flush an immediate
+            // cumulative reading; its delta credits the idle steps
+            // exactly once. Movement resume skips this: delivery just
+            // proved itself and the registration stays untouched.
             try {
                 sm.unregisterListener(this);
                 sm.registerListener(this, sensor,
@@ -600,6 +651,78 @@ public class StepService extends Service implements SensorEventListener {
                         ? " (توقف موقت " + idleMin + " دقیقه طول کشید)" : ""));
         toastFa(Diagnostics.resumeFa(recoveredSteps));
         updateWidgets();
+    }
+
+    /** Arm the idle wake nets (v0.1.28): significant-motion trigger and
+     *  step-detector listener while this process lives, plus the
+     *  periodic alarm that survives process death. Registration results
+     *  are logged so a diagnostics report shows which nets exist. */
+    private void armIdleWakeNets() {
+        IdleWakeReceiver.schedule(this);
+        if (sm == null) return;
+        try {
+            Sensor motion = sm.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
+            if (motion != null) {
+                motionTrigger = new TriggerEventListener() {
+                    @Override public void onTrigger(TriggerEvent e) {
+                        if (!idlePaused || manualPause(StepService.this))
+                            return;
+                        Diagnostics.log(StepService.this,
+                                "با حرکت گوشی بیدار شد");
+                        resumeFromIdle(0, false);
+                    }
+                };
+                boolean ok = sm.requestTriggerSensor(motionTrigger, motion);
+                Diagnostics.log(this, ok
+                        ? "بیدارباش حرکتی فعال شد"
+                        : "بیدارباش حرکتی فعال نشد؛ بررسی دوره‌ای هست");
+                if (!ok) motionTrigger = null;
+            } else {
+                Diagnostics.log(this,
+                        "این گوشی بیدارباش حرکتی ندارد؛ بررسی دوره‌ای هست");
+            }
+        } catch (Throwable ignored) { motionTrigger = null; }
+        try {
+            Sensor detectorSensor =
+                    sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
+            if (detectorSensor != null) {
+                stepDetectorListener = new SensorEventListener() {
+                    @Override public void onSensorChanged(SensorEvent e) {
+                        if (!idlePaused || manualPause(StepService.this))
+                            return;
+                        Diagnostics.log(StepService.this,
+                                "با حرکت گوشی بیدار شد (تشخیص قدم)");
+                        resumeFromIdle(0, false);
+                    }
+                    @Override public void onAccuracyChanged(Sensor s, int a) {}
+                };
+                boolean ok = sm.registerListener(stepDetectorListener,
+                        detectorSensor, SensorManager.SENSOR_DELAY_NORMAL, 0);
+                Diagnostics.log(this, ok
+                        ? "بیدارباش تشخیص قدم فعال شد"
+                        : "بیدارباش تشخیص قدم فعال نشد؛ بررسی دوره‌ای هست");
+                if (!ok) stepDetectorListener = null;
+            }
+        } catch (Throwable ignored) { stepDetectorListener = null; }
+    }
+
+    /** Disarm wake nets on resume / deliberate stop. System kill does
+     *  NOT call this: the periodic alarm must survive to credit steps. */
+    private void cancelIdleWakeNets() {
+        IdleWakeReceiver.cancel(this);
+        if (sm != null && motionTrigger != null) {
+            try {
+                Sensor motion =
+                        sm.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
+                if (motion != null) sm.cancelTriggerSensor(motionTrigger, motion);
+            } catch (Throwable ignored) {}
+        }
+        motionTrigger = null;
+        if (sm != null && stepDetectorListener != null) {
+            try { sm.unregisterListener(stepDetectorListener); }
+            catch (Throwable ignored) {}
+        }
+        stepDetectorListener = null;
     }
 
     private void scheduleAutoPauseCheck() {
@@ -677,7 +800,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void stopCounting(boolean deliberate, String reasonFa) {
-        if (deliberate) clearIdleRaw();
+        if (deliberate) { cancelIdleWakeNets(); clearIdleRaw(); }
         awaitingFirstReading = false;
         releaseWakeLock();
         stopRouteRecording();

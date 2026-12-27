@@ -127,6 +127,31 @@ public final class Features {
     public static boolean shouldResumeOnMovement(int pauseKind, long newSteps) {
         return pauseKind == PAUSE_IDLE && newSteps > 0;
     }
+
+    // --- idle wake safety nets (v0.1.28): on the owner's Jupiter the
+    // idle-paused listener never fired again while walking, so wake-up
+    // does not rely on it alone. A periodic alarm (survives process
+    // death) + motion trigger sensors re-check the cumulative counter.
+    public static final int IDLE_WAKE_NONE = 0,
+            IDLE_WAKE_RESUME_SERVICE = 1,   // process alive: service resumes
+            IDLE_WAKE_CREDIT_RECEIVER = 2;  // process dead: receiver credits
+
+    /** What a periodic idle check should do. Manual/saver stops are
+     *  deliberate: never wake. Process alive + idle-paused: hand over to
+     *  the service (its live baseline credits exactly once; the receiver
+     *  must NOT also credit, or steps would double). Process dead +
+     *  idle-paused + step sensor: the receiver reads the cumulative
+     *  counter and credits the delta from the persisted baseline.
+     *  Accelerometer phones have no cumulative counter, so the receiver
+     *  can only restart the service. */
+    public static int idleWakeAction(boolean manualPause, boolean pausedBySaver,
+                                     boolean pausedByIdle, boolean serviceAliveIdle,
+                                     boolean running, boolean hasStepSensor) {
+        if (manualPause || pausedBySaver || !pausedByIdle || running)
+            return IDLE_WAKE_NONE;
+        if (serviceAliveIdle || !hasStepSensor) return IDLE_WAKE_RESUME_SERVICE;
+        return IDLE_WAKE_CREDIT_RECEIVER;
+    }
     public static boolean goalReached(long steps, int goal) { return steps >= clampGoal(goal); }
     public static int goalPercent(long steps, int goal) {
         return (int) Math.min(100, steps * 100 / Math.max(1, clampGoal(goal)));
