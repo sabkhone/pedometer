@@ -151,6 +151,43 @@ public class TestMain {
                 && Math.abs(live.threshold() - StepDetector.thresholdFor(9)) < 0.0001);
         check("gentle counted after live raise", countSynthetic(live, 1.8, 1.0) >= 14);
 
+        // --- v0.1.13 detector reliability: rate independence, gentle
+        //     adaptive threshold, vehicle buzz, gap resume ---
+        int at50 = countSyntheticRate(new StepDetector(8), 1.8, 2.4, 50);
+        int at25 = countSyntheticRate(new StepDetector(8), 1.8, 2.4, 25);
+        int at10 = countSyntheticRate(new StepDetector(8), 1.8, 2.4, 10);
+        System.out.println("rate independence 50/25/10Hz=" + at50 + "/" + at25 + "/" + at10);
+        check("steps counted at 50Hz", at50 >= 15 && at50 <= 21);
+        check("steps counted at 25Hz (screen-off throttle)", at25 >= 14 && at25 <= 21);
+        check("steps counted at 10Hz (heavy throttle)", at10 >= 12 && at10 <= 21);
+        // gentle consistent steps below fixed threshold: adaptive counts most
+        int gentle75 = countSynthetic(new StepDetector(8), 1.8, 0.75);
+        System.out.println("gentle amp0.75 adaptive=" + gentle75 + " (expect most of ~18)");
+        check("gentle amp0.75 mostly counted", gentle75 >= 12);
+        // vehicle-like buzz: 8Hz small vibration + slow sway, 10s
+        StepDetector veh = new StepDetector(8);
+        int vehSteps = 0; Random vr = new Random(3);
+        for (int i = 0; i < 500; i++) {
+            long tt = i * 20L;
+            double z = 9.81 + 0.45 * Math.sin(2 * Math.PI * 8 * tt / 1000.0)
+                    + 0.25 * Math.sin(2 * Math.PI * 0.4 * tt / 1000.0)
+                    + (vr.nextDouble() - 0.5) * 0.2;
+            if (veh.onSample(tt, 0, 0, z)) vehSteps++;
+        }
+        System.out.println("vehicle buzz steps=" + vehSteps + " (expect few)");
+        check("vehicle buzz counts little", vehSteps <= 4);
+        // long gap (delivery paused) then still phone: no false step
+        StepDetector gap = new StepDetector(8);
+        for (int i = 0; i < 50; i++) gap.onSample(i * 20L, 0, 0, 9.81);
+        boolean gapStep = gap.onSample(60_000L, 0, 0, 12.5);
+        check("gap resume no false step", !gapStep);
+        // adaptive threshold bounded below
+        StepDetector ad = new StepDetector(8);
+        countSynthetic(ad, 1.8, 0.75);
+        check("adaptive threshold bounded",
+                ad.effectiveThreshold() >= StepDetector.thresholdFor(8) * 0.58 - 0.001
+                        && ad.effectiveThreshold() <= StepDetector.thresholdFor(8));
+
         // --- backup round-trip ---
         String json = Backup.exportJson(m, days);
         Backup.Data back = Backup.importJson(json);
@@ -187,7 +224,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.12", UpdateChecker.CURRENT_VERSION.equals("0.1.12"));
+        check("current version 0.1.13", UpdateChecker.CURRENT_VERSION.equals("0.1.13"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -204,11 +241,11 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.12", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.13", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.activationStepsFa().contains("کنسول")
                         && !GoogleAuth.activationStepsFa().contains("Client ID"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.13", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.14", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
@@ -502,6 +539,18 @@ public class TestMain {
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);
+    }
+
+    /** 10 s synthetic walking at freq Hz, amplitude amp, given sample rate. */
+    static int countSyntheticRate(StepDetector det, double freq, double amp, int rateHz) {
+        det.reset();
+        int n = 10 * rateHz, steps = 0;
+        for (int i = 0; i < n; i++) {
+            long t = i * 1000L / rateHz;
+            double z = 9.81 + amp * Math.sin(2 * Math.PI * freq * t / 1000.0);
+            if (det.onSample(t, 0, 0, z)) steps++;
+        }
+        return steps;
     }
 
     /** 10 s synthetic walking at freq Hz, vertical sine amplitude amp, 50 Hz. */

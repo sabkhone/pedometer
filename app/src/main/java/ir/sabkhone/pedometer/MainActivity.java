@@ -8,6 +8,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.PowerManager;
+import android.text.TextUtils;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -61,7 +64,9 @@ public class MainActivity extends Activity {
     private BleManager ble;
     private TextView bleStatusView, bleVitalsView;
     private LinearLayout bleListView;
-    private int reportMode = 0; // 0 daily(7d), 1 weekly summary, 2 monthly
+    private int reportMode = 0;
+    /** Set when we sent the user to the battery-exemption screen. */
+    private boolean batteryExemptionAsked = false; // 0 daily(7d), 1 weekly summary, 2 monthly
 
     // theme-driven palette (selectable in settings, persisted)
     private Themes.Theme theme = Themes.byId(null);
@@ -140,6 +145,13 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (batteryExemptionAsked) {
+            batteryExemptionAsked = false;
+            toast(isBatteryExempt()
+                    ? "اجازه اجرای پس‌زمینه فعال شد ✅ شمارش با صفحه خاموش هم ادامه دارد"
+                    : "اجازه اجرای پس‌زمینه فعال نشد؛ گوشی ممکن است شمارش را در پس‌زمینه ببندد");
+            if (tab == 4) rerenderPreservingScroll();
+        }
         ticker = new Runnable() {
             @Override public void run() {
                 if (tab == 0) showTab();
@@ -208,7 +220,7 @@ public class MainActivity extends Activity {
                 ((android.view.ViewGroup) overlay.getParent()).removeView(overlay);
         };
         overlay.setOnClickListener(v -> { ui.removeCallbacks(dismiss); dismiss.run(); });
-        ui.postDelayed(dismiss, 2200);
+        ui.postDelayed(dismiss, 4500); // time to read the quote; tap dismisses
         fetchQuoteForNextLaunch(prefs);
     }
 
@@ -270,7 +282,7 @@ public class MainActivity extends Activity {
         headerText.setOrientation(LinearLayout.VERTICAL);
         headerText.setPadding(dp(6), 0, 0, 0);
         headerText.addView(tv("👟 قدم‌شمار", 26, theme.onHeader, true));
-        headerText.addView(tv("قدم‌هایت را بشمار، کالری بسوزان", 13,
+        headerText.addView(tv("👣 قدم‌هایت را بشمار، کالری بسوزان", 13,
                 theme.onHeader, false));
         header.addView(headerText);
         root.addView(header);
@@ -287,23 +299,39 @@ public class MainActivity extends Activity {
         nav.setBackgroundColor(CARD);
         nav.setPadding(dp(10), dp(8), dp(10), dp(10));
         nav.setElevation(dp(10));
-        String[] labels = {"🏠 خانه", "📊 گزارش", "📅 تاریخچه", "👤 پروفایل", "⚙️ تنظیمات"};
+        // icon over label, equal widths, label always one line (v0.1.13:
+        // «تنظیمات» used to wrap under its icon in the plain button)
+        String[] navIcons = {"🏠", "📊", "📅", "👤", "⚙️"};
+        String[] labels = {"خانه", "گزارش", "تاریخچه", "پروفایل", "تنظیمات"};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
-            Button b = new Button(this);
-            b.setText(labels[i]);
-            b.setTypeface(font);
-            b.setTextSize(11);
-            b.setAllCaps(false);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(2), dp(6), dp(2), dp(6));
+            item.setClickable(true);
+            item.setFocusable(true);
+            item.setContentDescription(labels[i]);
             if (i == tab) {
                 GradientDrawable pill = new GradientDrawable();
-                pill.setCornerRadius(dp(20));
+                pill.setCornerRadius(dp(22));
                 pill.setColor(PINK_SOFT);
-                b.setBackground(pill);
-            } else b.setBackgroundColor(Color.TRANSPARENT);
-            b.setTextColor(i == tab ? CORAL : MUTED);
-            b.setOnClickListener(v -> { tab = idx; buildShell(); });
-            nav.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+                item.setBackground(pill);
+            }
+            TextView icon = tv(navIcons[i], 20, i == tab ? CORAL : MUTED, false);
+            icon.setGravity(Gravity.CENTER);
+            icon.setPadding(0, 0, 0, 0);
+            TextView label = tv(labels[i], 11, i == tab ? CORAL : MUTED, i == tab);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setPadding(0, dp(2), 0, 0);
+            item.addView(icon);
+            item.addView(label);
+            item.setOnClickListener(v -> { tab = idx; buildShell(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(2), 0, dp(2), 0);
+            nav.addView(item, lp);
         }
         root.addView(nav);
         setContentView(root);
@@ -376,10 +404,12 @@ public class MainActivity extends Activity {
         LinearLayout modeCard = card();
         int sens = StepService.savedSensitivity(this);
         modeCard.addView(tv(sensor
-                ? "حالت شمارش: سنسور قدم‌شمار گوشی ✅"
-                : "حالت شمارش: شتاب‌سنج (این گوشی سنسور قدم‌شمار ندارد؛ دقت تقریبی است)"
-                        + "\nحساسیت تشخیص قدم: " + StepDetector.labelFa(sens)
-                        + " (" + Fa.num(sens) + " از " + Fa.num(10) + ") — از تنظیمات قابل تغییر است",
+                ? "📡 حالت شمارش: سنسور قدم‌شمار گوشی ✅"
+                : "📡 حالت شمارش: شتاب‌سنج (این گوشی سنسور قدم‌شمار ندارد؛ دقت تقریبی است)"
+                        + "\n🎚️ حساسیت تشخیص قدم: " + StepDetector.labelFa(sens)
+                        + " (" + Fa.num(sens) + " از " + Fa.num(10) + ") — از تنظیمات قابل تغییر است"
+                        + "\n👖 جای گوشی مهم است: جیب شلوار دقیق‌تر از کیف و دست است؛"
+                        + " اگر گاهی نمی‌شمرد، «اجازه اجرای پس‌زمینه» در تنظیمات را فعال کن.",
                 13, TEAL_DARK, false));
         content.addView(modeCard);
 
@@ -442,16 +472,27 @@ public class MainActivity extends Activity {
         wCard.addView(tv("💧 آب امروز: " + Fa.num(glasses) + " لیوان از " + Fa.num(8), 16, TEAL_DARK, true));
         LinearLayout wRow = new LinearLayout(this);
         wRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button wPlus = bigButton("➕ یک لیوان خوردم", TEAL);
+        wRow.setGravity(Gravity.CENTER_VERTICAL);
+        // equal round buttons (v0.1.13: text-length made +/- different sizes)
+        Button wPlus = roundButton("➕", TEAL);
+        wPlus.setContentDescription("یک لیوان آب خوردم");
         wPlus.setOnClickListener(v -> {
-            prefs.edit().putInt(waterKey, Math.min(30, glasses + 1)).apply(); showTab();
+            prefs.edit().putInt(waterKey, Math.min(30, glasses + 1)).apply();
+            toast("💧 یک لیوان ثبت شد؛ امروز " + Fa.num(Math.min(30, glasses + 1)) + " لیوان");
+            showTab();
         });
-        Button wMinus = bigButton("➖ کم کن", ORANGE);
+        Button wMinus = roundButton("➖", ORANGE);
+        wMinus.setContentDescription("کم کردن یک لیوان");
         wMinus.setOnClickListener(v -> {
-            prefs.edit().putInt(waterKey, Math.max(0, glasses - 1)).apply(); showTab();
+            prefs.edit().putInt(waterKey, Math.max(0, glasses - 1)).apply();
+            toast("💧 یک لیوان کم شد؛ امروز " + Fa.num(Math.max(0, glasses - 1)) + " لیوان");
+            showTab();
         });
-        wRow.addView(wPlus, new LinearLayout.LayoutParams(0, -2, 1));
-        wRow.addView(wMinus, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView wMid = tv("🥤 یک لیوان", 15, TEAL_DARK, true);
+        wMid.setGravity(Gravity.CENTER);
+        wRow.addView(wMinus);
+        wRow.addView(wMid, new LinearLayout.LayoutParams(0, -2, 1));
+        wRow.addView(wPlus);
         wCard.addView(wRow);
         wCard.addView(caption("فقط تعداد لیوان‌های آب امروز روی گوشی ثبت می‌شود تا "
                 + "یادت بماند چقدر آب خورده‌ای؛ جایی فرستاده نمی‌شود."));
@@ -672,7 +713,7 @@ public class MainActivity extends Activity {
             }
             cal.addView(row);
         }
-        cal.addView(tv("سبز یعنی هدف آن روز رسیده؛ عدد زیر هر روز قدم‌های همان روز است.",
+        cal.addView(tv("🟩 سبز یعنی هدف آن روز رسیده؛ عدد زیر هر روز قدم‌های همان روز است.",
                 11, MUTED, false));
         content.addView(cal);
 
@@ -696,7 +737,7 @@ public class MainActivity extends Activity {
         r2.addView(statCard("🔥 مجموع کالری", Fa.num(profile.calories(total), 0)),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(r2);
-        content.addView(tv("میانگین روزهای فعال: "
+        content.addView(tv("📊 میانگین روزهای فعال: "
                 + Fa.num(Features.activeDayAverage(days), 0) + " قدم در روز", 13, TEAL_DARK, false));
         content.addView(routesCard());
     }
@@ -814,11 +855,7 @@ public class MainActivity extends Activity {
             final int idx = i;
             Button b = new Button(this);
             b.setText(modes[i]); b.setTypeface(font); b.setAllCaps(false); b.setTextSize(13);
-            b.setTextColor(i == reportMode ? onColor(CORAL) : CORAL);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(20));
-            bg.setColor(i == reportMode ? CORAL : PINK_SOFT);
-            b.setBackground(bg);
+            refreshSegStyle(b, i == reportMode);
             b.setOnClickListener(v -> { reportMode = idx; showTab(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.setMargins(dp(4), 0, dp(4), 0);
@@ -945,8 +982,8 @@ public class MainActivity extends Activity {
     // ---------- profile ----------
     private void showProfile() {
         LinearLayout card = card();
-        card.addView(tv("مشخصات تو", 18, TEAL_DARK, true));
-        card.addView(tv("برای محاسبه طول قدم و کالری استفاده می‌شود.", 12, MUTED, false));
+        card.addView(tv("👤 مشخصات تو", 18, TEAL_DARK, true));
+        card.addView(tv("📏 برای محاسبه طول قدم و کالری استفاده می‌شود.", 12, MUTED, false));
 
         final boolean[] male = {profile.male};
         LinearLayout genderRow = new LinearLayout(this);
@@ -1096,11 +1133,14 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSegStyle(Button b, boolean selected) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(20));
-        bg.setColor(selected ? CORAL : PINK_SOFT);
-        b.setBackground(bg);
+        b.setBackground(selected ? pillBg(CORAL) : pillBg(PINK_SOFT));
         b.setTextColor(selected ? onColor(CORAL) : CORAL);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setMinHeight(dp(50));
+        b.setPadding(dp(8), dp(10), dp(8), dp(10));
+        b.setElevation(dp(3));
+        b.setStateListAnimator(null);
     }
 
     // ---------- privacy policy + delete-all (v0.1.6) ----------
@@ -1639,6 +1679,37 @@ public class MainActivity extends Activity {
         permCard.addView(installPerm);
         permCard.addView(caption("این اجازه فقط برای نصب نسخه تازه‌ای است که خودت "
                 + "دانلودش را تأیید کرده‌ای؛ برنامه خودش چیزی نصب نمی‌کند."));
+        // background-run exemption: OEM battery killers are the likeliest
+        // reason counting stops with the screen off (v0.1.13)
+        Button bgRun = bigButton("🔋 اجازه اجرای پس‌زمینه: "
+                + (isBatteryExempt() ? "فعال ✅" : "غیرفعال — برای فعال کردن بزن"),
+                isBatteryExempt() ? TEAL : CORAL);
+        bgRun.setOnClickListener(v -> {
+            if (isBatteryExempt()) {
+                toast("اجازه اجرای پس‌زمینه فعال است ✅");
+                return;
+            }
+            batteryExemptionAsked = true;
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception e2) {
+                    batteryExemptionAsked = false;
+                    toast("صفحه تنظیمات باتری باز نشد؛ از تنظیمات گوشی، باتری، "
+                            + "قدم‌شمار را روی «بدون محدودیت» بگذار");
+                }
+            }
+        });
+        permCard.addView(bgRun);
+        permCard.addView(caption("بعضی گوشی‌ها برای صرفه‌جویی باتری، برنامه‌ها را در "
+                + "پس‌زمینه می‌بندند و شمارش قدم قطع می‌شود. این اجازه را بدهی، "
+                + "قدم‌شمار با صفحه خاموش هم می‌شمارد؛ مصرف باتری‌اش کم است و "
+                + "هر وقت خواستی از تنظیمات گوشی پسش بگیر."));
         permCard.addView(tv("شروع بعد از روشن شدن گوشی و اینترنت (فقط برای آپدیت/جمله) "
                 + "اجازه جداگانه‌ای از تو نمی‌خواهند؛ روشن/خاموششان از بخش اعلان‌هاست. "
                 + "موقعیت مکانی فقط با روشن کردن «ثبت مسیر» و هنگام شمارش استفاده می‌شود "
@@ -1646,7 +1717,7 @@ public class MainActivity extends Activity {
         permBody.addView(permCard);
 
         LinearLayout card = card();
-        card.addView(tv("پشتیبان‌گیری", 18, TEAL_DARK, true));
+        card.addView(tv("💾 پشتیبان‌گیری", 18, TEAL_DARK, true));
         card.addView(tv("آمار روی گوشی ذخیره است. فقط وقتی دکمه پشتیبان را بزنی فایل ساخته می‌شود. "
                 + "مسیرهای GPS داخل پشتیبان نمی‌روند (حریم خصوصی)؛ برای هر مسیر خروجی GPX جدا هست.",
                 12, MUTED, false));
@@ -1687,7 +1758,7 @@ public class MainActivity extends Activity {
         backupBody.addView(card);
 
         LinearLayout gCard = card();
-        gCard.addView(tv("گوگل", 18, TEAL_DARK, true));
+        gCard.addView(tv("🔐 گوگل", 18, TEAL_DARK, true));
         gCard.addView(tv(GoogleAuth.explanationFa(), 12, MUTED, false));
         Button signIn = bigButton("🔐 ورود با گوگل", Color.parseColor("#4285F4"));
         signIn.setOnClickListener(v -> {
@@ -1714,7 +1785,7 @@ public class MainActivity extends Activity {
         backupBody.addView(gCard);
 
         LinearLayout uCard = card();
-        uCard.addView(tv("به‌روزرسانی", 18, TEAL_DARK, true));
+        uCard.addView(tv("🔄 به‌روزرسانی", 18, TEAL_DARK, true));
         Button upd = bigButton("🔄 بررسی به‌روزرسانی", TEAL_DARK);
         upd.setOnClickListener(v -> checkUpdate(true));
         uCard.addView(upd);
@@ -1890,6 +1961,12 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private boolean isBatteryExempt() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
     private interface ToggleAction { void run(boolean on); }
 
     private LinearLayout toggleButton(String label, boolean on, ToggleAction action,
@@ -1977,8 +2054,12 @@ public class MainActivity extends Activity {
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         TextView v = tv(value, 20, TEAL_DARK, true);
         v.setGravity(Gravity.CENTER);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
         TextView l = tv(label, 12, MUTED, false);
         l.setGravity(Gravity.CENTER);
+        l.setSingleLine(true);
+        l.setEllipsize(TextUtils.TruncateAt.END);
         c.addView(v); c.addView(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
         lp.setMargins(dp(4), dp(6), dp(4), dp(6));
@@ -1993,6 +2074,28 @@ public class MainActivity extends Activity {
                 ? Color.WHITE : Color.parseColor("#1A1A2E");
     }
 
+    /** Filled pill background: soft gradient, light rim, darker pressed. */
+    private StateListDrawable pillBg(int color) {
+        GradientDrawable normal = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{soften(color), color, darken(color)});
+        normal.setCornerRadius(dp(30));
+        normal.setStroke(dp(1), soften(color));
+        GradientDrawable pressed = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{darken(color), darken(darken(color))});
+        pressed.setCornerRadius(dp(30));
+        pressed.setStroke(dp(1), darken(color));
+        GradientDrawable disabled = new GradientDrawable();
+        disabled.setCornerRadius(dp(30));
+        disabled.setColor(MUTED);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
     private Button bigButton(String label, int color) {
         Button b = new Button(this);
         b.setText(label);
@@ -2000,17 +2103,58 @@ public class MainActivity extends Activity {
         b.setTextSize(16);
         b.setAllCaps(false);
         b.setTextColor(onColor(color));
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, darken(color)});
-        bg.setCornerRadius(dp(30));
-        b.setBackground(bg);
+        b.setBackground(pillBg(color));
         b.setElevation(dp(4));
+        b.setStateListAnimator(null);
         b.setLetterSpacing(0.01f);
-        b.setPadding(dp(18), dp(14), dp(18), dp(14));
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(56));
+        b.setPadding(dp(18), dp(12), dp(18), dp(12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(8), 0, dp(8));
         b.setLayoutParams(lp);
         return b;
+    }
+
+    /** Equal round icon button (water +/-): fixed 60dp circle. */
+    private Button roundButton(String icon, int color) {
+        Button b = new Button(this);
+        b.setText(icon);
+        b.setTypeface(fontBold);
+        b.setTextSize(22);
+        b.setAllCaps(false);
+        b.setTextColor(onColor(color));
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        GradientDrawable normal = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{soften(color), color, darken(color)});
+        normal.setShape(GradientDrawable.OVAL);
+        normal.setStroke(dp(1), soften(color));
+        GradientDrawable pressed = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{darken(color), darken(darken(color))});
+        pressed.setShape(GradientDrawable.OVAL);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        b.setBackground(states);
+        b.setElevation(dp(4));
+        b.setStateListAnimator(null);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
+        lp.setMargins(dp(6), dp(8), dp(6), dp(8));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** 14% toward white: gradient top that keeps white text readable. */
+    private static int soften(int color) {
+        return Color.rgb(
+                Color.red(color) + (255 - Color.red(color)) * 14 / 100,
+                Color.green(color) + (255 - Color.green(color)) * 14 / 100,
+                Color.blue(color) + (255 - Color.blue(color)) * 14 / 100);
     }
 
     private static int darken(int color) {

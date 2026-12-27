@@ -120,6 +120,20 @@ public class StepService extends Service implements SensorEventListener {
     }
     private Runnable autoPauseCheck;
     private BroadcastReceiver powerSaveReceiver;
+    // widget near-live sync (v0.1.13): refresh at most every ~5s while
+    // steps change, immediately on pause/reset; not every 10 steps
+    private long lastWidgetMs = 0;
+    private boolean widgetPending = false;
+    private final Runnable widgetFlush = () -> {
+        widgetPending = false;
+        lastWidgetMs = System.currentTimeMillis();
+        PedometerWidget.refreshAll(this);
+        PedometerWidgetLarge.refreshAll(this);
+    };
+    // accelerometer mode only: some OEMs throttle/kill sensor delivery
+    // with the screen off; a partial wakelock while counting keeps samples
+    // flowing (step-sensor phones count in hardware, no wakelock needed)
+    private PowerManager.WakeLock wakeLock;
 
     public static int savedGoal(Context ctx) {
         return Features.clampGoal(ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
@@ -196,6 +210,9 @@ public class StepService extends Service implements SensorEventListener {
                 stopSelf();
             return START_STICKY;
         }
+        // system restart after a kill (null intent) must not override a
+        // manual stop the user chose
+        if (intent == null && manualPause(this) && !running) { stopSelf(); return START_NOT_STICKY; }
         boolean manual = intent != null && intent.getBooleanExtra(EXTRA_MANUAL, false);
         if (manual)
             prefs().edit().putBoolean(PREF_MANUAL_PAUSE, false)
@@ -219,7 +236,11 @@ public class StepService extends Service implements SensorEventListener {
             detector.setSensitivity(savedSensitivity(this));
             detector.reset();
             lastCounter = -1; // re-baseline: steps while stopped not counted
-            sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
+            // explicit 20ms period, no batching latency: screen-off
+            // throttling then only lowers the rate, which the time-aware
+            // detector tolerates, instead of delivering stale bursts
+            sm.registerListener(this, sensor, 20000, 0);
+            acquireWakeLockIfNeeded();
             running = true;
             lastStepAtMs = System.currentTimeMillis();
             prefs().edit().putBoolean("running", true).apply();
@@ -254,7 +275,39 @@ public class StepService extends Service implements SensorEventListener {
         else if (decision == Features.BATTERY_RESUME) resumeFromSaver();
     }
 
+    private void acquireWakeLockIfNeeded() {
+        if (usingStepSensor) return; // hardware counts screen-off by itself
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                if (pm != null) wakeLock = pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK, "pedometer:counting");
+            }
+            if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire();
+        } catch (Exception ignored) { /* counting continues without it */ }
+    }
+
+    private void releaseWakeLock() {
+        try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); }
+        catch (Exception ignored) {}
+    }
+
+    /** App swiped from recents: OEMs often kill the service with it.
+     *  Restart counting unless the user manually paused. */
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        if (running && !manualPause(this)) {
+            try {
+                Intent restart = new Intent(this, StepService.class)
+                        .setAction(ACTION_START);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(restart);
+                else startService(restart);
+            } catch (Exception ignored) {}
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
     private void pauseForSaver() {
+        releaseWakeLock();
         stopRouteRecording(); // route ends here; a new one starts next count
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         if (sm != null) sm.unregisterListener(this);
@@ -272,7 +325,11 @@ public class StepService extends Service implements SensorEventListener {
         detector.setSensitivity(savedSensitivity(this));
         detector.reset();
         lastCounter = -1; // re-baseline: steps during saver are not counted
-        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);
+        // explicit 20ms period, no batching latency: screen-off
+            // throttling then only lowers the rate, which the time-aware
+            // detector tolerates, instead of delivering stale bursts
+            sm.registerListener(this, sensor, 20000, 0);
+            acquireWakeLockIfNeeded();
         running = true;
         lastStepAtMs = System.currentTimeMillis();
         prefs().edit().putBoolean("running", true).apply();
@@ -369,6 +426,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void stopCounting() {
+        releaseWakeLock();
         stopRouteRecording();
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         if (sm != null) sm.unregisterListener(this);
@@ -433,7 +491,7 @@ public class StepService extends Service implements SensorEventListener {
             }
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.notify(1, buildNotification());
-            if (todaySteps % 10 == 0) updateWidgets();
+            scheduleWidgetUpdate();
         }
     }
 
@@ -445,10 +503,26 @@ public class StepService extends Service implements SensorEventListener {
         return getSharedPreferences("pedometer", MODE_PRIVATE);
     }
 
+    /** Immediate widget refresh (pause/reset/saver/goal): widget matches
+     *  the app right away. */
     private void updateWidgets() {
-        AppWidgetManager wm = AppWidgetManager.getInstance(this);
+        handler.removeCallbacks(widgetFlush);
+        widgetPending = false;
+        lastWidgetMs = System.currentTimeMillis();
         PedometerWidget.refreshAll(this);
         PedometerWidgetLarge.refreshAll(this);
+    }
+
+    /** Step-driven refresh, throttled to ~5s so the widget number is
+     *  near-live (was: every 10 steps, plus the 30-min widget period). */
+    private void scheduleWidgetUpdate() {
+        long now = System.currentTimeMillis();
+        long wait = 5000 - (now - lastWidgetMs);
+        if (wait <= 0) { updateWidgets(); return; }
+        if (!widgetPending) {
+            widgetPending = true;
+            handler.postDelayed(widgetFlush, wait);
+        }
     }
 
     private void notifySimple(int id, String title, String text) {

@@ -9,6 +9,15 @@ package ir.sabkhone.pedometer;
  *  fallen below the rearm level, with a refractory period so one footfall
  *  counts once.
  *
+ *  v0.1.13 reliability (Pouria's Jupiter counted sometimes, sometimes not):
+ *  filters are TIME-aware (alpha from the sample interval), because many
+ *  phones throttle accelerometer delivery with the screen off — fixed
+ *  per-sample alphas silently changed the effective threshold with the
+ *  sampling rate. The threshold also adapts down (bounded) toward the
+ *  recent rhythmic peak level, so consistent gentle steps below the fixed
+ *  threshold still count, and a long sample gap re-baselines instead of
+ *  firing a false step on resume.
+ *
  *  Sensitivity is user-adjustable, level 1 (خیلی کم) … 10 (خیلی زیاد),
  *  default 8 (زیاد, per Pouria 2026-12-27: «حساسیت رو هم بالا بذار ولی
  *  دستی هم بشه قابل تنظیم باشه»). Higher level = lower threshold = gentler
@@ -28,6 +37,20 @@ public final class StepDetector {
     private boolean armed = true;
     private long lastStepMs = -10000;
     private boolean first = true;
+    private long lastSampleMs = -1;
+    /** EMA of recent positive peaks of the smoothed signal. */
+    private double peakEma = 0;
+    private double prevSmoothed = 0;
+    private boolean rising = false;
+
+    // filter time constants (ms): baseline follows gravity slowly,
+    // smoothing keeps footfall shape but kills vehicle buzz
+    static final double BASELINE_TAU_MS = 2500;
+    static final double SMOOTH_TAU_MS = 70;
+    /** Sample gap longer than this = delivery was throttled/paused. */
+    static final long GAP_MS = 2000;
+    /** Adaptive threshold never drops below this fraction of the user's. */
+    static final double ADAPT_FLOOR = 0.58;
 
     public StepDetector() { this(DEFAULT_LEVEL); }
 
@@ -67,15 +90,46 @@ public final class StepDetector {
         return "خیلی زیاد";
     }
 
+    /** Effective threshold: the user's, adapted down (bounded) when the
+     *  recent rhythmic peaks are consistently gentler than it. */
+    public double effectiveThreshold() {
+        if (peakEma <= 0) return threshold;
+        double adapted = Math.max(threshold * ADAPT_FLOOR, peakEma * 0.62);
+        return Math.min(threshold, adapted);
+    }
+
+    private static double alphaFor(double tauMs, long dtMs) {
+        return 1.0 - Math.exp(-dtMs / tauMs);
+    }
+
     public boolean onSample(long tMs, double x, double y, double z) {
         double mag = Math.sqrt(x * x + y * y + z * z);
-        if (first) { baseline = mag; first = false; }
+        if (first) { baseline = mag; first = false; lastSampleMs = tMs; }
+        long dt = tMs - lastSampleMs;
+        lastSampleMs = tMs;
+        if (dt > GAP_MS) {
+            // delivery paused/throttled (screen off, OEM killer): re-baseline
+            // so the resume jump is not counted as a step
+            baseline = mag; smoothed = 0; prevSmoothed = 0;
+            armed = true; rising = false;
+            return false;
+        }
+        if (dt <= 0) dt = 20;
         // slow baseline follows gravity/orientation, not footsteps
-        baseline += 0.02 * (mag - baseline);
+        baseline += alphaFor(BASELINE_TAU_MS, dt) * (mag - baseline);
         double dyn = mag - baseline;
-        smoothed += 0.35 * (dyn - smoothed);
+        smoothed += alphaFor(SMOOTH_TAU_MS, dt) * (dyn - smoothed);
+        // track rhythmic peaks for the adaptive threshold
+        if (smoothed > prevSmoothed) rising = true;
+        else if (rising && prevSmoothed > rearm) {
+            peakEma = peakEma <= 0 ? prevSmoothed
+                    : peakEma + 0.25 * (prevSmoothed - peakEma);
+            rising = false;
+        }
+        prevSmoothed = smoothed;
         if (smoothed < rearm) armed = true;
-        if (armed && smoothed > threshold && tMs - lastStepMs >= MIN_INTERVAL_MS) {
+        if (armed && smoothed > effectiveThreshold()
+                && tMs - lastStepMs >= MIN_INTERVAL_MS) {
             armed = false;
             lastStepMs = tMs;
             return true;
@@ -84,6 +138,8 @@ public final class StepDetector {
     }
 
     public void reset() {
-        baseline = 9.81; smoothed = 0; armed = true; lastStepMs = -10000; first = true;
+        baseline = 9.81; smoothed = 0; armed = true; lastStepMs = -10000;
+        first = true; lastSampleMs = -1; peakEma = 0; prevSmoothed = 0;
+        rising = false;
     }
 }
