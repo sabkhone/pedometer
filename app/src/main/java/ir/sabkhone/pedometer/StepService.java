@@ -111,6 +111,7 @@ public class StepService extends Service implements SensorEventListener {
     private long idlePausedAtMs = 0;
     // professional idle state (v0.1.39): periodic due-check while
     // counting; entering idle never unregisters any listener
+    private int lastStatusKind = -1;
     private final Runnable idleCheck = new Runnable() {
         @Override public void run() {
             if (!running || idlePaused) return;
@@ -121,13 +122,23 @@ public class StepService extends Service implements SensorEventListener {
                 pauseForIdle();
                 return;
             }
-            handler.postDelayed(this, 30000);
+            // status transition walking -> ready (~1 min sitting):
+            // refresh notification + widget once, no spam (v0.1.43)
+            int status = countingStatus(StepService.this);
+            if (lastStatusKind != -1 && status != lastStatusKind) {
+                NotificationManager nm = (NotificationManager)
+                        getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) nm.notify(1, buildNotification());
+                updateWidgets();
+            }
+            lastStatusKind = status;
+            handler.postDelayed(this, 15000);
         }
     };
 
     private void scheduleIdleCheck() {
         handler.removeCallbacks(idleCheck);
-        if (running && !idlePaused) handler.postDelayed(idleCheck, 30000);
+        if (running && !idlePaused) handler.postDelayed(idleCheck, 15000);
     }
     private long lastRawValue = -1;
     private long lastRealStepAtMs = 0;
@@ -211,6 +222,24 @@ public class StepService extends Service implements SensorEventListener {
     public static long idleSinceMs(Context ctx) {
         return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getLong(PREF_IDLE_SINCE, 0);
+    }
+
+    /** Last real credited step time (persisted), 0 = none yet. */
+    public static long lastStepAtMs(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getLong("last_step_at", 0);
+    }
+
+    /** Professional counting status (v0.1.43) for home/notification/
+     *  widget: walking vs ready vs idle vs manual/saver/stopped. */
+    public static int countingStatus(Context ctx) {
+        SharedPreferences p = ctx.getSharedPreferences("pedometer",
+                MODE_PRIVATE);
+        boolean enabled = running || p.getBoolean("running", false);
+        return Features.countingStatus(enabled, idlePaused(ctx),
+                manualPause(ctx), p.getBoolean(PREF_PAUSED_BY_SAVER, false),
+                autoPauseEnabled(ctx), lastStepAtMs(ctx),
+                System.currentTimeMillis());
     }
 
     public static boolean batteryPauseEnabled(Context ctx) {
@@ -1602,15 +1631,11 @@ public class StepService extends Service implements SensorEventListener {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, channelId)
                 : new Notification.Builder(this);
-        boolean saverPaused = prefs().getBoolean(PREF_PAUSED_BY_SAVER, false);
         return b.setContentTitle("قدم‌شمار")
-                .setContentText(saverPaused
-                        ? "به‌خاطر حالت ذخیره باتری شمارش متوقف شد"
-                        : idlePaused
-                        ? Features.idleStatusFa(Diagnostics.minutesSince(
-                                idleSinceMs(this), System.currentTimeMillis()))
-                                + " — امروز: " + Fa.num(todaySteps) + " قدم"
-                        : "امروز: " + Fa.num(todaySteps) + " قدم")
+                .setContentText(Features.notificationStatusFa(
+                        countingStatus(this), todaySteps,
+                        Diagnostics.minutesSince(idleSinceMs(this),
+                                System.currentTimeMillis())))
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setContentIntent(pi)
                 .setOngoing(true)

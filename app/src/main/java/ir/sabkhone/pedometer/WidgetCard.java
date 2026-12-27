@@ -70,7 +70,7 @@ final class WidgetCard {
         rv.setTextColor(R.id.widget_remaining, theme.muted);
         rv.setTextViewText(R.id.widget_steps, Fa.num(steps));
         rv.setTextViewText(R.id.widget_remaining,
-                Features.widgetRemainingFa(StepService.idlePaused(ctx),
+                Features.widgetRemainingFa(StepService.countingStatus(ctx),
                         large, steps, goal));
 
         if (!large) {

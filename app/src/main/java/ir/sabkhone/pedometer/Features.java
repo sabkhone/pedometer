@@ -374,11 +374,87 @@ public final class Features {
                 + Fa.num(idleMinutes % 60) + " دقیقه است)";
     }
 
+    // --- professional counting status (v0.1.43): sitting with counting
+    // enabled is not «در حال شمارش». Walking (step within a minute),
+    // ready (enabled, no recent step), idle (>=5 min, existing state),
+    // manual/saver/stopped stay distinct everywhere.
+    public static final int STATUS_WALKING = 1;
+    public static final int STATUS_READY = 2;
+    public static final int STATUS_IDLE = 3;
+    public static final int STATUS_MANUAL = 4;
+    public static final int STATUS_SAVER = 5;
+    public static final int STATUS_STOPPED = 6;
+    public static final int READY_AFTER_MINUTES = 1;
+
+    public static int countingStatus(boolean running, boolean idlePaused,
+                                     boolean manualPause, boolean saverPaused,
+                                     boolean autoPauseOn,
+                                     long lastStepAtMs, long nowMs) {
+        if (saverPaused) return STATUS_SAVER;
+        if (manualPause) return STATUS_MANUAL;
+        if (idlePaused) return STATUS_IDLE;
+        if (!running) return STATUS_STOPPED;
+        if (lastStepAtMs <= 0) return STATUS_READY;
+        long idleMs = nowMs - lastStepAtMs;
+        if (idleMs < READY_AFTER_MINUTES * 60000L) return STATUS_WALKING;
+        if (autoPauseOn && idleMs >= IDLE_MINUTES * 60000L)
+            return STATUS_IDLE;
+        return STATUS_READY;
+    }
+
+    /** Home status line; minutesSinceStep <0 = unknown. */
+    public static String countingStatusFa(int status, long minutesSinceStep,
+                                          long idleMinutes) {
+        switch (status) {
+            case STATUS_WALKING:
+                return "🚶 در حال شمارش — قدم‌هایت همین حالا شمرده می‌شوند";
+            case STATUS_READY: {
+                String base = "✅ آماده شمارش — با راه رفتن خودش ادامه می‌دهد";
+                if (minutesSinceStep >= 1)
+                    return base + " (آخرین قدم " + Fa.num(minutesSinceStep)
+                            + " دقیقه پیش)";
+                return base;
+            }
+            case STATUS_IDLE: return idleStatusFa(idleMinutes);
+            case STATUS_MANUAL:
+                return "⏹️ شمارش را خودت متوقف کرده‌ای؛ تا شروع نکنی شروع نمی‌شود";
+            case STATUS_SAVER:
+                return "🔋 به‌خاطر حالت ذخیره باتری متوقف شده؛ با خاموش شدنش "
+                        + "خودش ادامه می‌دهد";
+            default: return "⚪ شمارش متوقف است";
+        }
+    }
+
+    /** Notification line per status (no minute counter: refresh only
+     *  on transitions, so a stale minute count never lies). */
+    public static String notificationStatusFa(int status, long todaySteps,
+                                              long idleMinutes) {
+        String today = " — امروز: " + Fa.num(todaySteps) + " قدم";
+        switch (status) {
+            case STATUS_WALKING: return "🚶 در حال شمارش" + today;
+            case STATUS_READY: return "✅ آماده شمارش" + today;
+            case STATUS_IDLE: return idleStatusFa(idleMinutes) + today;
+            case STATUS_SAVER:
+                return "به‌خاطر حالت ذخیره باتری شمارش متوقف شد";
+            default: return "امروز: " + Fa.num(todaySteps) + " قدم";
+        }
+    }
+
     /** Widget remaining line: idle indicator replaces remaining-to-goal
      *  while idle-paused, so the widget state matches the app. */
     public static String widgetRemainingFa(boolean idlePaused, boolean large,
                                            long steps, int goal) {
         if (idlePaused) return "⏸️ موقت ایستاده";
+        return large ? remainingFa(steps, goal)
+                : remainingShortFa(steps, goal);
+    }
+
+    /** Widget line per counting status: ready/idle indicators replace
+     *  remaining-to-goal; walking keeps the goal line. */
+    public static String widgetRemainingFa(int status, boolean large,
+                                           long steps, int goal) {
+        if (status == STATUS_IDLE) return "⏸️ موقت ایستاده";
+        if (status == STATUS_READY) return "✅ آماده شمارش";
         return large ? remainingFa(steps, goal)
                 : remainingShortFa(steps, goal);
     }

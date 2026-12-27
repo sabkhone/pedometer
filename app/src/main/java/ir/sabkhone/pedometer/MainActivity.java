@@ -475,18 +475,12 @@ public class MainActivity extends Activity {
         LinearLayout statusCard = card();
         boolean saverPaused = getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getBoolean(StepService.PREF_PAUSED_BY_SAVER, false);
-        statusCard.addView(tv(StepService.running
-                ? "🟢 در حال شمارش — قدم‌هایت همین حالا شمرده می‌شوند"
-                : StepService.idlePaused(this)
-                ? Features.idleStatusFa(Diagnostics.minutesSince(
-                        StepService.idleSinceMs(this),
-                        System.currentTimeMillis()))
-                : saverPaused
-                ? "🔋 به‌خاطر حالت ذخیره باتری متوقف شده؛ با خاموش شدنش "
-                        + "خودش ادامه می‌دهد"
-                : StepService.manualPause(this)
-                ? "⏹️ شمارش را خودت متوقف کرده‌ای؛ تا شروع نکنی شروع نمی‌شود"
-                : "⚪ شمارش متوقف است", 14, TEAL_DARK, true));
+        statusCard.addView(tv(Features.countingStatusFa(
+                StepService.countingStatus(this),
+                Diagnostics.minutesSince(StepService.lastStepAtMs(this),
+                        System.currentTimeMillis()),
+                Diagnostics.minutesSince(StepService.idleSinceMs(this),
+                        System.currentTimeMillis())), 14, TEAL_DARK, true));
         content.addView(statusCard);
         try { addHomeMapCard(); } catch (Exception ignored) {}
 

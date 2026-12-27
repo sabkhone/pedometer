@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.42", UpdateChecker.CURRENT_VERSION.equals("0.1.42"));
+        check("current version 0.1.43", UpdateChecker.CURRENT_VERSION.equals("0.1.43"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -447,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.43", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.44", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -885,6 +885,56 @@ public class TestMain {
                         .equals("⏸️ موقت ایستاده"));
         check("widget normal remaining when counting",
                 Features.widgetRemainingFa(false, false, 32, 10000)
+                        .contains("تا هدف"));
+        // counting status matrix (v0.1.43): sitting != counting
+        long st0 = 2_000_000L;
+        check("status walking recent step",
+                Features.countingStatus(true,false,false,false,true,st0,st0+30000)
+                        == Features.STATUS_WALKING);
+        check("status ready after 1 min sitting",
+                Features.countingStatus(true,false,false,false,true,st0,st0+60000)
+                        == Features.STATUS_READY);
+        check("status ready 4 min",
+                Features.countingStatus(true,false,false,false,true,st0,st0+4*60000L)
+                        == Features.STATUS_READY);
+        check("status idle at 5 min",
+                Features.countingStatus(true,false,false,false,true,st0,st0+5*60000L)
+                        == Features.STATUS_IDLE);
+        check("status idle flag wins",
+                Features.countingStatus(false,true,false,false,true,st0,st0)
+                        == Features.STATUS_IDLE);
+        check("status ready long when idle toggle off",
+                Features.countingStatus(true,false,false,false,false,st0,st0+30*60000L)
+                        == Features.STATUS_READY);
+        check("status manual distinct",
+                Features.countingStatus(false,false,true,false,true,st0,st0)
+                        == Features.STATUS_MANUAL);
+        check("status saver distinct",
+                Features.countingStatus(false,false,false,true,true,st0,st0)
+                        == Features.STATUS_SAVER);
+        check("status stopped",
+                Features.countingStatus(false,false,false,false,true,st0,st0)
+                        == Features.STATUS_STOPPED);
+        check("status ready no step yet",
+                Features.countingStatus(true,false,false,false,true,0,st0)
+                        == Features.STATUS_READY);
+        check("status wording walking/ready",
+                Features.countingStatusFa(Features.STATUS_WALKING,-1,-1)
+                        .contains("🚶 در حال شمارش")
+                && Features.countingStatusFa(Features.STATUS_READY,3,-1)
+                        .contains("✅ آماده شمارش")
+                && Features.countingStatusFa(Features.STATUS_READY,3,-1)
+                        .contains("۳ دقیقه پیش"));
+        check("notification wording ready/walking",
+                Features.notificationStatusFa(Features.STATUS_READY,51,-1)
+                        .contains("✅ آماده شمارش")
+                && Features.notificationStatusFa(Features.STATUS_WALKING,51,-1)
+                        .contains("🚶 در حال شمارش"));
+        check("widget ready indicator",
+                Features.widgetRemainingFa(Features.STATUS_READY,false,51,10000)
+                        .equals("✅ آماده شمارش"));
+        check("widget walking keeps goal line",
+                Features.widgetRemainingFa(Features.STATUS_WALKING,false,51,10000)
                         .contains("تا هدف"));
         // Jupiter scenario: count to 32, idle, raw frozen at 248,
         // detector steps resume + credit, raw jump reconciles once
