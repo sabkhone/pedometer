@@ -2026,10 +2026,7 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 String lvl = StepDetector.labelFa(
                         bar.getProgress() + StepDetector.MIN_LEVEL);
-                toast(StepService.hasStepSensor(MainActivity.this)
-                        ? "حساسیت «" + lvl + "» ذخیره شد؛ ولی گوشی‌ات سنسور قدم "
-                                + "دارد و حساسیت فقط برای حالت شتاب‌سنج است"
-                        : "حساسیت «" + lvl + "» فعال شد ✅");
+                toast("حساسیت «" + lvl + "» فعال شد ✅");
             }
         });
         sCard.addView(seek);
@@ -2041,10 +2038,13 @@ public class MainActivity extends Activity {
         ends.addView(lo, new LinearLayout.LayoutParams(0, -2, 1));
         ends.addView(hi, new LinearLayout.LayoutParams(0, -2, 1));
         sCard.addView(ends);
-        sCard.addView(caption("پیش‌فرض «زیاد» است تا قدم‌های آرام هم شمرده شوند. اگر حرکت‌های "
-                + "غیرقدم (مثل تکان خوردن گوشی در جیب) هم شمرده شد، حساسیت را کمتر کن؛ "
-                + "اگر قدم‌هایت جا می‌افتد، بیشترش کن. تغییر همان لحظه اعمال و فقط روی "
-                + "گوشی ذخیره می‌شود و فقط حالت شتاب‌سنج را تغییر می‌دهد."));
+        sCard.addView(caption("شتاب‌سنج همیشه کنار سنسور قدم و تشخیص قدم کار می‌کند تا اگر"
+                + " یکی از آن‌ها روی گوشی‌ات خوابید، قدم‌ها جا نیفتند؛ قدم هر منبع که"
+                + " اول برسد شمرده می‌شود و دوباره شمرده نمی‌شود. پیش‌فرض «زیاد» است"
+                + " تا قدم‌های آرام هم شمرده شوند. اگر حرکت‌های غیرقدم (مثل تکان خوردن"
+                + " گوشی در جیب) هم شمرده شد، حساسیت را کمتر کن؛ اگر قدم‌هایت جا"
+                + " می‌افتد، بیشترش کن. تغییر همان لحظه اعمال می‌شود. شتاب‌سنج هنگام"
+                + " شمارش کمی باتری مصرف می‌کند؛ با توقف شمارش خاموش می‌شود."));
         goalBody.addView(sCard);
 
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);

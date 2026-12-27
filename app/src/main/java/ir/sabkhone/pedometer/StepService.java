@@ -286,13 +286,16 @@ public class StepService extends Service implements SensorEventListener {
     // detector, registered only while idle-paused
     private TriggerEventListener motionTrigger;
     private SensorEventListener stepDetectorListener;
-    // frozen-counter witness (v0.1.35): while counting with the
-    // hardware counter, a step-detector (else accelerometer) listener
-    // witnesses steps; if the raw counter value freezes (Jupiter HAL,
-    // raw stuck at 248 across walks), CounterSession credits witness
-    // steps and reconciles when raw later jumps — never double counts
-    private SensorEventListener witnessListener;
-    private String witnessSourceFa = ""; // which witness actually registered
+    // Parallel sources (v0.1.42): while counting with the hardware
+    // counter, BOTH the step-detector and the accelerometer peak
+    // detector run alongside it — on the owner's Jupiter raw freezes
+    // (248, then 328) and detector events arrive sparse (2 of 20),
+    // while the accelerometer always sees the walking.
+    // CounterSession reconciles all three by cumulative max-logic,
+    // so a step credits once whichever source reports it first.
+    private SensorEventListener witnessListener; // step-detector
+    private SensorEventListener accelListener;   // accelerometer peaks
+    private String witnessSourceFa = ""; // which sources registered
     private long watchdogTicks = 0;
     private final StepDetector witnessDetector = new StepDetector();
     private long prevSessionRaw = -1; // last raw of previous session
@@ -604,22 +607,20 @@ public class StepService extends Service implements SensorEventListener {
         lastWidgetMs = 0; // first step after start refreshes at once
     }
 
-    /** Witness for a frozen hardware counter (v0.1.35), step-sensor
-     *  mode only: TYPE_STEP_DETECTOR if present, else the accelerometer
-     *  with the user's sensitivity. Registered while counting AND
-     *  while idle-paused (v0.1.39): it is the low-power wake path —
-     *  first detector steps resume counting instantly even when the
-     *  raw counter is frozen. Never credits during manual/saver pause
-     *  (listener unregistered there, CounterSession.pause clears).
-     *  v0.1.40 audit fix: if the step-detector sensor exists but its
-     *  registration is refused, fall back to the accelerometer witness
-     *  instead of silently having no witness at all; the result and
-     *  source are logged, and re-registration swaps listeners (new
-     *  registered before old unregistered) so there is no dead gap. */
+    /** Parallel witness sources (v0.1.42), step-sensor mode only:
+     *  TYPE_STEP_DETECTOR and the accelerometer peak detector (user
+     *  sensitivity) BOTH registered while counting AND while
+     *  idle-paused — first steps resume counting instantly even when
+     *  raw is frozen and detector events are sparse. Never credits
+     *  during manual/saver pause (listeners unregistered there,
+     *  CounterSession.pause clears). Registration results are logged;
+     *  re-registration swaps listeners (new before old) so there is
+     *  no dead gap. Accelerometer listener costs some battery while
+     *  counting — stated in the sensitivity caption. */
     private void registerWitness() {
         if (!usingStepSensor || sm == null) return;
-        SensorEventListener fresh = null;
-        String sourceFa = "";
+        SensorEventListener freshDet = null;
+        SensorEventListener freshAcc = null;
         try {
             Sensor det = sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
             if (det != null) {
@@ -631,46 +632,60 @@ public class StepService extends Service implements SensorEventListener {
                 };
                 if (sm.registerListener(l, det,
                         SensorManager.SENSOR_DELAY_NORMAL, 0)) {
-                    fresh = l;
-                    sourceFa = "تشخیص قدم گوشی";
+                    freshDet = l;
                 } else {
                     Diagnostics.log(this, "ثبت تشخیص قدم گوشی رد شد؛"
-                            + " شمارش پشتیبان با شتاب‌سنج ادامه دارد");
+                            + " شمارش با شتاب‌سنج و سنسور ادامه دارد");
                 }
             }
-            if (fresh == null) {
-                Sensor acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-                if (acc != null) {
-                    witnessDetector.setSensitivity(savedSensitivity(this));
-                    witnessDetector.reset();
-                    SensorEventListener l = new SensorEventListener() {
-                        @Override public void onSensorChanged(SensorEvent e) {
-                            long t = e.timestamp / 1_000_000L;
-                            if (witnessDetector.onSample(t, e.values[0],
-                                    e.values[1], e.values[2])) onWitnessStep(false);
-                        }
-                        @Override public void onAccuracyChanged(Sensor s, int a) {}
-                    };
-                    if (sm.registerListener(l, acc,
-                            SensorManager.SENSOR_DELAY_NORMAL, 0)) {
-                        fresh = l;
-                        sourceFa = "شتاب‌سنج";
+        } catch (Throwable ignored) { freshDet = null; }
+        try {
+            Sensor acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (acc != null) {
+                witnessDetector.setSensitivity(savedSensitivity(this));
+                // keep detector state across re-registration: resetting
+                // here (watchdog, every ~3 min) would eat real steps
+                SensorEventListener l = new SensorEventListener() {
+                    @Override public void onSensorChanged(SensorEvent e) {
+                        long t = e.timestamp / 1_000_000L;
+                        if (witnessDetector.onSample(t, e.values[0],
+                                e.values[1], e.values[2])) onWitnessStep(false);
                     }
+                    @Override public void onAccuracyChanged(Sensor s, int a) {}
+                };
+                // explicit 20ms, no batching: screen-off throttling
+                // only lowers the rate, which the time-aware peak
+                // detector tolerates (same as accelerometer mode)
+                if (sm.registerListener(l, acc, 20000, 0)
+                        || sm.registerListener(l, acc,
+                                SensorManager.SENSOR_DELAY_NORMAL, 0)) {
+                    freshAcc = l;
+                } else {
+                    Diagnostics.log(this, "ثبت شتاب‌سنج رد شد؛ شمارش با"
+                            + " تشخیص قدم و سنسور ادامه دارد");
                 }
             }
-        } catch (Throwable ignored) { fresh = null; }
-        if (fresh == null) {
-            Diagnostics.log(this, "تشخیص قدم فعال نشد؛ اگر عدد سنسور"
-                    + " ثابت بماند قدم‌ها دیر شمرده می‌شوند");
-            return; // keep any previous listener rather than none
+        } catch (Throwable ignored) { freshAcc = null; }
+        if (freshDet == null && freshAcc == null) {
+            Diagnostics.log(this, "تشخیص قدم و شتاب‌سنج فعال نشدند؛ اگر"
+                    + " عدد سنسور ثابت بماند قدم‌ها دیر شمرده می‌شوند");
+            return; // keep any previous listeners rather than none
         }
-        SensorEventListener old = witnessListener;
-        witnessListener = fresh;
-        witnessSourceFa = sourceFa;
-        if (old != null && old != fresh) {
-            try { sm.unregisterListener(old); } catch (Throwable ignored) {}
+        // swap: new registered before old unregistered, no dead gap
+        SensorEventListener oldDet = witnessListener;
+        SensorEventListener oldAcc = accelListener;
+        if (freshDet != null) witnessListener = freshDet;
+        if (freshAcc != null) accelListener = freshAcc;
+        if (oldDet != null && oldDet != witnessListener) {
+            try { sm.unregisterListener(oldDet); } catch (Throwable ignored) {}
         }
-        Diagnostics.log(this, "تشخیص قدم فعال شد (" + sourceFa + ")");
+        if (oldAcc != null && oldAcc != accelListener) {
+            try { sm.unregisterListener(oldAcc); } catch (Throwable ignored) {}
+        }
+        witnessSourceFa = (witnessListener != null && accelListener != null)
+                ? "تشخیص قدم گوشی + شتاب‌سنج"
+                : witnessListener != null ? "تشخیص قدم گوشی" : "شتاب‌سنج";
+        Diagnostics.log(this, "تشخیص قدم فعال شد (" + witnessSourceFa + ")");
     }
 
     /** Watchdog tick (v0.1.40): the OEM may silently kill listener
@@ -734,7 +749,12 @@ public class StepService extends Service implements SensorEventListener {
             try { sm.unregisterListener(witnessListener); }
             catch (Throwable ignored) {}
         }
+        if (sm != null && accelListener != null) {
+            try { sm.unregisterListener(accelListener); }
+            catch (Throwable ignored) {}
+        }
         witnessListener = null;
+        accelListener = null;
     }
 
     /** One witness step: CounterSession decides whether the raw
@@ -742,7 +762,10 @@ public class StepService extends Service implements SensorEventListener {
      *  guarded, exactly like the main sensor path. */
     private void onWitnessStep(boolean hardwareDetector) {
         try {
-            Diagnostics.noteDetectorEvent(this, witnessSourceFa);
+            if (hardwareDetector)
+                Diagnostics.noteDetectorEvent(this, witnessSourceFa);
+            else
+                Diagnostics.noteAccelPeak(this);
             briefWakeLock(); // finish crediting before the CPU sleeps
             if ((!running && !idlePaused) || manualPause(this)
                     || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
@@ -763,6 +786,9 @@ public class StepService extends Service implements SensorEventListener {
             }
             Diagnostics.noteWitnessCredit(this, credit,
                     session.witnessPending(), session.fallbackCredited());
+            Diagnostics.noteSourceCredit(this,
+                    hardwareDetector ? Diagnostics.SOURCE_DETECTOR
+                            : Diagnostics.SOURCE_ACCEL, credit);
             long day = Stats.todayEpochDay();
             if (day != currentDay) {
                 currentDay = day;
@@ -1003,7 +1029,7 @@ public class StepService extends Service implements SensorEventListener {
                 Diagnostics.minutesSince(lastRealStepAtMs,
                         System.currentTimeMillis()),
                 awaitingFirstReading));
-        if (witnessListener == null) registerWitness(); // idle needs it alive
+        if (witnessListener == null || accelListener == null) registerWitness(); // idle needs them alive
         armIdleWakeNets();
         IdleWakeReceiver.scheduleWatchdog(this);
         NotificationManager nm = (NotificationManager)
@@ -1083,7 +1109,7 @@ public class StepService extends Service implements SensorEventListener {
             } catch (Exception ignored) {}
         }
         acquireWakeLockIfNeeded();
-        if (witnessListener == null) registerWitness(); // no re-register gap
+        if (witnessListener == null || accelListener == null) registerWitness(); // no re-register gap
         IdleWakeReceiver.scheduleWatchdog(this);
         prefs().edit().remove(PREF_IDLE_SINCE).apply();
         scheduleIdleCheck();
@@ -1392,6 +1418,8 @@ public class StepService extends Service implements SensorEventListener {
         }
         lastStepAtMs = System.currentTimeMillis();
         lastRealStepAtMs = lastStepAtMs;
+        if (usingStepSensor)
+            Diagnostics.noteSourceCredit(this, Diagnostics.SOURCE_RAW, delta);
         settlePendingResume(delta); // deferred credit: toast iff > 0
         try {
             // idle steps landing after an app-open resume or a restart

@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.41", UpdateChecker.CURRENT_VERSION.equals("0.1.41"));
+        check("current version 0.1.42", UpdateChecker.CURRENT_VERSION.equals("0.1.42"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.41", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.42", UpdateChecker.CURRENT_VERSION));
         // v0.1.36: several updates pending -> offer latest directly,
         // never one by one; stale cache never offered
         StringBuilder relListJson = new StringBuilder("[");
@@ -447,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.42", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.43", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1646,6 +1646,111 @@ public class TestMain {
                             && crashSvc.contains("CrashLog.install(this)"));
         } catch (Exception e) {
             check("crash record tests", false);
+        }
+
+
+        // --- v0.1.42: accelerometer parallel source (Jupiter: walked
+        // 20, only 2 counted — raw frozen, detector sparse) ---
+        // 20 accel peaks, raw frozen, no detector: +20
+        CounterSession par = new CounterSession();
+        par.begin(today, -1, today, false);
+        par.onValue(today, 328, 0);
+        long parCredit = 0;
+        for (int i = 0; i < 20; i++)
+            parCredit += par.onWitnessStep(false, 1000 + i * 500L);
+        check("parallel: 20 accel peaks frozen raw credit +20",
+                parCredit == 20 && par.accelTotal() == 20);
+        // raw jump after accel credit: no double, excess counts
+        check("parallel: raw jump 20 pays back, no double",
+                par.onValue(today, 348, 20000) == 0
+                        && par.fallbackCredited() == 0);
+        check("parallel: raw excess counts",
+                par.onValue(today, 353, 21000) == 5);
+        // detector sparse (2 of 20) + accel full: still 20 once
+        CounterSession sparse = new CounterSession();
+        sparse.begin(today, -1, today, false);
+        sparse.onValue(today, 328, 0);
+        long sparseCredit = 0;
+        for (int i = 0; i < 20; i++) {
+            sparseCredit += sparse.onWitnessStep(false, 1000 + i * 500L);
+            if (i == 4 || i == 14)
+                sparseCredit += sparse.onWitnessStep(true, 1100 + i * 500L);
+        }
+        check("parallel: sparse detector 2 + accel 20 = 20 once",
+                sparseCredit == 20);
+        // all three interleaved same steps, varied order: 50 once
+        CounterSession tri = new CounterSession();
+        tri.begin(today, -1, today, false);
+        tri.onValue(today, 1000, 0);
+        long triCredit = 0;
+        for (int i = 1; i <= 50; i++) {
+            long t = i * 500L;
+            if (i % 3 == 0) {
+                triCredit += tri.onValue(today, 1000 + i, t);
+                triCredit += tri.onWitnessStep(true, t + 50);
+                triCredit += tri.onWitnessStep(false, t + 100);
+            } else if (i % 3 == 1) {
+                triCredit += tri.onWitnessStep(false, t);
+                triCredit += tri.onWitnessStep(true, t + 50);
+                triCredit += tri.onValue(today, 1000 + i, t + 100);
+            } else {
+                triCredit += tri.onWitnessStep(true, t);
+                triCredit += tri.onWitnessStep(false, t + 50);
+                triCredit += tri.onValue(today, 1000 + i, t + 100);
+            }
+        }
+        check("parallel: three sources interleaved count 50 once",
+                triCredit == 50 && tri.fallbackCredited() == 0);
+        // accel lags historical raw credit, then raw freezes:
+        // gap rule anchors accel so its peaks credit immediately
+        CounterSession gap42 = new CounterSession();
+        gap42.begin(today, -1, today, false);
+        gap42.onValue(today, 277, 0);
+        check("gap: raw counted to 51", gap42.onValue(today, 328, 1000) == 51);
+        long gapCredit = 0;
+        for (int i = 0; i < 20; i++)
+            gapCredit += gap42.onWitnessStep(false, 2000 + i * 500L);
+        check("gap: accel peaks after raw freeze credit +20",
+                gapCredit == 20);
+        // sensitivity mapping: higher level = lower threshold
+        check("sensitivity threshold monotonic",
+                StepDetector.thresholdFor(1) > StepDetector.thresholdFor(5)
+                        && StepDetector.thresholdFor(5)
+                                > StepDetector.thresholdFor(8)
+                        && StepDetector.thresholdFor(8)
+                                > StepDetector.thresholdFor(10));
+        check("sensitivity default high",
+                StepDetector.DEFAULT_LEVEL == 8
+                        && StepDetector.labelFa(8).equals("زیاد"));
+        // health header: per-source comparison line
+        String health42 = Diagnostics.healthFa(2, nowMs,
+                "تشخیص قدم گوشی + شتاب‌سنج", 1, 328, nowMs, nowMs,
+                2, 0, 18, 20, 0, 2, 18);
+        check("health shows accel peaks + per-source credited",
+                health42.contains("شتاب‌سنج امروز: ۲۰ قله قدم")
+                        && health42.contains("سنسور ۰")
+                        && health42.contains("تشخیص قدم ۲")
+                        && health42.contains("شتاب‌سنج ۱۸"));
+        // source guards: both listeners registered in parallel
+        try {
+            String svc42 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/StepService.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("parallel: detector + accel both registered",
+                    svc42.contains("TYPE_STEP_DETECTOR")
+                            && svc42.contains("accelListener")
+                            && svc42.contains("noteAccelPeak")
+                            && svc42.contains("noteSourceCredit"));
+            String main42 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("sensitivity caption honest parallel + battery",
+                    main42.contains("شتاب‌سنج همیشه کنار سنسور قدم")
+                            && main42.contains("کمی باتری مصرف می‌کند"));
+        } catch (Exception e) {
+            check("v0.1.42 source guards readable", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

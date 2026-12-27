@@ -274,6 +274,25 @@ public final class Diagnostics {
                                   long lastRaw, long rawChangedMs, long nowMs,
                                   long detectorCreditedToday,
                                   long witnessPending, long reconcileDebt) {
+        return healthFa(detectorEventsToday, detectorLastMs, detectorSourceFa,
+                serviceRestarts, lastRaw, rawChangedMs, nowMs,
+                detectorCreditedToday, witnessPending, reconcileDebt,
+                -1, -1, -1, -1);
+    }
+
+    /** As above, plus parallel-source comparison (v0.1.42): accel
+     *  peaks today and steps credited by each source (raw counter /
+     *  step-detector / accelerometer) — on the owner's Jupiter the
+     *  three disagree wildly and the report must show which one is
+     *  actually carrying the count. */
+    public static String healthFa(long detectorEventsToday, long detectorLastMs,
+                                  String detectorSourceFa, long serviceRestarts,
+                                  long lastRaw, long rawChangedMs, long nowMs,
+                                  long detectorCreditedToday,
+                                  long witnessPending, long reconcileDebt,
+                                  long accelPeaksToday, long rawCreditedToday,
+                                  long detectorSrcCreditedToday,
+                                  long accelCreditedToday) {
         StringBuilder sb = new StringBuilder();
         sb.append("تشخیص قدم امروز: ").append(Fa.num(detectorEventsToday))
                 .append(" رویداد");
@@ -289,6 +308,15 @@ public final class Diagnostics {
                     .append(Fa.num(witnessPending))
                     .append("، منتظر عدد سنسور (بدهی آشتی): ")
                     .append(Fa.num(reconcileDebt));
+        if (accelPeaksToday >= 0)
+            sb.append("\nشتاب‌سنج امروز: ").append(Fa.num(accelPeaksToday))
+                    .append(" قله قدم")
+                    .append("\nقدم شمرده‌شده از هر منبع امروز: سنسور ")
+                    .append(Fa.num(rawCreditedToday))
+                    .append("، تشخیص قدم ")
+                    .append(Fa.num(detectorSrcCreditedToday))
+                    .append("، شتاب‌سنج ")
+                    .append(Fa.num(accelCreditedToday));
         sb.append("\nدفعات شروع دوباره سرویس شمارش: ")
                 .append(Fa.num(serviceRestarts));
         sb.append("\nعدد خام سنسور قدم‌شمار: ");
@@ -373,6 +401,49 @@ public final class Diagnostics {
         } catch (Throwable ignored) {}
     }
 
+    public static final int SOURCE_RAW = 0;
+    public static final int SOURCE_DETECTOR = 1;
+    public static final int SOURCE_ACCEL = 2;
+
+    /** One confirmed accelerometer peak today (v0.1.42). */
+    public static void noteAccelPeak(Context ctx) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            long today = Stats.todayEpochDay();
+            long count = p.getLong("health_accel_day", -1) == today
+                    ? p.getLong("health_accel_peaks", 0) + 1 : 1;
+            p.edit().putLong("health_accel_day", today)
+                    .putLong("health_accel_peaks", count).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** Steps credited by one source today (attribution: the source
+     *  whose report raised the credited maximum). */
+    public static void noteSourceCredit(Context ctx, int source, long credit) {
+        if (credit <= 0) return;
+        try {
+            SharedPreferences p = prefs(ctx);
+            long today = Stats.todayEpochDay();
+            boolean sameDay = p.getLong("health_src_day", -1) == today;
+            String key = source == SOURCE_RAW ? "health_src_raw"
+                    : source == SOURCE_DETECTOR ? "health_src_detector"
+                    : "health_src_accel";
+            long total = (sameDay ? p.getLong(key, 0) : 0) + credit;
+            SharedPreferences.Editor e = p.edit()
+                    .putLong("health_src_day", today)
+                    .putLong(key, total);
+            if (!sameDay) {
+                if (!key.equals("health_src_raw"))
+                    e.putLong("health_src_raw", 0);
+                if (!key.equals("health_src_detector"))
+                    e.putLong("health_src_detector", 0);
+                if (!key.equals("health_src_accel"))
+                    e.putLong("health_src_accel", 0);
+            }
+            e.apply();
+        } catch (Throwable ignored) {}
+    }
+
     public static long detectorLastMs(Context ctx) {
         try { return prefs(ctx).getLong("health_detector_last_ms", 0); }
         catch (Throwable t) { return 0; }
@@ -406,6 +477,8 @@ public final class Diagnostics {
             long credited = p.getLong("health_witness_day", -1)
                     == Stats.todayEpochDay()
                     ? p.getLong("health_witness_credited", 0) : 0;
+            long today = Stats.todayEpochDay();
+            boolean srcDay = p.getLong("health_src_day", -1) == today;
             return healthFa(detectorEventsToday(ctx), detectorLastMs(ctx),
                     p.getString("health_detector_source", ""),
                     p.getLong("health_service_restarts", 0),
@@ -413,7 +486,12 @@ public final class Diagnostics {
                     p.getLong("health_raw_changed_ms", 0),
                     System.currentTimeMillis(), credited,
                     p.getLong("health_witness_pending", 0),
-                    p.getLong("health_witness_debt", 0));
+                    p.getLong("health_witness_debt", 0),
+                    p.getLong("health_accel_day", -1) == today
+                            ? p.getLong("health_accel_peaks", 0) : 0,
+                    srcDay ? p.getLong("health_src_raw", 0) : 0,
+                    srcDay ? p.getLong("health_src_detector", 0) : 0,
+                    srcDay ? p.getLong("health_src_accel", 0) : 0);
         } catch (Throwable t) { return ""; }
     }
 
