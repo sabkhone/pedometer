@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.31", UpdateChecker.CURRENT_VERSION.equals("0.1.31"));
+        check("current version 0.1.32", UpdateChecker.CURRENT_VERSION.equals("0.1.32"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.31", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.32", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.32", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.33", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -989,6 +989,33 @@ public class TestMain {
                         && stext.contains("sabkhone"));
         check("share image name ascii png",
                 Route.shareImageName(7).equals("pedometer-route-7.png"));
+
+        // --- v0.1.32: route carousel batches (50 routes stay bounded) ---
+        check("route batch first of 50", Route.routeBatchEnd(50, 0) == 10);
+        check("route batch second of 50", Route.routeBatchEnd(50, 10) == 20);
+        check("route batch last of 50", Route.routeBatchEnd(50, 40) == 50);
+        check("route batch all rendered", Route.routeBatchEnd(50, 50) == 50);
+        check("route batch small total", Route.routeBatchEnd(3, 0) == 3);
+        check("route batch empty", Route.routeBatchEnd(0, 0) == 0);
+        check("route batch clamps over-render",
+                Route.routeBatchEnd(50, 99) == 50);
+        check("route position fa",
+                Route.routePositionFa(2, 50).equals("مسیر ۳ از ۵۰"));
+        check("route position clamps",
+                Route.routePositionFa(99, 50).equals("مسیر ۵۰ از ۵۰")
+                        && Route.routePositionFa(-1, 50).equals("مسیر ۱ از ۵۰"));
+        check("route position empty", Route.routePositionFa(0, 0).isEmpty());
+        int[] centers = new int[50];
+        for (int i = 0; i < 50; i++) centers[i] = i * 300 + 150;
+        check("route index from centers first",
+                Route.routeIndexFromCenters(centers, 160) == 0);
+        check("route index from centers middle",
+                Route.routeIndexFromCenters(centers, 25 * 300 + 140) == 25);
+        check("route index from centers last",
+                Route.routeIndexFromCenters(centers, 99999) == 49);
+        check("route index from centers empty",
+                Route.routeIndexFromCenters(new int[0], 100) == -1
+                        && Route.routeIndexFromCenters(null, 100) == -1);
 
         // --- v0.1.22: diagnostics report (گزارش آزمایش) ---
         List<String> ring = new ArrayList<>();

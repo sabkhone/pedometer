@@ -24,6 +24,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.provider.Settings;
+import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -922,49 +923,150 @@ public class MainActivity extends Activity {
                         + "اینجا ذخیره می‌شود.", 13, MUTED, false));
             return rc;
         }
+        // Horizontal slider of route cards (v0.1.32): listing every
+        // route vertically made history endless — the owner could not
+        // scroll to the end. A sideways carousel keeps the page height
+        // fixed however many routes exist, and cards render in batches
+        // of Route.ROUTE_BATCH so 50 routes do not load 50 thumbnails
+        // (each reads its points) just to open history.
         java.text.SimpleDateFormat fmt =
                 new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US);
-        for (Route.Session s : routes) {
-            long mins = Math.max(1, (s.endMs - s.startMs) / 60000);
-            Button open = bigButton("🗺️ " + Fa.digits(fmt.format(new java.util.Date(s.startMs)))
-                    + "\n" + fmtDist(s.distanceM / 1000.0, 2)
-                    + " • " + Fa.num(mins) + " دقیقه • " + Fa.num(s.steps) + " قدم", TEAL);
-            open.setTextSize(13);
-            final long routeId = s.id;
-            open.setOnClickListener(v -> showRouteMap(routeId));
-            // local mini preview of the route shape (no tiles/network);
-            // tapping it opens the full map, same as the button
-            RouteThumbView thumb = new RouteThumbView(this,
-                    db.routePoints(routeId), theme);
-            thumb.setContentDescription("پیش‌نمایش مسیر؛ برای نقشه کامل بزن");
-            thumb.setOnClickListener(v -> showRouteMap(routeId));
-            LinearLayout.LayoutParams thLp =
-                    new LinearLayout.LayoutParams(-1, dp(110));
-            thLp.setMargins(0, dp(8), 0, dp(2));
-            rc.addView(thumb, thLp);
-            rc.addView(open);
-            Button share = bigButton("📤 اشتراک", ORANGE);
-            share.setTextSize(13);
-            final Route.Session session = s;
-            share.setOnClickListener(v -> showRouteShare(session));
-            Button del = bigButton("🗑️ حذف مسیر", CORAL);
-            del.setTextSize(13);
-            del.setOnClickListener(v -> new AlertDialog.Builder(this)
-                    .setTitle("حذف مسیر؟")
-                    .setMessage("این مسیر و همه نقطه‌هایش از گوشی حذف می‌شود و برگشتی ندارد.")
-                    .setPositiveButton("حذف کن", (d, w) -> {
-                        db.deleteRoute(routeId); toast("مسیر حذف شد"); showTab();
-                    })
-                    .setNegativeButton("نه", null).show());
-            rc.addView(pairRow(share, del));
-            rc.addView(caption("دکمه مسیر نقشه‌اش را باز می‌کند و برای نقشه، تصویر از "
-                    + "OpenStreetMap گرفته می‌شود. «اشتراک» عکس مسیر یا فایلش را فقط "
-                    + "به هرجا خودت انتخاب کنی می‌فرستد (عکس، شکل مسیرت را نشان "
-                    + "می‌دهد)؛ حذف، مسیر و نقطه‌هایش را از گوشی پاک می‌کند."));
-        }
+        final int total = routes.size();
+        TextView position = tv(Route.routePositionFa(0, total)
+                + " — برای مسیرهای دیگر به پهلو بکش", 13, TEAL_DARK, true);
+        position.setGravity(Gravity.CENTER);
+        rc.addView(position);
+        HorizontalScrollView slider = new HorizontalScrollView(this);
+        slider.setHorizontalScrollBarEnabled(false);
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        slider.addView(strip);
+        rc.addView(slider, new LinearLayout.LayoutParams(-1, -2));
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        // peek of the next card shows it can be swiped sideways
+        final int cardW = Math.max(dp(240), screenW - dp(112));
+        final int[] rendered = {0};
+        final int[] current = {0};
+        Button prev = bigButton("▶ مسیر قبلی", TEAL);
+        Button next = bigButton("مسیر بعدی ◀", TEAL);
+        Runnable updateNav = () -> {
+            position.setText(Route.routePositionFa(current[0], total)
+                    + " — برای مسیرهای دیگر به پهلو بکش");
+            prev.setEnabled(current[0] > 0);
+            next.setEnabled(current[0] < total - 1);
+        };
+        java.util.function.IntConsumer goTo = idx -> {
+            int target = Math.max(0, Math.min(idx, total - 1));
+            // render batches until the target card exists
+            while (rendered[0] <= target) {
+                int end = Route.routeBatchEnd(total, rendered[0]);
+                for (int i = rendered[0]; i < end; i++)
+                    strip.addView(routeItem(routes.get(i), fmt, cardW));
+                rendered[0] = end;
+            }
+            current[0] = target;
+            updateNav.run();
+            slider.post(() -> {
+                if (target < strip.getChildCount()) {
+                    View child = strip.getChildAt(target);
+                    slider.smoothScrollTo(child.getLeft() - dp(6), 0);
+                }
+            });
+        };
+        prev.setOnClickListener(v -> goTo.accept(current[0] - 1));
+        next.setOnClickListener(v -> goTo.accept(current[0] + 1));
+        slider.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            int n = strip.getChildCount();
+            if (n == 0) return;
+            int[] centers = new int[n];
+            for (int i = 0; i < n; i++) {
+                View c = strip.getChildAt(i);
+                centers[i] = c.getLeft() + c.getWidth() / 2;
+            }
+            int idx = Route.routeIndexFromCenters(centers,
+                    x + slider.getWidth() / 2);
+            if (idx >= 0 && idx != current[0]) {
+                current[0] = idx;
+                updateNav.run();
+            }
+        });
+        rc.addView(pairRow(prev, next));
+        Button more = bigButton("", ORANGE);
+        Runnable updateMore = () -> {
+            int left = total - rendered[0];
+            more.setVisibility(left > 0 ? View.VISIBLE : View.GONE);
+            if (left > 0)
+                more.setText("نمایش مسیرهای بعدی (" + Fa.num(left)
+                        + " مسیر دیگر هست)");
+        };
+        more.setOnClickListener(v -> {
+            int end = Route.routeBatchEnd(total, rendered[0]);
+            for (int i = rendered[0]; i < end; i++)
+                strip.addView(routeItem(routes.get(i), fmt, cardW));
+            rendered[0] = end;
+            updateMore.run();
+            toast("مسیرهای بعدی اضافه شدند؛ به پهلو بکش");
+        });
+        rc.addView(more);
+        // first batch only; the rest load on demand / navigation
+        int firstEnd = Route.routeBatchEnd(total, 0);
+        for (int i = 0; i < firstEnd; i++)
+            strip.addView(routeItem(routes.get(i), fmt, cardW));
+        rendered[0] = firstEnd;
+        updateNav.run();
+        updateMore.run();
+        rc.addView(caption("روی پیش‌نمایش یا دکمه هر مسیر بزن تا نقشه‌اش باز شود "
+                + "(تصویر نقشه از OpenStreetMap گرفته می‌شود). «اشتراک» عکس مسیر "
+                + "یا فایلش را فقط به هرجا خودت انتخاب کنی می‌فرستد (عکس، شکل "
+                + "مسیرت را نشان می‌دهد)؛ حذف، مسیر و نقطه‌هایش را از گوشی پاک می‌کند."));
         rc.addView(tv("مسیرها فقط روی همین گوشی‌اند و داخل فایل پشتیبان JSON نمی‌روند؛ "
                 + "فقط با دکمه «اشتراک» خودت بیرون می‌روند.", 11, MUTED, false));
         return rc;
+    }
+
+    /** One route card inside the horizontal slider: thumbnail, open
+     *  button, equal share/delete pair. Tap thumbnail/button = map. */
+    private LinearLayout routeItem(Route.Session s,
+            java.text.SimpleDateFormat fmt, int cardW) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setPadding(dp(10), dp(10), dp(10), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(20));
+        bg.setColor(CARD);
+        bg.setStroke(dp(1), PINK_SOFT);
+        item.setBackground(bg);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(cardW, -2);
+        lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+        item.setLayoutParams(lp);
+        long mins = Math.max(1, (s.endMs - s.startMs) / 60000);
+        final long routeId = s.id;
+        RouteThumbView thumb = new RouteThumbView(this,
+                db.routePoints(routeId), theme);
+        thumb.setContentDescription("پیش‌نمایش مسیر؛ برای نقشه کامل بزن");
+        thumb.setOnClickListener(v -> showRouteMap(routeId));
+        item.addView(thumb, new LinearLayout.LayoutParams(-1, dp(100)));
+        Button open = bigButton("🗺️ " + Fa.digits(fmt.format(new java.util.Date(s.startMs)))
+                + "\n" + fmtDist(s.distanceM / 1000.0, 2)
+                + " • " + Fa.num(mins) + " دقیقه • " + Fa.num(s.steps) + " قدم", TEAL);
+        open.setTextSize(13);
+        open.setOnClickListener(v -> showRouteMap(routeId));
+        item.addView(open);
+        Button share = bigButton("📤 اشتراک", ORANGE);
+        share.setTextSize(13);
+        share.setOnClickListener(v -> showRouteShare(s));
+        Button del = bigButton("🗑️ حذف مسیر", CORAL);
+        del.setTextSize(13);
+        del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("حذف مسیر؟")
+                .setMessage("این مسیر و همه نقطه‌هایش از گوشی حذف می‌شود و برگشتی ندارد.")
+                .setPositiveButton("حذف کن", (d, w) -> {
+                    db.deleteRoute(routeId); toast("مسیر حذف شد"); showTab();
+                })
+                .setNegativeButton("نه", null).show());
+        item.addView(pairRow(share, del));
+        return item;
     }
 
     /** Current map state from live facts (pure decision in Route). */

@@ -219,6 +219,37 @@ public final class Route {
         return out;
     }
 
+    // --- route carousel (v0.1.32): many routes made history endless ---
+    /** Routes rendered per batch in the horizontal slider. Rendering all
+     *  (each loads its points for the thumbnail) made history open slow
+     *  and the page never reach its end; batches keep both bounded. */
+    public static final int ROUTE_BATCH = 10;
+
+    /** End index (exclusive) of the next render batch. */
+    public static int routeBatchEnd(int total, int rendered) {
+        if (total <= 0) return 0;
+        int r = Math.max(0, Math.min(rendered, total));
+        return Math.min(total, r + ROUTE_BATCH);
+    }
+
+    /** «مسیر ۳ از ۵۰» position indicator (index is 0-based). */
+    public static String routePositionFa(int index, int total) {
+        if (total <= 0) return "";
+        int i = Math.max(0, Math.min(index, total - 1));
+        return "مسیر " + Fa.num(i + 1) + " از " + Fa.num(total);
+    }
+
+    /** Index of the carousel card whose center is nearest the viewport
+     *  center; -1 when there are no cards. */
+    public static int routeIndexFromCenters(int[] centers, int viewportCenter) {
+        if (centers == null || centers.length == 0) return -1;
+        int best = 0;
+        for (int i = 1; i < centers.length; i++)
+            if (Math.abs(centers[i] - viewportCenter)
+                    < Math.abs(centers[best] - viewportCenter)) best = i;
+        return best;
+    }
+
     // --- Web-Mercator / OSM tile math ---
     public static double lonToWorldX(double lon, int zoom) {
         return (lon + 180.0) / 360.0 * (256.0 * (1 << zoom));
