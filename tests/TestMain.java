@@ -711,6 +711,13 @@ public class TestMain {
                     svc.contains("stopCounting(true,"));
             check("destroy keeps recovery armed",
                     svc.contains("stopCounting(manualPause(this))"));
+            // v0.1.35: idle auto-stop removed entirely — nothing may
+            // enter idle pause; legacy resume path stays for migration
+            check("no idle auto-stop entry point",
+                    !svc.contains("pauseForIdle")
+                            && !svc.contains("scheduleAutoPauseCheck"));
+            check("legacy idle resume kept for migration",
+                    svc.contains("resumeFromIdle"));
         } catch (Exception e) {
             check("sensor path persists then guards side effects", false);
         }
