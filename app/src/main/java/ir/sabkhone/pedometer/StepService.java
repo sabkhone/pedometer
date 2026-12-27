@@ -79,6 +79,7 @@ public class StepService extends Service implements SensorEventListener {
     // start/resume is logged, so a report proves the listener is alive;
     // last raw value + last real step feed the idle-pause heartbeat
     private boolean awaitingFirstReading = false;
+    private long idlePausedAtMs = 0;
     private long lastRawValue = -1;
     private long lastRealStepAtMs = 0;
     private long lastWidgetOkLogMs = 0;
@@ -504,7 +505,23 @@ public class StepService extends Service implements SensorEventListener {
                 sm.registerListener(this, sensor,
                         SensorManager.SENSOR_DELAY_NORMAL, 0);
             } catch (Exception ignored) {}
+        } else if (usingStepSensor && sm != null && sensor != null) {
+            // Step counter stays registered (wake-up sensor), but some
+            // OEM HALs batch its events at SENSOR_DELAY_NORMAL even with
+            // maxReportLatency=0, so auto-resume fired late on the
+            // owner's Jupiter (2026-12-28). Re-register at UI rate for
+            // the idle window: no steps = no events = no battery cost,
+            // and the cumulative baseline recovers any step taken in
+            // the re-register gap or during a batched delay.
+            try {
+                sm.unregisterListener(this);
+                if (!sm.registerListener(this, sensor,
+                        SensorManager.SENSOR_DELAY_UI, 0))
+                    sm.registerListener(this, sensor,
+                            SensorManager.SENSOR_DELAY_NORMAL, 0);
+            } catch (Exception ignored) {}
         }
+        idlePausedAtMs = System.currentTimeMillis();
         running = false;
         idlePaused = true;
         prefs().edit().putBoolean("running", false)
@@ -536,15 +553,28 @@ public class StepService extends Service implements SensorEventListener {
                             SensorManager.SENSOR_DELAY_NORMAL);
             } catch (Exception ignored) {}
             detector.reset();
+        } else if (usingStepSensor && sm != null && sensor != null) {
+            // back to normal rate for counting (UI rate was idle-only);
+            // cumulative baseline makes the re-register gap lossless
+            try {
+                sm.unregisterListener(this);
+                sm.registerListener(this, sensor,
+                        SensorManager.SENSOR_DELAY_NORMAL, 0);
+            } catch (Exception ignored) {}
         }
         acquireWakeLockIfNeeded();
         startForegroundCompat(false);
         scheduleAutoPauseCheck();
+        long idleMin = Diagnostics.minutesSince(idlePausedAtMs,
+                System.currentTimeMillis());
+        idlePausedAtMs = 0;
         Diagnostics.log(this, "با راه رفتن خودش ادامه داد"
                 + (recoveredSteps > 0
-                        ? "؛ " + recoveredSteps + " قدمِ مدت توقف موقت هم شمرده شد"
-                        : ""));
-        toastFa("شمارش با راه رفتن خودش ادامه پیدا کرد 👟");
+                        ? "؛ " + recoveredSteps + " قدم مدت توقف هم شمرده شد"
+                        : "")
+                + (idleMin >= 0
+                        ? " (توقف موقت " + idleMin + " دقیقه طول کشید)" : ""));
+        toastFa(Diagnostics.resumeFa(recoveredSteps));
         updateWidgets();
     }
 

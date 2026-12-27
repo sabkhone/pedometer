@@ -103,6 +103,16 @@ public final class Diagnostics {
                 + "، مبنا " + baseline + "، قدم امروز " + todaySteps;
     }
 
+    /** Auto-resume toast/log wording (v0.1.26): when the resume event
+     *  arrives late (OEM sensor batching), the recovered-steps count is
+     *  stated so the delay never looks like lost steps. */
+    public static String resumeFa(long recoveredSteps) {
+        return recoveredSteps > 0
+                ? "شمارش ادامه پیدا کرد؛ " + recoveredSteps
+                        + " قدم مدت توقف هم شمرده شد 👟"
+                : "شمارش با راه رفتن خودش ادامه پیدا کرد 👟";
+    }
+
     /** Heartbeat logged when the idle auto-pause triggers (v0.1.26):
      *  last raw hardware value, today's steps, minutes since the last
      *  real step — or plainly that no sensor reading arrived at all

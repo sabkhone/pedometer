@@ -869,6 +869,10 @@ public class TestMain {
                         .contains("هیچ خوانش سنسوری نرسیده")
                         && Diagnostics.idleHeartbeatFa(true, -1, 31, -1, true)
                                 .contains("قدمی ثبت نشده"));
+        check("diag resume toast states recovered steps",
+                Diagnostics.resumeFa(42).contains("42 قدم مدت توقف هم شمرده شد")
+                        && Diagnostics.resumeFa(0).contains("ادامه پیدا کرد")
+                        && !Diagnostics.resumeFa(0).contains("شمرده شد"));
         check("diag idle heartbeat accelerometer",
                 Diagnostics.idleHeartbeatFa(false, -1, 9, 6, false)
                         .contains("شتاب‌سنج")
