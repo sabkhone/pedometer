@@ -32,6 +32,14 @@ import android.os.SystemClock;
 public class IdleWakeReceiver extends BroadcastReceiver {
     static final long INTERVAL_MS = 15 * 60 * 1000L;
     private static final int REQUEST = 41;
+    // counting watchdog (v0.1.40): ~3-minute alarm while counting is
+    // enabled (counting or idle-paused). Owner Jupiter lost 29 steps
+    // after 10 idle minutes despite the detector witness — listener
+    // or service dies silently screen-off. Each tick pokes/restarts
+    // the service, which re-registers listeners and logs a heartbeat.
+    static final String ACTION_WATCHDOG =
+            "ir.sabkhone.pedometer.WATCHDOG";
+    private static final int WATCHDOG_REQUEST = 42;
 
     private static PendingIntent pending(Context ctx) {
         Intent i = new Intent(ctx, IdleWakeReceiver.class);
@@ -53,6 +61,35 @@ public class IdleWakeReceiver extends BroadcastReceiver {
         } catch (Throwable ignored) { /* listener/trigger nets remain */ }
     }
 
+    private static PendingIntent watchdogPending(Context ctx) {
+        Intent i = new Intent(ctx, IdleWakeReceiver.class)
+                .setAction(ACTION_WATCHDOG);
+        return PendingIntent.getBroadcast(ctx, WATCHDOG_REQUEST, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Arm the next watchdog tick; called when counting starts, on
+     *  idle entry, and after every tick that leaves counting enabled. */
+    public static void scheduleWatchdog(Context ctx) {
+        try {
+            AlarmManager am = (AlarmManager)
+                    ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime()
+                            + Features.WATCHDOG_INTERVAL_MS,
+                    watchdogPending(ctx));
+        } catch (Throwable ignored) { /* listeners remain the first net */ }
+    }
+
+    public static void cancelWatchdog(Context ctx) {
+        try {
+            AlarmManager am = (AlarmManager)
+                    ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am != null) am.cancel(watchdogPending(ctx));
+        } catch (Throwable ignored) {}
+    }
+
     public static void cancel(Context ctx) {
         try {
             AlarmManager am = (AlarmManager)
@@ -62,6 +99,10 @@ public class IdleWakeReceiver extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context ctx, Intent intent) {
+        if (intent != null && ACTION_WATCHDOG.equals(intent.getAction())) {
+            onWatchdog(ctx);
+            return;
+        }
         SharedPreferences prefs =
                 ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE);
         boolean manual = prefs.getBoolean(StepService.PREF_MANUAL_PAUSE, false);
@@ -79,6 +120,33 @@ public class IdleWakeReceiver extends BroadcastReceiver {
             return;
         }
         creditFromCounter(ctx);
+    }
+
+    /** Watchdog tick: deliberate stops disarm; a live service gets
+     *  poked to re-register its listeners; a dead one is restarted
+     *  with baseline recovery so steps meanwhile credit once. The
+     *  next tick is always armed while counting stays enabled, even
+     *  if Android refuses this start — delayed, never abandoned. */
+    private void onWatchdog(Context ctx) {
+        SharedPreferences prefs =
+                ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE);
+        boolean manual = prefs.getBoolean(StepService.PREF_MANUAL_PAUSE, false);
+        boolean saver = prefs.getBoolean(StepService.PREF_PAUSED_BY_SAVER, false);
+        boolean enabled = prefs.getBoolean("running", false)
+                || prefs.getBoolean(StepService.PREF_PAUSED_BY_IDLE, false);
+        boolean alive = StepService.running || StepService.idlePaused;
+        int action = Features.watchdogAction(manual, saver, enabled, alive);
+        if (action == Features.WATCHDOG_NONE) return; // deliberate stop
+        scheduleWatchdog(ctx);
+        try {
+            Intent i = new Intent(ctx, StepService.class)
+                    .setAction(StepService.ACTION_WATCHDOG);
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
+            else ctx.startService(i);
+        } catch (Throwable t) {
+            Diagnostics.log(ctx, "نگهبان شمارش نتوانست سرویس را بیدار کند؛"
+                    + " سه دقیقه دیگر دوباره تلاش می‌کند");
+        }
     }
 
     /** Start the counting service to resume from idle; false when

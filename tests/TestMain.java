@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.39", UpdateChecker.CURRENT_VERSION.equals("0.1.39"));
+        check("current version 0.1.40", UpdateChecker.CURRENT_VERSION.equals("0.1.40"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.39", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.40", UpdateChecker.CURRENT_VERSION));
         // v0.1.36: several updates pending -> offer latest directly,
         // never one by one; stale cache never offered
         StringBuilder relListJson = new StringBuilder("[");
@@ -447,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.40", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.41", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -904,6 +904,111 @@ public class TestMain {
                 jup.onValue(today, 268) == 0 && !jup.fallbackActive());
         check("raw excess after idle counts",
                 jup.onValue(today, 275) == 7);
+        // --- v0.1.40: watchdog + sensor health (Jupiter: 51, 10 min
+        // idle, walked 29, still 51 — listener/service died silently)
+        check("watchdog pokes live service",
+                Features.watchdogAction(false, false, true, true)
+                        == Features.WATCHDOG_POKE_SERVICE);
+        check("watchdog restarts dead service",
+                Features.watchdogAction(false, false, true, false)
+                        == Features.WATCHDOG_RESTART_SERVICE);
+        check("watchdog never revives manual pause",
+                Features.watchdogAction(true, false, true, false)
+                        == Features.WATCHDOG_NONE);
+        check("watchdog never revives saver pause",
+                Features.watchdogAction(false, true, true, false)
+                        == Features.WATCHDOG_NONE);
+        check("watchdog off when counting disabled",
+                Features.watchdogAction(false, false, false, false)
+                        == Features.WATCHDOG_NONE);
+        check("watchdog interval 3 min",
+                Features.WATCHDOG_INTERVAL_MS == 180000L);
+        check("watchdog logs every tick while idle",
+                Features.watchdogLogDue(true, 1)
+                        && Features.watchdogLogDue(true, 2));
+        check("watchdog log throttled while counting",
+                !Features.watchdogLogDue(false, 1)
+                        && Features.watchdogLogDue(false, 5));
+        // credit after watchdog re-register: flushed raw reading pays
+        // back witness credit, excess only — never double
+        CounterSession wd = new CounterSession();
+        wd.begin(today, -1, today, false);
+        long wdToday = wd.onValue(today, 200) + wd.onValue(today, 251);
+        check("watchdog scenario counted to 51", wdToday == 51);
+        wd.idlePause();
+        long wdCredit = 0;
+        for (int i = 0; i < 29; i++) wdCredit += wd.onWitnessStep();
+        check("watchdog idle 29 detector steps credited", wdCredit == 29);
+        wdToday += wdCredit;
+        check("watchdog total 80", wdToday == 80);
+        check("watchdog flush raw jump no double count",
+                wd.onValue(today, 280) == 0);
+        check("watchdog flush repeat no double count",
+                wd.onValue(today, 280) == 0);
+        check("watchdog counting continues after flush",
+                wd.onValue(today, 285) == 5);
+        // health header formatting: frozen raw vs dead detector visible
+        long nowMs = 1_800_000_000_000L;
+        String health = Diagnostics.healthFa(29, nowMs - 12 * 60000L,
+                "تشخیص قدم گوشی", 4, 248, nowMs - 40 * 60000L, nowMs);
+        check("health shows detector events + source",
+                health.contains("تشخیص قدم امروز: ۲۹ رویداد")
+                        && health.contains("تشخیص قدم گوشی"));
+        check("health shows detector last event age",
+                health.contains("۱۲ دقیقه پیش"));
+        check("health shows service restarts",
+                health.contains("دفعات شروع دوباره سرویس شمارش: ۴"));
+        check("health shows raw value + frozen hint",
+                health.contains("عدد خام سنسور قدم‌شمار: ۲۴۸")
+                        && health.contains("ثابت مانده"));
+        String healthEmpty = Diagnostics.healthFa(0, 0, "", 0, -1, 0, nowMs);
+        check("health empty states plain",
+                healthEmpty.contains("هنوز نیامده")
+                        && healthEmpty.contains("هنوز خوانده نشده"));
+        check("heartbeat line wording",
+                Diagnostics.heartbeatFa(true, 51, 29, nowMs, 248)
+                        .contains("نگهبان شمارش: سرویس زنده است")
+                        && Diagnostics.heartbeatFa(true, 51, 29, nowMs, 248)
+                        .contains("توقف موقت"));
+        String repHealth = Diagnostics.reportFa("0.1.40", "Jubiter M25",
+                "14", "سنسور قدم‌شمار گوشی", "توقف موقت", false, true,
+                true, 51, java.util.Collections.emptyList(), "", health);
+        check("report header carries health section",
+                repHealth.contains("عدد خام سنسور قدم‌شمار: ۲۴۸")
+                        && repHealth.contains("قدم‌های امروز: 51"));
+        // source guards: witness fallback + watchdog wiring present,
+        // idle entry still unregisters nothing
+        try {
+            String svc40 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/StepService.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("witness falls back to accelerometer on refusal",
+                    svc40.contains("ثبت تشخیص قدم گوشی رد شد")
+                            && svc40.contains("TYPE_ACCELEROMETER"));
+            check("witness registration result logged",
+                    svc40.contains("تشخیص قدم فعال شد"));
+            check("watchdog tick handled in service",
+                    svc40.contains("ACTION_WATCHDOG")
+                            && svc40.contains("onWatchdogTick()"));
+            check("watchdog armed on count/idle/resume",
+                    svc40.split("scheduleWatchdog").length >= 4);
+            check("watchdog disarmed on deliberate stops",
+                    svc40.split("cancelWatchdog").length >= 4);
+            check("detector events noted for health header",
+                    svc40.contains("noteDetectorEvent"));
+            check("service starts counted",
+                    svc40.contains("noteServiceStart"));
+            String rcv40 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/IdleWakeReceiver.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("watchdog alarm survives process death",
+                    rcv40.contains("ACTION_WATCHDOG")
+                            && rcv40.contains("setAndAllowWhileIdle"));
+        } catch (Exception e) {
+            check("v0.1.40 source guards readable", false);
+        }
         // v0.1.26 regression: 31 -> idle pause -> +20 during pause ->
         // app-open start in between -> resume event credits exactly once
         CounterSession seq = new CounterSession();

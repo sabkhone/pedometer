@@ -48,6 +48,8 @@ public class StepService extends Service implements SensorEventListener {
      *  map mid-count recorded nothing until the next counting start,
      *  which auto-start made "never" from the user's point of view). */
     public static final String ACTION_ROUTE_SYNC = "ir.sabkhone.pedometer.ROUTE_SYNC";
+    /** Watchdog tick (v0.1.40): re-register listeners / revive. */
+    public static final String ACTION_WATCHDOG = "ir.sabkhone.pedometer.WATCHDOG_TICK";
     /** Idle-state toggle flipped in settings: apply immediately. */
     public static final String ACTION_AUTO_PAUSE_SYNC = "ir.sabkhone.pedometer.AUTO_PAUSE_SYNC";
     public static final String EXTRA_WAKE_REASON = "wake_reason";
@@ -290,6 +292,8 @@ public class StepService extends Service implements SensorEventListener {
     // raw stuck at 248 across walks), CounterSession credits witness
     // steps and reconciles when raw later jumps — never double counts
     private SensorEventListener witnessListener;
+    private String witnessSourceFa = ""; // which witness actually registered
+    private long watchdogTicks = 0;
     private final StepDetector witnessDetector = new StepDetector();
     private long prevSessionRaw = -1; // last raw of previous session
     private BroadcastReceiver powerSaveReceiver;
@@ -343,6 +347,7 @@ public class StepService extends Service implements SensorEventListener {
         sensor = usingStepSensor ? step : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         detector.setSensitivity(savedSensitivity(this));
         currentDay = Stats.todayEpochDay();
+        Diagnostics.noteServiceStart(this); // restart count for reports
         noteVersionIfChanged(this);
         todaySteps = todayStepsAuthoritative(this);
         todayStepsDay = currentDay;
@@ -373,6 +378,10 @@ public class StepService extends Service implements SensorEventListener {
             witnessDetector.setSensitivity(savedSensitivity(this));
             return START_STICKY;
         }
+        if (ACTION_WATCHDOG.equals(action)) {
+            onWatchdogTick();
+            return START_STICKY;
+        }
         if (ACTION_PAUSE.equals(action)) {
             boolean notManual = intent != null
                     && intent.getBooleanExtra(EXTRA_NOT_MANUAL, false);
@@ -384,6 +393,7 @@ public class StepService extends Service implements SensorEventListener {
             else
                 prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
             cancelIdleWakeNets();
+            IdleWakeReceiver.cancelWatchdog(this);
             stopCounting(true, notManual
                     ? "شمارش متوقف شد (حذف داده‌ها)"
                     : "شمارش با دست خودت متوقف شد");
@@ -587,6 +597,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         acquireWakeLockIfNeeded();
         registerWitness();
+        IdleWakeReceiver.scheduleWatchdog(this);
         lastStepAtMs = System.currentTimeMillis();
         scheduleIdleCheck();
         updateWidgets(); // counting start/resume: widget matches now
@@ -599,40 +610,123 @@ public class StepService extends Service implements SensorEventListener {
      *  while idle-paused (v0.1.39): it is the low-power wake path —
      *  first detector steps resume counting instantly even when the
      *  raw counter is frozen. Never credits during manual/saver pause
-     *  (listener unregistered there, CounterSession.pause clears). */
+     *  (listener unregistered there, CounterSession.pause clears).
+     *  v0.1.40 audit fix: if the step-detector sensor exists but its
+     *  registration is refused, fall back to the accelerometer witness
+     *  instead of silently having no witness at all; the result and
+     *  source are logged, and re-registration swaps listeners (new
+     *  registered before old unregistered) so there is no dead gap. */
     private void registerWitness() {
-        unregisterWitness();
         if (!usingStepSensor || sm == null) return;
+        SensorEventListener fresh = null;
+        String sourceFa = "";
         try {
             Sensor det = sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
             if (det != null) {
-                witnessListener = new SensorEventListener() {
+                SensorEventListener l = new SensorEventListener() {
                     @Override public void onSensorChanged(SensorEvent e) {
                         onWitnessStep();
                     }
                     @Override public void onAccuracyChanged(Sensor s, int a) {}
                 };
-                if (!sm.registerListener(witnessListener, det,
-                        SensorManager.SENSOR_DELAY_NORMAL, 0))
-                    witnessListener = null;
-                return;
-            }
-            Sensor acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-            if (acc == null) return;
-            witnessDetector.setSensitivity(savedSensitivity(this));
-            witnessDetector.reset();
-            witnessListener = new SensorEventListener() {
-                @Override public void onSensorChanged(SensorEvent e) {
-                    long t = e.timestamp / 1_000_000L;
-                    if (witnessDetector.onSample(t, e.values[0],
-                            e.values[1], e.values[2])) onWitnessStep();
+                if (sm.registerListener(l, det,
+                        SensorManager.SENSOR_DELAY_NORMAL, 0)) {
+                    fresh = l;
+                    sourceFa = "تشخیص قدم گوشی";
+                } else {
+                    Diagnostics.log(this, "ثبت تشخیص قدم گوشی رد شد؛"
+                            + " شمارش پشتیبان با شتاب‌سنج ادامه دارد");
                 }
-                @Override public void onAccuracyChanged(Sensor s, int a) {}
-            };
-            if (!sm.registerListener(witnessListener, acc,
-                    SensorManager.SENSOR_DELAY_NORMAL, 0))
-                witnessListener = null;
-        } catch (Throwable ignored) { witnessListener = null; }
+            }
+            if (fresh == null) {
+                Sensor acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                if (acc != null) {
+                    witnessDetector.setSensitivity(savedSensitivity(this));
+                    witnessDetector.reset();
+                    SensorEventListener l = new SensorEventListener() {
+                        @Override public void onSensorChanged(SensorEvent e) {
+                            long t = e.timestamp / 1_000_000L;
+                            if (witnessDetector.onSample(t, e.values[0],
+                                    e.values[1], e.values[2])) onWitnessStep();
+                        }
+                        @Override public void onAccuracyChanged(Sensor s, int a) {}
+                    };
+                    if (sm.registerListener(l, acc,
+                            SensorManager.SENSOR_DELAY_NORMAL, 0)) {
+                        fresh = l;
+                        sourceFa = "شتاب‌سنج";
+                    }
+                }
+            }
+        } catch (Throwable ignored) { fresh = null; }
+        if (fresh == null) {
+            Diagnostics.log(this, "تشخیص قدم فعال نشد؛ اگر عدد سنسور"
+                    + " ثابت بماند قدم‌ها دیر شمرده می‌شوند");
+            return; // keep any previous listener rather than none
+        }
+        SensorEventListener old = witnessListener;
+        witnessListener = fresh;
+        witnessSourceFa = sourceFa;
+        if (old != null && old != fresh) {
+            try { sm.unregisterListener(old); } catch (Throwable ignored) {}
+        }
+        Diagnostics.log(this, "تشخیص قدم فعال شد (" + sourceFa + ")");
+    }
+
+    /** Watchdog tick (v0.1.40): the OEM may silently kill listener
+     *  delivery or the whole service screen-off (owner: 51, 10 min
+     *  idle, walked 29, still 51). While counting is enabled, every
+     *  ~3 minutes: revive counting with recovery if this process was
+     *  restarted dead, re-register witness + main listener (flush
+     *  reading credits any raw delta exactly once), and log a
+     *  heartbeat. Deliberate pauses disarm and are never revived. */
+    private void onWatchdogTick() {
+        watchdogTicks++;
+        boolean manual = manualPause(this);
+        boolean saver = prefs().getBoolean(PREF_PAUSED_BY_SAVER, false);
+        boolean enabled = running || idlePaused
+                || prefs().getBoolean("running", false)
+                || prefs().getBoolean(PREF_PAUSED_BY_IDLE, false);
+        int action = Features.watchdogAction(manual, saver, enabled,
+                running || idlePaused);
+        if (action == Features.WATCHDOG_NONE) {
+            IdleWakeReceiver.cancelWatchdog(this);
+            if (!running && !idlePaused && !saver) stopSelf();
+            return;
+        }
+        IdleWakeReceiver.scheduleWatchdog(this);
+        startForegroundCompat(false);
+        if (action == Features.WATCHDOG_RESTART_SERVICE && sensor != null) {
+            // process was killed while counting/idle: recover baseline
+            Diagnostics.log(this, "نگهبان شمارش سرویس را دوباره زنده کرد؛"
+                    + " قدم‌های مدت بسته بودن بازیابی می‌شود");
+            idlePaused = false;
+            prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false)
+                    .remove(PREF_IDLE_SINCE).apply();
+            beginCounting(true);
+            if (session.wasRecovered())
+                pendingResumeCause = Diagnostics.RESUME_RESTART;
+            running = true;
+            lastStepAtMs = System.currentTimeMillis();
+            prefs().edit().putBoolean("running", true).apply();
+            maybeStartRoute();
+        } else {
+            // alive: refresh both registrations in case delivery died
+            registerWitness();
+            if (usingStepSensor && sensor != null && sm != null) {
+                try {
+                    sm.unregisterListener(this);
+                    if (sm.registerListener(this, sensor,
+                            SensorManager.SENSOR_DELAY_NORMAL, 0))
+                        awaitingFirstReading = true; // flush proves life
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (Features.watchdogLogDue(idlePaused, watchdogTicks))
+            Diagnostics.log(this, Diagnostics.heartbeatFa(idlePaused,
+                    todayStepsAuthoritative(this),
+                    Diagnostics.detectorEventsToday(this),
+                    Diagnostics.detectorLastMs(this), lastRawValue));
     }
 
     private void unregisterWitness() {
@@ -648,6 +742,8 @@ public class StepService extends Service implements SensorEventListener {
      *  guarded, exactly like the main sensor path. */
     private void onWitnessStep() {
         try {
+            Diagnostics.noteDetectorEvent(this, witnessSourceFa);
+            briefWakeLock(); // finish crediting before the CPU sleeps
             if ((!running && !idlePaused) || manualPause(this)
                     || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
                 return;
@@ -736,6 +832,23 @@ public class StepService extends Service implements SensorEventListener {
         else if (decision == Features.BATTERY_RESUME) resumeFromSaver();
     }
 
+    private PowerManager.WakeLock briefWakeLock;
+
+    /** Short partial wakelock on a detector event (v0.1.40): the CPU
+     *  may be about to sleep screen-off; 10s is plenty to credit and
+     *  persist, and it releases itself. */
+    private void briefWakeLock() {
+        try {
+            if (briefWakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                if (pm != null) briefWakeLock = pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK, "pedometer:detector");
+            }
+            if (briefWakeLock != null && !briefWakeLock.isHeld())
+                briefWakeLock.acquire(10000);
+        } catch (Throwable ignored) { /* crediting continues regardless */ }
+    }
+
     private void acquireWakeLockIfNeeded() {
         if (usingStepSensor) return; // hardware counts screen-off by itself
         try {
@@ -773,6 +886,7 @@ public class StepService extends Service implements SensorEventListener {
         handler.removeCallbacks(idleCheck);
         pendingResumeCause = 0;
         cancelIdleWakeNets();
+        IdleWakeReceiver.cancelWatchdog(this);
         clearIdleRaw(); // deliberate stop: idle steps never resurrect
         awaitingFirstReading = false;
         releaseWakeLock();
@@ -881,7 +995,9 @@ public class StepService extends Service implements SensorEventListener {
                 Diagnostics.minutesSince(lastRealStepAtMs,
                         System.currentTimeMillis()),
                 awaitingFirstReading));
+        if (witnessListener == null) registerWitness(); // idle needs it alive
         armIdleWakeNets();
+        IdleWakeReceiver.scheduleWatchdog(this);
         NotificationManager nm = (NotificationManager)
                 getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(1, buildNotification());
@@ -960,6 +1076,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         acquireWakeLockIfNeeded();
         if (witnessListener == null) registerWitness(); // no re-register gap
+        IdleWakeReceiver.scheduleWatchdog(this);
         prefs().edit().remove(PREF_IDLE_SINCE).apply();
         scheduleIdleCheck();
         maybeStartRoute(); // idle pause ended the route; resume starts a new one
@@ -1138,6 +1255,7 @@ public class StepService extends Service implements SensorEventListener {
         if (deliberate) {
             pendingResumeCause = 0;
             cancelIdleWakeNets(); clearIdleRaw();
+            IdleWakeReceiver.cancelWatchdog(this);
         }
         awaitingFirstReading = false;
         releaseWakeLock();
@@ -1219,6 +1337,7 @@ public class StepService extends Service implements SensorEventListener {
             // say plainly whether raw is frozen at the same value
             try { prefs().edit().putLong("last_raw_value", lastRawValue).apply(); }
             catch (Throwable ignored) {}
+            Diagnostics.noteRaw(this, lastRawValue);
         }
         if (delta > 0 && idlePaused) {
             int kind = Features.pauseKind(manualPause(this), true,

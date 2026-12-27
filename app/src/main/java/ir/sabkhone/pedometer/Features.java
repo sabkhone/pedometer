@@ -176,6 +176,34 @@ public final class Features {
         if (serviceAliveIdle || !hasStepSensor) return IDLE_WAKE_RESUME_SERVICE;
         return IDLE_WAKE_CREDIT_RECEIVER;
     }
+    // --- counting watchdog (v0.1.40): owner Jupiter again lost steps
+    // after idle (51, 10 min idle, walked 29, still 51) even with the
+    // detector witness — the listener or the whole foreground service
+    // apparently dies silently with the screen off. A ~3-minute alarm
+    // now re-registers the listeners and revives the service while
+    // counting is enabled; deliberate pauses are never revived.
+    public static final long WATCHDOG_INTERVAL_MS = 3 * 60 * 1000L;
+    public static final int WATCHDOG_NONE = 0,       // deliberate stop: disarm
+            WATCHDOG_POKE_SERVICE = 1,               // alive: re-register + heartbeat
+            WATCHDOG_RESTART_SERVICE = 2;            // dead: restart with recovery
+
+    /** What a watchdog tick should do. countingEnabled is the persisted
+     *  intent (running pref or idle-paused pref), serviceAlive is the
+     *  live process state. Manual/saver stops always win. */
+    public static int watchdogAction(boolean manualPause, boolean pausedBySaver,
+                                     boolean countingEnabled, boolean serviceAlive) {
+        if (manualPause || pausedBySaver || !countingEnabled)
+            return WATCHDOG_NONE;
+        return serviceAlive ? WATCHDOG_POKE_SERVICE : WATCHDOG_RESTART_SERVICE;
+    }
+
+    /** Heartbeat log throttle: every tick while idle (the failure
+     *  window), every 5th tick (~15 min) while actively counting, so
+     *  the 200-line diagnostics ring is not flooded. */
+    public static boolean watchdogLogDue(boolean idlePaused, long tickCount) {
+        return idlePaused || tickCount % 5 == 0;
+    }
+
     public static boolean goalReached(long steps, int goal) { return steps >= clampGoal(goal); }
     public static int goalPercent(long steps, int goal) {
         return (int) Math.min(100, steps * 100 / Math.max(1, clampGoal(goal)));

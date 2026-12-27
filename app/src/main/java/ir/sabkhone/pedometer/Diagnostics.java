@@ -221,6 +221,137 @@ public final class Diagnostics {
         return sb.toString();
     }
 
+    // ---------- sensor health (v0.1.40) ----------
+    // Owner Jupiter: 51 steps, 10 min idle, walked 29, still 51 — was
+    // the raw counter frozen, the step-detector dead, or the service
+    // killed? The header now answers all three at a glance: detector
+    // events today + last event time, service restart count, last raw
+    // value + when it last changed. Stored in prefs so it survives
+    // process death; delete-all clears prefs, so it clears this too.
+
+    /** HH:mm:ss clock time, or plain «هنوز نیامده» when unknown. */
+    public static String clockFa(long ms) {
+        if (ms <= 0) return "هنوز نیامده";
+        return new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(ms));
+    }
+
+    /** «۱۲ دقیقه پیش» style age; empty when unknown/future. */
+    public static String agoFa(long thenMs, long nowMs) {
+        if (thenMs <= 0 || nowMs < thenMs) return "";
+        long min = (nowMs - thenMs) / 60000;
+        if (min < 1) return "همین حالا";
+        if (min < 60) return Fa.num(min) + " دقیقه پیش";
+        return Fa.num(min / 60) + " ساعت و " + Fa.num(min % 60) + " دقیقه پیش";
+    }
+
+    /** Health lines for the report/status header (pure, tested). */
+    public static String healthFa(long detectorEventsToday, long detectorLastMs,
+                                  String detectorSourceFa, long serviceRestarts,
+                                  long lastRaw, long rawChangedMs, long nowMs) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("تشخیص قدم امروز: ").append(Fa.num(detectorEventsToday))
+                .append(" رویداد");
+        if (detectorSourceFa != null && !detectorSourceFa.isEmpty())
+            sb.append(" (").append(detectorSourceFa).append(')');
+        sb.append("، آخرین رویداد: ").append(clockFa(detectorLastMs));
+        String ago = agoFa(detectorLastMs, nowMs);
+        if (!ago.isEmpty()) sb.append(" (").append(ago).append(')');
+        sb.append("\nدفعات شروع دوباره سرویس شمارش: ")
+                .append(Fa.num(serviceRestarts));
+        sb.append("\nعدد خام سنسور قدم‌شمار: ");
+        if (lastRaw < 0) sb.append("هنوز خوانده نشده");
+        else {
+            sb.append(Fa.num(lastRaw)).append("، آخرین تغییرش: ")
+                    .append(clockFa(rawChangedMs));
+            String rawAgo = agoFa(rawChangedMs, nowMs);
+            if (!rawAgo.isEmpty()) sb.append(" (").append(rawAgo).append(')');
+            sb.append(" — اگر راه رفته‌ای و این عدد عوض نشده، سنسور"
+                    + " گوشی ثابت مانده و شمارش با تشخیص قدم ادامه دارد");
+        }
+        return sb.toString();
+    }
+
+    /** Watchdog heartbeat line (v0.1.40): proves the service was alive
+     *  at that minute and shows detector/raw state then. */
+    public static String heartbeatFa(boolean idlePaused, long todaySteps,
+                                     long detectorEventsToday,
+                                     long detectorLastMs, long lastRaw) {
+        return "نگهبان شمارش: سرویس زنده است، وضعیت "
+                + (idlePaused ? "توقف موقت" : "در حال شمارش")
+                + "، قدم امروز " + todaySteps
+                + "، رویداد تشخیص قدم امروز " + detectorEventsToday
+                + " (آخرین: " + clockFa(detectorLastMs) + ")"
+                + "، عدد خام سنسور "
+                + (lastRaw < 0 ? "خوانده نشده" : String.valueOf(lastRaw));
+    }
+
+    private static SharedPreferences prefs(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE);
+    }
+
+    /** One step-detector/accelerometer witness event. */
+    public static void noteDetectorEvent(Context ctx, String sourceFa) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            long today = Stats.todayEpochDay();
+            long count = p.getLong("health_detector_day", -1) == today
+                    ? p.getLong("health_detector_events", 0) + 1 : 1;
+            p.edit().putLong("health_detector_day", today)
+                    .putLong("health_detector_events", count)
+                    .putLong("health_detector_last_ms",
+                            System.currentTimeMillis())
+                    .putString("health_detector_source", sourceFa)
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    public static long detectorEventsToday(Context ctx) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            return p.getLong("health_detector_day", -1) == Stats.todayEpochDay()
+                    ? p.getLong("health_detector_events", 0) : 0;
+        } catch (Throwable t) { return 0; }
+    }
+
+    public static long detectorLastMs(Context ctx) {
+        try { return prefs(ctx).getLong("health_detector_last_ms", 0); }
+        catch (Throwable t) { return 0; }
+    }
+
+    /** Service (re)start counter: incremented in StepService.onCreate,
+     *  so a rising number in reports = OEM keeps killing the service. */
+    public static long noteServiceStart(Context ctx) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            long n = p.getLong("health_service_restarts", 0) + 1;
+            p.edit().putLong("health_service_restarts", n).apply();
+            return n;
+        } catch (Throwable t) { return 0; }
+    }
+
+    /** Last raw counter value + when it last actually changed. */
+    public static void noteRaw(Context ctx, long raw) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            if (p.getLong("health_raw_value", -1) == raw) return;
+            p.edit().putLong("health_raw_value", raw)
+                    .putLong("health_raw_changed_ms",
+                            System.currentTimeMillis()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    public static String healthSectionFa(Context ctx) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            return healthFa(detectorEventsToday(ctx), detectorLastMs(ctx),
+                    p.getString("health_detector_source", ""),
+                    p.getLong("health_service_restarts", 0),
+                    p.getLong("health_raw_value", -1),
+                    p.getLong("health_raw_changed_ms", 0),
+                    System.currentTimeMillis());
+        } catch (Throwable t) { return ""; }
+    }
+
     /** Clean report for pasting into chat. Persian labels; only version,
      *  phone, sensor, state, permissions and the event log — callers must
      *  never pass profile/location/account data in here. */
@@ -241,6 +372,18 @@ public final class Diagnostics {
                                   boolean activityAllowed,
                                   long todaySteps, List<String> logLines,
                                   String crashRecord) {
+        return reportFa(version, model, android, sensor, state, batterySaverOn,
+                backgroundAllowed, activityAllowed, todaySteps, logLines,
+                crashRecord, "");
+    }
+
+    public static String reportFa(String version, String model, String android,
+                                  String sensor, String state,
+                                  boolean batterySaverOn,
+                                  boolean backgroundAllowed,
+                                  boolean activityAllowed,
+                                  long todaySteps, List<String> logLines,
+                                  String crashRecord, String healthSection) {
         StringBuilder sb = new StringBuilder();
         sb.append("🩺 گزارش آزمایش قدم‌شمار\n");
         sb.append("نسخه برنامه: ").append(version).append('\n');
@@ -255,6 +398,8 @@ public final class Diagnostics {
                 .append('\n');
         sb.append("اجازه تشخیص فعالیت بدنی: ").append(yesNoFa(activityAllowed))
                 .append('\n');
+        if (healthSection != null && !healthSection.isEmpty())
+            sb.append(healthSection).append('\n');
         sb.append(CrashLog.sectionFa(crashRecord)).append('\n');
         List<String> last = tail(logLines, REPORT_LINES);
         sb.append("\nرویدادهای اخیر (").append(last.size()).append(" خط آخر):\n");
@@ -355,6 +500,7 @@ public final class Diagnostics {
                 + "اجازه اجرای پس‌زمینه: " + yesNoFa(backgroundAllowed(ctx))
                 + "\n"
                 + "اجازه تشخیص فعالیت بدنی: " + yesNoFa(activityAllowed(ctx))
+                + "\n" + healthSectionFa(ctx)
                 + "\n" + CrashLog.sectionFa(CrashLog.lastRecord(ctx));
     }
 
@@ -369,7 +515,7 @@ public final class Diagnostics {
                 stateFa(running, manualPause, pausedBySaver, pausedByIdle(ctx)),
                 batterySaverOn, backgroundAllowed(ctx),
                 activityAllowed(ctx), todaySteps, lines(ctx),
-                CrashLog.lastRecord(ctx));
+                CrashLog.lastRecord(ctx), healthSectionFa(ctx));
     }
 
     private static boolean pausedByIdle(Context ctx) {
