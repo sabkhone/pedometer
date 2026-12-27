@@ -23,7 +23,7 @@ import android.widget.RemoteViews;
  *  refresh icon top corner, quiet reset bottom corner.
  *
  *  Bitmap budget: ONLY the large ring is a bitmap, capped at
- *  180x180 ARGB (~130KB parceled). The v0.1.24 failure was ~400KB of
+ *  150x150 ARGB (~130KB parceled). The v0.1.24 failure was ~400KB of
  *  gradient/footprint bitmaps the launcher could drop, leaving a fake
  *  placeholder; card backgrounds stay shape drawables.
  *
@@ -34,7 +34,7 @@ final class WidgetCard {
     private WidgetCard() {}
 
     private static final int ACCENT_RED = 0xFFE53935;
-    private static final int RING_PX = 180;
+    private static final int RING_PX = 150;
 
     static long update(Context ctx, AppWidgetManager wm, int id, boolean large) {
         try {
@@ -77,13 +77,13 @@ final class WidgetCard {
                     WidgetSync.progressPermille(steps, goal), false);
             rv.setTextViewTextSize(R.id.widget_steps,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(36f, fontId));
+                    FontSize.widgetTextDp(26f, fontId));
             rv.setTextViewTextSize(R.id.widget_label,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(12f, fontId));
+                    FontSize.widgetTextDp(11f, fontId));
             rv.setTextViewTextSize(R.id.widget_remaining,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(11f, fontId));
+                    FontSize.widgetTextDp(10f, fontId));
         } else {
             rv.setTextViewText(R.id.widget_label, "🚶 قدم امروز");
             rv.setImageViewBitmap(R.id.widget_ring,
@@ -107,7 +107,7 @@ final class WidgetCard {
                 }
                 rv.setTextViewTextSize(dayIds[i],
                         TypedValue.COMPLEX_UNIT_DIP,
-                        FontSize.widgetTextDp(13f, fontId));
+                        FontSize.widgetTextDp(12f, fontId));
             }
 
             boolean mile = prefs.getBoolean("unit_distance_mile", false);
@@ -122,7 +122,7 @@ final class WidgetCard {
             for (int sid : statIds) {
                 rv.setTextColor(sid, theme.text);
                 rv.setTextViewTextSize(sid, TypedValue.COMPLEX_UNIT_DIP,
-                        FontSize.widgetTextDp(15f, fontId));
+                        FontSize.widgetTextDp(13f, fontId));
             }
             rv.setTextColor(R.id.widget_detail, theme.muted);
 
@@ -151,16 +151,16 @@ final class WidgetCard {
                                     | PendingIntent.FLAG_IMMUTABLE));
             rv.setTextViewTextSize(R.id.widget_steps,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(25f, fontId));
+                    FontSize.widgetTextDp(21f, fontId));
             rv.setTextViewTextSize(R.id.widget_label,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(13f, fontId));
+                    FontSize.widgetTextDp(12f, fontId));
             rv.setTextViewTextSize(R.id.widget_remaining,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(12f, fontId));
+                    FontSize.widgetTextDp(11f, fontId));
             rv.setTextViewTextSize(R.id.widget_reset,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(11f, fontId));
+                    FontSize.widgetTextDp(10f, fontId));
         }
 
         Intent open = new Intent(ctx, MainActivity.class);

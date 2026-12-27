@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="18dp"
+    android:padding="10dp"
     android:background="@drawable/widget_card_light">
     <TextView android:id="@+id/widget_label"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -13,7 +13,7 @@
         android:textColor="#5A6D5F" />
     <TextView android:id="@+id/widget_steps"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="…" android:textSize="40sp" android:textStyle="bold"
+        android:text="…" android:textSize="30sp" android:textStyle="bold"
         android:includeFontPadding="false" android:textColor="#22392A" />
     <TextView android:id="@+id/widget_remaining"
         android:layout_width="wrap_content" android:layout_height="wrap_content"

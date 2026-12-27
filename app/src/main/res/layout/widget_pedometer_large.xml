@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Large widget (v0.1.27, user's reference photo): wide white rounded
+<!-- Large widget (v0.1.29 compact 230x125dp/3x2; v0.1.27, user's reference photo): wide white rounded
      card; thin ring with walking icon + steps on the start side (right
      in RTL), weekday letters row + distance/calories/active-minutes
      stats on the other side, refresh top corner, quiet reset bottom.
@@ -12,15 +12,15 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:layoutDirection="rtl"
-    android:paddingLeft="16dp" android:paddingRight="16dp"
-    android:paddingTop="10dp" android:paddingBottom="8dp"
+    android:paddingLeft="12dp" android:paddingRight="12dp"
+    android:paddingTop="6dp" android:paddingBottom="6dp"
     android:background="@drawable/widget_card_light">
     <LinearLayout android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:id="@+id/widget_label"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="🚶 قدم امروز" android:textSize="13sp"
+            android:text="🚶 قدم امروز" android:textSize="12sp" android:maxLines="1"
             android:textColor="#5A6D5F" />
         <LinearLayout android:layout_width="0dp" android:layout_height="1dp"
             android:layout_weight="1" android:orientation="horizontal" />
@@ -28,14 +28,14 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:paddingLeft="8dp" android:paddingRight="8dp"
             android:paddingTop="2dp" android:paddingBottom="2dp"
-            android:text="⟳" android:textSize="16sp"
+            android:text="⟳" android:textSize="14sp"
             android:textColor="#E53935" />
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1"
         android:orientation="horizontal" android:gravity="center_vertical"
-        android:layout_marginTop="4dp">
-        <FrameLayout android:layout_width="118dp" android:layout_height="118dp">
+        android:layout_marginTop="2dp">
+        <FrameLayout android:layout_width="80dp" android:layout_height="80dp">
             <ImageView android:id="@+id/widget_ring"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -45,54 +45,56 @@
                 android:orientation="vertical" android:gravity="center">
                 <TextView android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🚶" android:textSize="18sp" />
+                    android:text="🚶" android:textSize="14sp" />
                 <TextView android:id="@+id/widget_steps"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="…" android:textSize="25sp"
+                    android:text="…" android:textSize="21sp" android:maxLines="1"
+                    android:autoSizeTextType="uniform" android:autoSizeMinTextSize="13sp"
+                    android:autoSizeMaxTextSize="21sp" android:autoSizeStepGranularity="1sp"
                     android:textStyle="bold" android:includeFontPadding="false"
                     android:textColor="#22392A" />
                 <TextView android:id="@+id/widget_goal_percent"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="…" android:textSize="11sp"
+                    android:text="…" android:textSize="10sp" android:maxLines="1"
                     android:textColor="#5A6D5F" />
             </LinearLayout>
         </FrameLayout>
         <LinearLayout android:layout_width="0dp"
             android:layout_height="wrap_content" android:layout_weight="1"
-            android:orientation="vertical" android:layout_marginStart="16dp">
+            android:orientation="vertical" android:layout_marginStart="10dp">
             <LinearLayout android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
-                <TextView android:id="@+id/widget_day0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="ش" android:textSize="13sp" android:textColor="#5A6D5F" />
-                <TextView android:id="@+id/widget_day1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="ی" android:textSize="13sp" android:textColor="#5A6D5F" />
-                <TextView android:id="@+id/widget_day2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="د" android:textSize="13sp" android:textColor="#5A6D5F" />
-                <TextView android:id="@+id/widget_day3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="س" android:textSize="13sp" android:textColor="#5A6D5F" />
-                <TextView android:id="@+id/widget_day4" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="چ" android:textSize="13sp" android:textColor="#5A6D5F" />
-                <TextView android:id="@+id/widget_day5" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="پ" android:textSize="13sp" android:textColor="#5A6D5F" />
-                <TextView android:id="@+id/widget_day6" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="ج" android:textSize="13sp" android:textColor="#5A6D5F" />
+                <TextView android:id="@+id/widget_day0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="ش" android:textSize="12sp" android:textColor="#5A6D5F" />
+                <TextView android:id="@+id/widget_day1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="ی" android:textSize="12sp" android:textColor="#5A6D5F" />
+                <TextView android:id="@+id/widget_day2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="د" android:textSize="12sp" android:textColor="#5A6D5F" />
+                <TextView android:id="@+id/widget_day3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="س" android:textSize="12sp" android:textColor="#5A6D5F" />
+                <TextView android:id="@+id/widget_day4" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="چ" android:textSize="12sp" android:textColor="#5A6D5F" />
+                <TextView android:id="@+id/widget_day5" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="پ" android:textSize="12sp" android:textColor="#5A6D5F" />
+                <TextView android:id="@+id/widget_day6" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="ج" android:textSize="12sp" android:textColor="#5A6D5F" />
             </LinearLayout>
             <TextView android:id="@+id/widget_stat_distance"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginTop="8dp" android:text="…"
-                android:textSize="15sp" android:textStyle="bold"
+                android:layout_marginTop="4dp" android:text="…"
+                android:textSize="13sp" android:textStyle="bold"
                 android:textColor="#22392A" />
             <TextView android:id="@+id/widget_stat_calories"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginTop="5dp" android:text="…"
-                android:textSize="15sp" android:textStyle="bold"
+                android:layout_marginTop="3dp" android:text="…"
+                android:textSize="13sp" android:textStyle="bold"
                 android:textColor="#22392A" />
             <TextView android:id="@+id/widget_stat_minutes"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginTop="5dp" android:text="…"
-                android:textSize="15sp" android:textStyle="bold"
+                android:layout_marginTop="3dp" android:text="…"
+                android:textSize="13sp" android:textStyle="bold"
                 android:textColor="#22392A" />
             <TextView android:id="@+id/widget_detail"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="3dp"
                 android:text="مسافت، کالری و زمان فعال تخمینی‌اند"
-                android:textSize="10sp" android:textColor="#5A6D5F" />
+                android:textSize="9sp" android:maxLines="1" android:ellipsize="end" android:textColor="#5A6D5F" />
         </LinearLayout>
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent"
@@ -101,13 +103,13 @@
         <TextView android:id="@+id/widget_remaining"
             android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:text="…"
-            android:textSize="12sp" android:textColor="#5A6D5F" />
+            android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:textColor="#5A6D5F" />
         <TextView android:id="@+id/widget_reset"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:paddingLeft="10dp" android:paddingRight="10dp"
+            android:paddingLeft="8dp" android:paddingRight="8dp"
             android:paddingTop="2dp" android:paddingBottom="2dp"
             android:background="@drawable/widget_reset_bg_light"
-            android:text="🔄 صفر کردن" android:textSize="11sp"
+            android:text="🔄 صفر کردن" android:textSize="10sp" android:maxLines="1"
             android:textColor="#5A6D5F" />
     </LinearLayout>
 </LinearLayout>
