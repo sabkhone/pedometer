@@ -93,10 +93,39 @@ public final class Features {
     public static int batteryDecision(boolean saverOn, boolean toggleOn,
                                       boolean running, boolean manualPause,
                                       boolean pausedBySaver) {
-        if (saverOn && toggleOn && running) return BATTERY_PAUSE;
+        return batteryDecision(saverOn, toggleOn, running, manualPause,
+                pausedBySaver, false);
+    }
+
+    /** Idle-paused counts as active for saver purposes: saver turning on
+     *  during an idle soft-pause still pauses fully (sensor off), and
+     *  saver resume only fires from a saver pause, never from idle. */
+    public static int batteryDecision(boolean saverOn, boolean toggleOn,
+                                      boolean running, boolean manualPause,
+                                      boolean pausedBySaver, boolean pausedByIdle) {
+        if (saverOn && toggleOn && (running || pausedByIdle)) return BATTERY_PAUSE;
         if ((!saverOn || !toggleOn) && pausedBySaver && !manualPause && !running)
             return BATTERY_RESUME;
         return BATTERY_NONE;
+    }
+
+    // --- pause kinds (v0.1.23): manual is respected forever, idle is a
+    // soft pause that resumes on movement, saver resumes when saver ends
+    public static final int PAUSE_NONE = 0, PAUSE_MANUAL = 1,
+            PAUSE_IDLE = 2, PAUSE_SAVER = 3;
+
+    public static int pauseKind(boolean manualPause, boolean pausedByIdle,
+                                boolean pausedBySaver) {
+        if (manualPause) return PAUSE_MANUAL;
+        if (pausedBySaver) return PAUSE_SAVER;
+        if (pausedByIdle) return PAUSE_IDLE;
+        return PAUSE_NONE;
+    }
+
+    /** Only an idle soft-pause resumes by itself when steps arrive.
+     *  Manual pause never auto-resumes; saver pause waits for saver off. */
+    public static boolean shouldResumeOnMovement(int pauseKind, long newSteps) {
+        return pauseKind == PAUSE_IDLE && newSteps > 0;
     }
     public static boolean goalReached(long steps, int goal) { return steps >= clampGoal(goal); }
     public static int goalPercent(long steps, int goal) {

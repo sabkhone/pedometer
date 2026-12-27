@@ -417,6 +417,8 @@ public class MainActivity extends Activity {
                 : steps >= goal / 2 ? "نصف راه را رفتی، ادامه بده 💪"
                 : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو"
                 : StepService.running ? "هنوز قدمی ثبت نشده؛ راه برو تا شمرده شود 👟"
+                : StepService.idlePaused(this)
+                        ? "شمارش موقت ایستاده؛ راه برو خودش ادامه می‌دهد 👟"
                 : StepService.manualPause(this)
                         ? "شمارش را خودت متوقف کرده‌ای؛ برای ادامه «شروع شمارش» را بزن"
                         : "هنوز قدمی ثبت نشده؛ شروع شمارش را بزن 👟", 15, TEAL_DARK, true);
@@ -454,7 +456,8 @@ public class MainActivity extends Activity {
                 13, TEAL_DARK, false));
         content.addView(modeCard);
 
-        Button toggle = bigButton(StepService.running ? "⏸ توقف شمارش" : "▶ شروع شمارش",
+        Button toggle = bigButton(StepService.running ? "⏸ توقف شمارش"
+                        : StepService.idlePaused(this) ? "▶ ادامه شمارش" : "▶ شروع شمارش",
                 StepService.running ? ORANGE : CORAL);
         toggle.setOnClickListener(v -> {
             if (StepService.running) {
@@ -466,7 +469,11 @@ public class MainActivity extends Activity {
             }
         });
         content.addView(toggle);
-        content.addView(caption(StepService.running
+        content.addView(caption(StepService.idlePaused(this) && !StepService.running
+                ? "شمارش بعد از ۵ دقیقه بی‌قدمی موقت ایستاده است؛ لازم نیست دکمه "
+                        + "بزنی، راه برو خودش ادامه می‌دهد و قدم‌های همین مدت هم "
+                        + "شمرده می‌شوند. دکمه ادامه فقط برای شروع همین حالا است."
+                : StepService.running
                 ? "شمارش خودکار است: لازم نیست برای هر راه رفتن دکمه بزنی و با باز "
                         + "کردن برنامه هم خودش شروع می‌شود. با زدن توقف، شمارش همین حالا "
                         + "می‌ایستد و تا خودت شروع نکنی خودکار شروع نمی‌شود؛ اگر ثبت مسیر "
@@ -1697,11 +1704,12 @@ public class MainActivity extends Activity {
                     QuoteReceiver.schedule(this);
                 }, "ساعت ۸ صبح روی گوشی یک جمله انگیزشی فارسی می‌آید؛ جمله‌ها داخل "
                         + "خود برنامه‌اند و اینترنتی لازم نیست."));
-        nCard.addView(toggleButton("توقف خودکار شمارش بعد از ۵ دقیقه بی‌قدمی",
+        nCard.addView(toggleButton("توقف موقت شمارش بعد از ۵ دقیقه بی‌قدمی",
                 prefs.getBoolean("auto_pause", false), on ->
                         prefs.edit().putBoolean("auto_pause", on).apply(),
-                "اگر ۵ دقیقه قدم نزنی شمارش خودش می‌ایستد تا باتری کمتر مصرف شود؛ "
-                        + "قدم‌های ثبت‌شده سر جایشان می‌مانند."));
+                "بعد از ۵ دقیقه بی‌قدمی موقت می‌ایستد و با راه رفتن خودش ادامه "
+                        + "می‌دهد؛ لازم نیست دکمه بزنی و قدم‌هایی که در این مدت "
+                        + "راه بروی هم شمرده می‌شوند."));
         nCard.addView(toggleButton("توقف شمارش در حالت ذخیره باتری",
                 StepService.batteryPauseEnabled(this), on -> {
                     prefs.edit().putBoolean(StepService.PREF_BATTERY_PAUSE, on).apply();

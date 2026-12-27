@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.22", UpdateChecker.CURRENT_VERSION.equals("0.1.22"));
+        check("current version 0.1.23", UpdateChecker.CURRENT_VERSION.equals("0.1.23"));
         // v0.1.20: widget bitmap budget (RemoteViews parcels to launcher)
         check("widget bitmap bytes math", WidgetBudget.bitmapBytes(100, 50) == 20000L);
         check("widget bitmaps within budget", WidgetBudget.bitmapsWithinBudget());
@@ -276,7 +276,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.22", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.23", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -319,7 +319,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.23", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.24", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -580,6 +580,40 @@ public class TestMain {
         check("reminder not due recent", !Features.reminderDue(1000, 1000 + 3600000L, 2, 0));
         check("autopause due", Features.autoPauseDue(1000, 1000 + 6 * 60000L, 5));
         check("autopause not due", !Features.autoPauseDue(1000, 1000 + 60000L, 5));
+        // --- v0.1.23: idle soft-pause resumes on movement ---
+        check("pause kind manual wins",
+                Features.pauseKind(true, true, true) == Features.PAUSE_MANUAL);
+        check("pause kind saver over idle",
+                Features.pauseKind(false, true, true) == Features.PAUSE_SAVER);
+        check("pause kind idle",
+                Features.pauseKind(false, true, false) == Features.PAUSE_IDLE);
+        check("pause kind none",
+                Features.pauseKind(false, false, false) == Features.PAUSE_NONE);
+        check("idle resumes on steps",
+                Features.shouldResumeOnMovement(Features.PAUSE_IDLE, 3));
+        check("idle no resume without steps",
+                !Features.shouldResumeOnMovement(Features.PAUSE_IDLE, 0));
+        check("manual never auto-resumes",
+                !Features.shouldResumeOnMovement(Features.PAUSE_MANUAL, 10));
+        check("saver does not resume on movement",
+                !Features.shouldResumeOnMovement(Features.PAUSE_SAVER, 10));
+        check("saver on during idle pauses fully",
+                Features.batteryDecision(true, true, false, false, false, true)
+                        == Features.BATTERY_PAUSE);
+        check("saver off does not resume idle pause",
+                Features.batteryDecision(false, true, false, false, false, true)
+                        == Features.BATTERY_NONE);
+        // steps walked during idle counted once on resume, no double
+        CounterSession idle = new CounterSession();
+        idle.begin(today, -1, today, false);
+        check("idle session baseline", idle.onValue(today, 1000) == 0);
+        check("idle session steps before pause", idle.onValue(today, 1010) == 10);
+        idle.idlePause();
+        check("idle recovered steps counted", idle.onValue(today, 1025) == 15);
+        check("idle no double count", idle.onValue(today, 1025) == 0);
+        check("idle continues after resume", idle.onValue(today, 1030) == 5);
+        check("diag idle state text",
+                Diagnostics.stateFa(false, false, false, true).contains("توقف موقت"));
         check("hourly sum", Features.hourlySum(new long[]{1, 2, 3}) == 6);
 
         // --- BLE heart-rate parsing ---

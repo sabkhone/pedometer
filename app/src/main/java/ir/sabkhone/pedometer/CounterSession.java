@@ -10,9 +10,11 @@ package ir.sabkhone.pedometer;
  *  while we were dead instead of re-baselining and losing them.
  *
  *  Recovery is only allowed when the previous session was counting and
- *  was not stopped on purpose: manual pause, auto-pause, battery-saver
- *  pause and reset-while-stopped all invalidate the persisted baseline,
- *  so steps taken while the user had counting off never resurrect. */
+ *  was not stopped on purpose: manual pause, battery-saver pause and
+ *  reset-while-stopped invalidate the persisted baseline, so steps
+ *  taken while the user had counting off never resurrect. The idle
+ *  auto-stop (v0.1.23) is a soft pause: the baseline stays valid and
+ *  steps walked during it are counted when movement resumes. */
 public final class CounterSession {
     private float baseline = -1;   // last hardware counter value seen
     private long day = -1;         // epoch day the baseline belongs to
@@ -31,7 +33,12 @@ public final class CounterSession {
         baseline = recovered ? persistedBaseline : -1;
     }
 
-    /** Stop counting on purpose (manual/auto/battery-saver pause):
+    /** Idle auto-stop soft pause: session and baseline stay alive so
+     *  the next hardware reading's delta (steps walked meanwhile) is
+     *  counted on auto-resume, exactly once. */
+    public void idlePause() { /* deliberately keeps counting state */ }
+
+    /** Stop counting on purpose (manual/battery-saver pause):
      *  baseline invalidated so a later start re-baselines. */
     public void pause() {
         counting = false;

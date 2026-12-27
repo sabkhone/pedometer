@@ -47,12 +47,17 @@ public class StepService extends Service implements SensorEventListener {
     public static final String EXTRA_NOT_MANUAL = "not_manual";
     // prefs: manual_pause (user tapped stop; auto-start respects it),
     // paused_by_saver (we paused for battery saver; resume when it ends),
+    // paused_by_idle (5-min idle soft pause; resumes on movement),
     // battery_pause (settings toggle, default on)
     public static final String PREF_MANUAL_PAUSE = "manual_pause";
     public static final String PREF_PAUSED_BY_SAVER = "paused_by_saver";
+    public static final String PREF_PAUSED_BY_IDLE = "paused_by_idle";
     public static final String PREF_BATTERY_PAUSE = "battery_pause";
     private static final String PREF_SENSITIVITY = "sensitivity";
     public static volatile boolean running = false;
+    /** Idle soft-pause: service + sensor listener stay alive so walking
+     *  resumes counting by itself (v0.1.23). */
+    public static volatile boolean idlePaused = false;
     public static volatile boolean usingStepSensor = false;
     public static volatile long todaySteps = 0;
 
@@ -82,6 +87,11 @@ public class StepService extends Service implements SensorEventListener {
                 .getBoolean(PREF_MANUAL_PAUSE, false);
     }
 
+    public static boolean idlePaused(Context ctx) {
+        return idlePaused || ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(PREF_PAUSED_BY_IDLE, false);
+    }
+
     public static boolean batteryPauseEnabled(Context ctx) {
         return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getBoolean(PREF_BATTERY_PAUSE, true);
@@ -98,7 +108,7 @@ public class StepService extends Service implements SensorEventListener {
     public static void resetToday(Context ctx) {
         boolean saverPaused = ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getBoolean(PREF_PAUSED_BY_SAVER, false);
-        if (running || saverPaused) {
+        if (running || saverPaused || idlePaused(ctx)) {
             try {
                 ctx.startService(new Intent(ctx, StepService.class)
                         .setAction(ACTION_RESET));
@@ -205,9 +215,13 @@ public class StepService extends Service implements SensorEventListener {
         if (ACTION_PAUSE.equals(action)) {
             boolean notManual = intent != null
                     && intent.getBooleanExtra(EXTRA_NOT_MANUAL, false);
+            idlePaused = false;
             if (!notManual)
                 prefs().edit().putBoolean(PREF_MANUAL_PAUSE, true)
-                        .putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
+                        .putBoolean(PREF_PAUSED_BY_SAVER, false)
+                        .putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
+            else
+                prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
             stopCounting(true, notManual
                     ? "شمارش متوقف شد (حذف داده‌ها)"
                     : "شمارش با دست خودت متوقف شد");
@@ -216,13 +230,15 @@ public class StepService extends Service implements SensorEventListener {
         }
         if (ACTION_RESET.equals(action)) {
             doResetToday();
-            if (!running && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
+            if (!running && !idlePaused
+                    && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
                 stopSelf();
             return START_STICKY;
         }
         if (ACTION_CHECK_BATTERY.equals(action)) {
             evaluateBattery();
-            if (!running && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false)) {
+            if (!running && !idlePaused
+                    && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false)) {
                 // Started only to re-check battery after the process had
                 // been killed mid-count: resume instead of dying again.
                 float[] st = Db.get(this).counterState();
@@ -243,7 +259,8 @@ public class StepService extends Service implements SensorEventListener {
         boolean manual = intent != null && intent.getBooleanExtra(EXTRA_MANUAL, false);
         if (manual)
             prefs().edit().putBoolean(PREF_MANUAL_PAUSE, false)
-                    .putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
+                    .putBoolean(PREF_PAUSED_BY_SAVER, false)
+                    .putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
         // Battery saver on + toggle on + not a manual start: stay paused
         // (foreground, sensor off) until saver turns off.
         if (!manual && !running && powerSaveOn(this) && batteryPauseEnabled(this)) {
@@ -260,8 +277,18 @@ public class StepService extends Service implements SensorEventListener {
         boolean wantRoute = routeEnabled(this) && hasLocationPermission(this)
                 && !(intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false));
         startForegroundCompat(wantRoute);
-        if (!running && sensor != null) {
+        if (!running && idlePaused && session.isCounting() && sensor != null) {
+            // App opened / start tapped during idle soft-pause: resume
+            // with the live baseline (steps meanwhile stay countable).
             prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
+            resumeFromIdle(0);
+            if (wantRoute) startRouteRecording();
+            return START_STICKY;
+        }
+        if (!running && sensor != null) {
+            idlePaused = false;
+            prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false)
+                    .putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
             // A manual tap starts fresh (steps while stopped not counted).
             // Auto-start / sticky restart / boot recover the persisted
             // baseline, so steps the hardware counted while the process
@@ -342,7 +369,7 @@ public class StepService extends Service implements SensorEventListener {
     private void evaluateBattery() {
         int decision = Features.batteryDecision(powerSaveOn(this),
                 batteryPauseEnabled(this), running, manualPause(this),
-                prefs().getBoolean(PREF_PAUSED_BY_SAVER, false));
+                prefs().getBoolean(PREF_PAUSED_BY_SAVER, false), idlePaused);
         if (decision == Features.BATTERY_PAUSE) pauseForSaver();
         else if (decision == Features.BATTERY_RESUME) resumeFromSaver();
     }
@@ -367,7 +394,7 @@ public class StepService extends Service implements SensorEventListener {
     /** App swiped from recents: OEMs often kill the service with it.
      *  Restart counting unless the user manually paused. */
     @Override public void onTaskRemoved(Intent rootIntent) {
-        if (running && !manualPause(this)) {
+        if ((running || idlePaused) && !manualPause(this)) {
             try {
                 Intent restart = new Intent(this, StepService.class)
                         .setAction(ACTION_START);
@@ -386,7 +413,9 @@ public class StepService extends Service implements SensorEventListener {
         session.pause();
         Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false);
         running = false;
+        idlePaused = false;
         prefs().edit().putBoolean("running", false)
+                .putBoolean(PREF_PAUSED_BY_IDLE, false)
                 .putBoolean(PREF_PAUSED_BY_SAVER, true).apply();
         startForegroundCompat(false); // stays alive to hear saver turn off
         Diagnostics.log(this, "شمارش به‌خاطر حالت ذخیره باتری متوقف شد"
@@ -425,9 +454,70 @@ public class StepService extends Service implements SensorEventListener {
         Diagnostics.log(this, "قدم‌های امروز صفر شد");
         NotificationManager nm = (NotificationManager)
                 getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null && (running
+        if (nm != null && (running || idlePaused
                 || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false)))
             nm.notify(1, buildNotification());
+        updateWidgets();
+    }
+
+    /** Idle auto-stop = soft pause (v0.1.23): foreground service and the
+     *  sensor listener stay alive at low power, baseline stays valid, so
+     *  walking again resumes counting by itself — including the steps
+     *  walked during the pause, which the hardware counter kept. */
+    private void pauseForIdle() {
+        releaseWakeLock();
+        stopRouteRecording(); // route ends here; a new one starts on resume
+        if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
+        session.idlePause();
+        if (usingStepSensor && session.baseline() >= 0) {
+            // persist recoverable baseline: if the process dies while
+            // idle, restart recovers steps walked meanwhile
+            try { Db.get(this).saveCounterState(session.baseline(),
+                    Stats.todayEpochDay(), true); }
+            catch (Throwable ignored) {}
+        } else if (!usingStepSensor && sm != null && sensor != null) {
+            // accelerometer: drop to normal delay while idle (low power),
+            // detector still wakes us on the first real steps
+            try {
+                sm.unregisterListener(this);
+                sm.registerListener(this, sensor,
+                        SensorManager.SENSOR_DELAY_NORMAL, 0);
+            } catch (Exception ignored) {}
+        }
+        running = false;
+        idlePaused = true;
+        prefs().edit().putBoolean("running", false)
+                .putBoolean(PREF_PAUSED_BY_IDLE, true).apply();
+        startForegroundCompat(false); // stays alive to hear movement
+        Diagnostics.log(this, "شمارش بعد از ۵ دقیقه بی‌قدمی موقت ایستاد؛"
+                + " با راه رفتن خودش ادامه می‌دهد — قدم امروز: " + todaySteps);
+        updateWidgets();
+    }
+
+    /** Movement (or app open / start tap) during idle soft-pause. */
+    private void resumeFromIdle(long recoveredSteps) {
+        idlePaused = false;
+        running = true;
+        lastStepAtMs = System.currentTimeMillis();
+        prefs().edit().putBoolean("running", true)
+                .putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
+        if (!usingStepSensor && sm != null && sensor != null) {
+            try {
+                sm.unregisterListener(this);
+                if (!sm.registerListener(this, sensor, 20000, 0))
+                    sm.registerListener(this, sensor,
+                            SensorManager.SENSOR_DELAY_NORMAL);
+            } catch (Exception ignored) {}
+            detector.reset();
+        }
+        acquireWakeLockIfNeeded();
+        startForegroundCompat(false);
+        scheduleAutoPauseCheck();
+        Diagnostics.log(this, "با راه رفتن خودش ادامه داد"
+                + (recoveredSteps > 0
+                        ? "؛ " + recoveredSteps + " قدمِ مدت توقف موقت هم شمرده شد"
+                        : ""));
+        toastFa("شمارش با راه رفتن خودش ادامه پیدا کرد 👟");
         updateWidgets();
     }
 
@@ -437,11 +527,9 @@ public class StepService extends Service implements SensorEventListener {
             if (!running) return;
             if (prefs().getBoolean("auto_pause", false)
                     && Features.autoPauseDue(lastStepAtMs, System.currentTimeMillis(), 5)) {
-                notifySimple(3, "شمارش خودکار متوقف شد",
-                        "۵ دقیقه قدمی ثبت نشد؛ برای ادامه برنامه را باز کن یا دکمه شروع را بزن.");
-                stopCounting(true,
-                        "شمارش خودکار متوقف شد؛ ۵ دقیقه قدمی ثبت نشد");
-                stopSelf();
+                notifySimple(3, "شمارش موقت ایستاد",
+                        "۵ دقیقه قدمی ثبت نشد؛ راه برو، شمارش خودش ادامه می‌دهد.");
+                pauseForIdle();
                 return;
             }
             handler.postDelayed(autoPauseCheck, 30000);
@@ -519,6 +607,10 @@ public class StepService extends Service implements SensorEventListener {
         }
         boolean wasRunning = running;
         running = false;
+        if (deliberate) {
+            idlePaused = false;
+            prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
+        }
         prefs().edit().putBoolean("running", false).apply();
         if (reasonFa != null && wasRunning)
             Diagnostics.log(this, reasonFa + " — قدم امروز: " + todaySteps);
@@ -531,7 +623,7 @@ public class StepService extends Service implements SensorEventListener {
             powerSaveReceiver = null;
         }
         // system kill (not manual): recovery stays armed; say so in log
-        if (running && !manualPause(this))
+        if ((running || idlePaused) && !manualPause(this))
             Diagnostics.log(this, "برنامه توسط گوشی بسته شد؛ قدم‌های سنسور"
                     + " هنگام باز شدن بعدی بازیابی می‌شود — قدم امروز: "
                     + todaySteps);
@@ -567,6 +659,12 @@ public class StepService extends Service implements SensorEventListener {
             if (detector.onSample(t, e.values[0], e.values[1], e.values[2])) delta = 1;
         }
         if (delta <= 0) return;
+        if (idlePaused) {
+            int kind = Features.pauseKind(manualPause(this), true,
+                    prefs().getBoolean(PREF_PAUSED_BY_SAVER, false));
+            if (!Features.shouldResumeOnMovement(kind, delta)) return;
+            resumeFromIdle(delta); // delta itself added below, once
+        }
         long beforeSteps = todaySteps;
         try {
             todaySteps = usingStepSensor
@@ -718,6 +816,9 @@ public class StepService extends Service implements SensorEventListener {
         return b.setContentTitle("قدم‌شمار")
                 .setContentText(saverPaused
                         ? "به‌خاطر حالت ذخیره باتری شمارش متوقف شد"
+                        : idlePaused
+                        ? "شمارش موقت ایستاده؛ راه برو خودش ادامه می‌دهد — امروز: "
+                                + Fa.num(todaySteps) + " قدم"
                         : "امروز: " + Fa.num(todaySteps) + " قدم")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setContentIntent(pi)

@@ -69,9 +69,15 @@ public final class Diagnostics {
 
     public static String stateFa(boolean running, boolean manualPause,
                                  boolean pausedBySaver) {
+        return stateFa(running, manualPause, pausedBySaver, false);
+    }
+
+    public static String stateFa(boolean running, boolean manualPause,
+                                 boolean pausedBySaver, boolean pausedByIdle) {
         if (running) return "در حال شمارش";
         if (pausedBySaver) return "متوقف به‌خاطر ذخیره باتری";
         if (manualPause) return "توقف دستی (خودت متوقف کرده‌ای)";
+        if (pausedByIdle) return "توقف موقت بعد از بی‌قدمی (با راه رفتن خودش ادامه می‌دهد)";
         return "متوقف";
     }
 
@@ -190,7 +196,10 @@ public final class Diagnostics {
                 + "\n"
                 + "سنسور شمارش: " + sensorFa(hasStepSensor(ctx),
                         hasAccelerometer(ctx)) + "\n"
-                + "وضعیت شمارش: " + stateFa(running, manualPause, pausedBySaver)
+                + "وضعیت شمارش: " + stateFa(running, manualPause, pausedBySaver,
+                        ctx.getSharedPreferences("pedometer",
+                                Context.MODE_PRIVATE)
+                                .getBoolean("paused_by_idle", false))
                 + "\n"
                 + "قدم‌های امروز: " + Fa.num(todaySteps) + "\n"
                 + "حالت ذخیره باتری گوشی: " + (batterySaverOn ? "روشن" : "خاموش")
