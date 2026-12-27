@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.33", UpdateChecker.CURRENT_VERSION.equals("0.1.33"));
+        check("current version 0.1.34", UpdateChecker.CURRENT_VERSION.equals("0.1.34"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.33", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.34", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.34", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.35", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -519,6 +519,13 @@ public class TestMain {
                 && Features.remainingFa(3500, 10000).contains("تا هدف مانده"));
         check("remaining text done", Features.remainingFa(10000, 10000).contains("هدف امروز کامل شد"));
         check("remaining text over goal done", Features.remainingFa(11000, 10000).contains("کامل شد"));
+        // v0.1.34: small widget is 2x1 — short remaining line must fit
+        check("remaining short fa digits", Features.remainingShortFa(3500, 10000)
+                .equals("🎯 ۶٬۵۰۰ تا هدف"));
+        check("remaining short done", Features.remainingShortFa(10000, 10000)
+                .contains("هدف کامل شد"));
+        check("remaining short over goal done", Features.remainingShortFa(11000, 10000)
+                .contains("کامل شد"));
         // --- v0.1.12: goal textbox/slider parsing ---
         check("goal parse latin", Features.parseGoal("8000") == 8000);
         check("goal parse persian", Features.parseGoal("۸۰۰۰") == 8000);

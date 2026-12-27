@@ -175,6 +175,14 @@ public final class Features {
         return "🎯 " + Fa.num(left) + " قدم تا هدف مانده";
     }
 
+    /** Short remaining line for the 2x1 small widget (v0.1.34): same
+     *  meaning as remainingFa, few enough characters to fit one row. */
+    public static String remainingShortFa(long steps, int goal) {
+        long left = remainingToGoal(steps, goal);
+        if (left <= 0) return "🎉 هدف کامل شد";
+        return "🎯 " + Fa.num(left) + " تا هدف";
+    }
+
     /** Consecutive goal-met days ending today (or yesterday if today not yet met). */
     public static int currentStreak(Map<Long, Long> days, long today, int goal) {
         int streak = 0;

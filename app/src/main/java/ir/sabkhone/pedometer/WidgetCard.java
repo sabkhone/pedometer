@@ -13,11 +13,13 @@ import android.graphics.RectF;
 import android.util.TypedValue;
 import android.widget.RemoteViews;
 
-/** Home-screen widgets (v0.1.27, user's reference photos):
- *  SMALL: compact clean white rounded card (black on dark theme),
- *  «قدم‌ها» label, big number, thin progress bar at the bottom.
- *  No reset on the small widget (compactness); tap opens the app.
- *  LARGE: wide white rounded card, thin ring with 🚶 + steps on the
+/** Home-screen widgets (v0.1.27 reference photos; v0.1.34 sizes at
+ *  the user's request: small 2x1, large 4x2):
+ *  SMALL (2 columns x 1 row): clean white rounded card (black on dark
+ *  theme), big number beside «قدم‌ها» + short remaining-to-goal, thin
+ *  progress bar at the bottom. No reset (compactness); tap opens app.
+ *  LARGE (4 columns x 2 rows): wide white rounded card, thin ring
+ *  with 🚶 + steps on the
  *  start side, weekday letters (today in a red pill) and
  *  distance/calories/active-minutes stats on the other side,
  *  refresh icon top corner, quiet reset bottom corner.
@@ -68,8 +70,9 @@ final class WidgetCard {
         rv.setTextColor(R.id.widget_label, theme.muted);
         rv.setTextColor(R.id.widget_remaining, theme.muted);
         rv.setTextViewText(R.id.widget_steps, Fa.num(steps));
-        rv.setTextViewText(R.id.widget_remaining,
-                Features.remainingFa(steps, goal));
+        rv.setTextViewText(R.id.widget_remaining, large
+                ? Features.remainingFa(steps, goal)
+                : Features.remainingShortFa(steps, goal));
 
         if (!large) {
             rv.setTextViewText(R.id.widget_label, "🚶 قدم‌ها");
@@ -77,13 +80,13 @@ final class WidgetCard {
                     WidgetSync.progressPermille(steps, goal), false);
             rv.setTextViewTextSize(R.id.widget_steps,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(26f, fontId));
+                    FontSize.widgetTextDp(22f, fontId));
             rv.setTextViewTextSize(R.id.widget_label,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(11f, fontId));
+                    FontSize.widgetTextDp(10f, fontId));
             rv.setTextViewTextSize(R.id.widget_remaining,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(10f, fontId));
+                    FontSize.widgetTextDp(9f, fontId));
         } else {
             rv.setTextViewText(R.id.widget_label, "🚶 قدم امروز");
             rv.setImageViewBitmap(R.id.widget_ring,
@@ -107,7 +110,7 @@ final class WidgetCard {
                 }
                 rv.setTextViewTextSize(dayIds[i],
                         TypedValue.COMPLEX_UNIT_DIP,
-                        FontSize.widgetTextDp(12f, fontId));
+                        FontSize.widgetTextDp(11f, fontId));
             }
 
             boolean mile = prefs.getBoolean("unit_distance_mile", false);
@@ -116,13 +119,13 @@ final class WidgetCard {
             rv.setTextViewText(R.id.widget_stat_calories, "🔥 "
                     + WidgetSync.caloriesFa(p.calories(steps)));
             rv.setTextViewText(R.id.widget_stat_minutes, "⏱️ "
-                    + WidgetSync.activeMinutesFa(steps) + " فعال");
+                    + WidgetSync.activeMinutesFa(steps));
             int[] statIds = {R.id.widget_stat_distance,
                     R.id.widget_stat_calories, R.id.widget_stat_minutes};
             for (int sid : statIds) {
                 rv.setTextColor(sid, theme.text);
                 rv.setTextViewTextSize(sid, TypedValue.COMPLEX_UNIT_DIP,
-                        FontSize.widgetTextDp(13f, fontId));
+                        FontSize.widgetTextDp(12f, fontId));
             }
             rv.setTextColor(R.id.widget_detail, theme.muted);
 
@@ -151,13 +154,13 @@ final class WidgetCard {
                                     | PendingIntent.FLAG_IMMUTABLE));
             rv.setTextViewTextSize(R.id.widget_steps,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(21f, fontId));
+                    FontSize.widgetTextDp(20f, fontId));
             rv.setTextViewTextSize(R.id.widget_label,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(12f, fontId));
+                    FontSize.widgetTextDp(11f, fontId));
             rv.setTextViewTextSize(R.id.widget_remaining,
                     TypedValue.COMPLEX_UNIT_DIP,
-                    FontSize.widgetTextDp(11f, fontId));
+                    FontSize.widgetTextDp(10f, fontId));
             rv.setTextViewTextSize(R.id.widget_reset,
                     TypedValue.COMPLEX_UNIT_DIP,
                     FontSize.widgetTextDp(10f, fontId));
