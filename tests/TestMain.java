@@ -1,0 +1,125 @@
+import ir.sabkhone.pedometer.*;
+
+import java.util.*;
+
+public class TestMain {
+    static int passed = 0, failed = 0;
+
+    static void check(String name, boolean ok) {
+        if (ok) passed++; else { failed++; System.out.println("FAIL: " + name); }
+    }
+
+    static void near(String name, double got, double want, double tol) {
+        check(name + " got=" + got + " want~" + want, Math.abs(got - want) <= tol);
+    }
+
+    public static void main(String[] args) {
+        // --- profile / stride / calories ---
+        Profile m = new Profile(true, 175, 75, 35);
+        near("male stride", m.strideMeters(), 0.726, 0.002);
+        Profile f = new Profile(false, 165, 60, 30);
+        near("female stride", f.strideMeters(), 0.681, 0.002);
+        near("10k distance km", m.distanceKm(10000), 7.26, 0.02);
+        near("10k calories", m.calories(10000), 7.26 * 75 * 1.036, 2);
+        check("heavier burns more", new Profile(true, 175, 100, 35).calories(10000)
+                > m.calories(10000));
+        check("zero steps zero cal", m.calories(0) == 0);
+        check("valid profile", m.isValid());
+        check("invalid height", !new Profile(true, 30, 75, 35).isValid());
+        check("invalid age", !new Profile(true, 175, 75, 200).isValid());
+
+        // --- dates ---
+        check("epoch 1970", Stats.epochDay(1970, 1, 1) == 0);
+        check("epoch 2026-12-27", Stats.epochDay(2026, 12, 27) == 20814);
+        int[] c = Stats.civil(20814);
+        check("civil roundtrip", c[0] == 2026 && c[1] == 12 && c[2] == 27);
+        int[] leap = Stats.civil(Stats.epochDay(2024, 2, 29));
+        check("leap day", leap[0] == 2024 && leap[1] == 2 && leap[2] == 29);
+
+        // --- aggregation ---
+        long today = Stats.epochDay(2026, 12, 27);
+        Map<Long, Long> days = new TreeMap<>();
+        days.put(today, 5000L);
+        days.put(today - 1, 7000L);
+        days.put(today - 6, 3000L);
+        days.put(today - 7, 9999L); // outside last7
+        days.put(Stats.epochDay(2026, 12, 1), 4000L);
+        days.put(Stats.epochDay(2026, 11, 30), 8888L); // prev month
+        List<Long> last7 = Stats.last7Days(days, today);
+        check("last7 size", last7.size() == 7);
+        check("last7 sum", Stats.sum(last7) == 15000);
+        check("last7 today last", last7.get(6) == 5000);
+        check("last7 missing zero", last7.get(1) == 0);
+        near("last7 avg", Stats.average(last7), 15000 / 7.0, 0.01);
+        List<Long> month = Stats.currentMonth(days, today);
+        check("month size 27", month.size() == 27);
+        check("month sum", Stats.sum(month) == 4000 + 9999 + 3000 + 7000 + 5000);
+        check("month first", month.get(0) == 4000);
+
+        // --- accelerometer step detection, synthetic walking ---
+        // 10 s walking at 1.8 steps/s, vertical accel sine amplitude 2.4 m/s^2, 50 Hz
+        StepDetector det = new StepDetector();
+        int steps = 0;
+        Random rnd = new Random(42);
+        for (int i = 0; i < 500; i++) {
+            long t = i * 20L;
+            double z = 9.81 + 2.4 * Math.sin(2 * Math.PI * 1.8 * t / 1000.0)
+                    + (rnd.nextDouble() - 0.5) * 0.3;
+            double x = (rnd.nextDouble() - 0.5) * 0.4;
+            double y = (rnd.nextDouble() - 0.5) * 0.4;
+            if (det.onSample(t, x, y, z)) steps++;
+        }
+        System.out.println("synthetic walking 10s@1.8Hz detected steps=" + steps + " (expect ~18)");
+        check("walking steps ~18", steps >= 15 && steps <= 21);
+
+        // still phone: no steps
+        StepDetector still = new StepDetector();
+        int stillSteps = 0;
+        for (int i = 0; i < 500; i++) {
+            double z = 9.81 + (rnd.nextDouble() - 0.5) * 0.1;
+            if (still.onSample(i * 20L, 0, 0, z)) stillSteps++;
+        }
+        check("still phone 0 steps", stillSteps == 0);
+
+        // slow walk 1.2 Hz, smaller amplitude, 10 s -> ~12
+        StepDetector slow = new StepDetector();
+        int slowSteps = 0;
+        for (int i = 0; i < 500; i++) {
+            long t = i * 20L;
+            double z = 9.81 + 1.9 * Math.sin(2 * Math.PI * 1.2 * t / 1000.0);
+            if (slow.onSample(t, 0, 0, z)) slowSteps++;
+        }
+        System.out.println("synthetic slow walk detected=" + slowSteps + " (expect ~12)");
+        check("slow walk ~12", slowSteps >= 9 && slowSteps <= 14);
+
+        // --- backup round-trip ---
+        String json = Backup.exportJson(m, days);
+        Backup.Data back = Backup.importJson(json);
+        check("backup profile male", back.profile.male);
+        near("backup height", back.profile.heightCm, 175, 0.001);
+        near("backup weight", back.profile.weightKg, 75, 0.001);
+        check("backup age", back.profile.age == 35);
+        check("backup days equal", back.days.equals(days));
+        boolean threw = false;
+        try { Backup.importJson("{\"hello\":1}"); } catch (Exception e) { threw = true; }
+        check("backup invalid rejected", threw);
+        Backup.Data empty = Backup.importJson(Backup.exportJson(f, new TreeMap<>()));
+        check("backup empty days", empty.days.isEmpty() && !empty.profile.male);
+
+        // --- fa formatting/parsing ---
+        check("fa num", Fa.num(12345).equals("۱۲٬۳۴۵"));
+        near("fa parse persian", Fa.parse("۱۷۵", 0), 175, 0.001);
+        near("fa parse decimal", Fa.parse("۷۲٫۵", 0), 72.5, 0.001);
+        near("fa parse latin", Fa.parse("80", 0), 80, 0.001);
+
+        // --- update checker ---
+        check("version newer", UpdateChecker.compareVersions("v0.2.0", "0.1.0") > 0);
+        check("version same", UpdateChecker.compareVersions("v0.1.0", "0.1.0") == 0);
+        check("update repo", UpdateChecker.latestReleaseUrl()
+                .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
+        check("google not configured yet", !GoogleAuth.isConfigured());
+
+        System.out.println("passed=" + passed + " failed=" + failed);
+        if (failed > 0) System.exit(1);
+    }
+}
