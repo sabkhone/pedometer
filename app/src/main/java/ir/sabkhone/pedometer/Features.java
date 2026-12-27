@@ -54,6 +54,27 @@ public final class Features {
         return permissionGranted && !manualPause && !running;
     }
 
+    // --- large system font layout (v0.1.17, Pouria's enlarged font) ---
+    /** Side-by-side buttons stack vertically once the system font is
+     *  enlarged enough that Persian labels would truncate. */
+    public static boolean stackButtons(float fontScale) {
+        return fontScale >= 1.2f;
+    }
+
+    /** Auto-size floor in sp, lowered as fontScale grows so the effective
+     *  minimum size stays readable-but-fitting instead of truncating:
+     *  at fontScale 1.5 a 12sp floor would render 18dp and overflow. */
+    public static int autoFitMinSp(int minSp, float fontScale) {
+        float scale = Math.max(1f, fontScale);
+        return Math.max(7, Math.round(minSp / scale));
+    }
+
+    /** Scroll target when a settings section expands: header near the top
+     *  of the viewport so the opening is visible, never negative. */
+    public static int sectionScrollTarget(int headerTopPx, int marginPx) {
+        return Math.max(0, headerTopPx - Math.max(0, marginPx));
+    }
+
     // --- reset-to-zero re-baseline (v0.1.12) ---
     /** Steps to add for a step-counter sensor reading. Counting is purely
      *  delta-based, so after a reset (today := 0) the next readings keep

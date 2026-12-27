@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.16", UpdateChecker.CURRENT_VERSION.equals("0.1.16"));
+        check("current version 0.1.17", UpdateChecker.CURRENT_VERSION.equals("0.1.17"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -242,7 +242,7 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.16", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.17", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -285,7 +285,21 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.17", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.18", UpdateChecker.CURRENT_VERSION));
+        // v0.1.17: large system font layout decisions
+        check("buttons side by side at normal font", !Features.stackButtons(1.0f));
+        check("buttons stack at font 1.3", Features.stackButtons(1.3f));
+        check("buttons stack at font 1.5", Features.stackButtons(1.5f));
+        check("autofit floor unchanged at normal font",
+                Features.autoFitMinSp(12, 1.0f) == 12);
+        check("autofit floor lowered at font 1.5",
+                Features.autoFitMinSp(12, 1.5f) == 8);
+        check("autofit floor never below 7",
+                Features.autoFitMinSp(9, 2.0f) == 7);
+        check("section scroll target below header",
+                Features.sectionScrollTarget(2000, 24) == 1976);
+        check("section scroll target never negative",
+                Features.sectionScrollTarget(10, 24) == 0);
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"

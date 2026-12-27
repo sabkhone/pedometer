@@ -262,10 +262,14 @@ public class MainActivity extends Activity {
         LinearLayout headerText = new LinearLayout(this);
         headerText.setOrientation(LinearLayout.VERTICAL);
         headerText.setPadding(dp(6), 0, 0, 0);
-        headerText.addView(tv("👟 قدم‌شمار", 26, theme.onHeader, true));
-        headerText.addView(tv("👣 قدم‌هایت را بشمار، کالری بسوزان", 13,
-                theme.onHeader, false));
-        header.addView(headerText);
+        TextView headerTitle = tv("👟 قدم‌شمار", 26, theme.onHeader, true);
+        headerTitle.setMaxLines(2);
+        headerText.addView(headerTitle);
+        TextView headerSub = tv("👣 قدم‌هایت را بشمار، کالری بسوزان", 13,
+                theme.onHeader, false);
+        headerSub.setMaxLines(3); // wraps at large system font, never clipped
+        headerText.addView(headerSub);
+        header.addView(headerText, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(header);
 
         scrollView = new ScrollView(this);
@@ -306,6 +310,7 @@ public class MainActivity extends Activity {
             label.setGravity(Gravity.CENTER);
             label.setSingleLine(true);
             label.setEllipsize(TextUtils.TruncateAt.END);
+            autoFit(label, 8, 11); // shrinks instead of truncating at big font
             label.setPadding(0, dp(2), 0, 0);
             item.addView(icon);
             item.addView(label);
@@ -425,16 +430,18 @@ public class MainActivity extends Activity {
                 + "قبلش از تو تأیید گرفته می‌شود. همین دکمه روی ویجت‌ها هم هست."));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.addView(statCard("⏱️ زمان فعال (تخمینی)",
+        row2.addView(statCard("⏱️ زمان فعال",
                         Fa.num(Features.activeMinutes(steps), 0) + " دقیقه", MINT_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        row2.addView(statCard("🚶 سرعت (تخمینی)",
+        row2.addView(statCard("🚶 سرعت",
                         fmtSpeed(Features.speedKmh(steps, profile)), PINK_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         row2.addView(statCard("🎯 هدف امروز",
                         Fa.num(Features.goalPercent(steps, goal)) + "٪", MINT_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row2);
+        content.addView(caption("زمان فعال و سرعت تخمینی‌اند و از روی قدم‌ها "
+                + "حساب می‌شوند، نه اندازه‌گیری مستقیم."));
 
         // today's remaining plan (short line; full plan is in profile)
         long remaining = Plan.remainingSteps(steps, goal);
@@ -730,16 +737,12 @@ public class MainActivity extends Activity {
         String[] monthNames = {"ژانویه","فوریه","مارس","آوریل","مه","ژوئن",
                 "ژوئیه","اوت","سپتامبر","اکتبر","نوامبر","دسامبر"};
 
-        LinearLayout navRow = new LinearLayout(this);
-        navRow.setOrientation(LinearLayout.HORIZONTAL);
         Button prev = bigButton("◀ ماه قبل", TEAL);
         prev.setOnClickListener(v -> { historyMonthOffset--; showTab(); });
         Button next = bigButton("ماه بعد ▶", TEAL);
         next.setEnabled(historyMonthOffset < 0);
         next.setOnClickListener(v -> { historyMonthOffset++; showTab(); });
-        navRow.addView(prev, new LinearLayout.LayoutParams(0, -2, 1));
-        navRow.addView(next, new LinearLayout.LayoutParams(0, -2, 1));
-        content.addView(navRow);
+        content.addView(pairRow(prev, next));
         content.addView(caption("فقط ماه تقویم عوض می‌شود تا قدم‌های ماه‌های قبل را "
                 + "ببینی؛ چیزی از گوشی بیرون نمی‌رود."));
         TextView title = tv("📅 " + monthNames[month - 1] + " " + Fa.num(year), 19, TEAL_DARK, true);
@@ -764,6 +767,8 @@ public class MainActivity extends Activity {
                 int idx = r * 7 + col;
                 TextView cell = tv("", 11, TEAL_DARK, false);
                 cell.setGravity(Gravity.CENTER);
+                cell.setMaxLines(2);
+                autoFit(cell, 7, 11); // day+steps fit the narrow cell at big font
                 cell.setPadding(0, dp(7), 0, dp(7));
                 if (idx < cells.size() && cells.get(idx) != null) {
                     long day = cells.get(idx);
@@ -792,7 +797,7 @@ public class MainActivity extends Activity {
         LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL);
         r1.addView(statCard("🏆 بهترین روز", best[0] < 0 ? "—" : Fa.num(best[1]) + " قدم"),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        r1.addView(statCard("🔥 زنجیره فعلی هدف",
+        r1.addView(statCard("🔥 زنجیره فعلی",
                         Fa.num(Features.currentStreak(days, today, goal)) + " روز"),
                 new LinearLayout.LayoutParams(0, -2, 1));
         r1.addView(statCard("⭐ بلندترین زنجیره",
@@ -801,7 +806,7 @@ public class MainActivity extends Activity {
         content.addView(r1);
         long total = Features.totalSteps(days);
         LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL);
-        r2.addView(statCard("👟 مجموع همه قدم‌ها", Fa.num(total)),
+        r2.addView(statCard("👟 مجموع قدم‌ها", Fa.num(total)),
                 new LinearLayout.LayoutParams(0, -2, 1));
         r2.addView(statCard("📏 مجموع مسافت", fmtDist(profile.distanceKm(total), 1)),
                 new LinearLayout.LayoutParams(0, -2, 1));
@@ -830,14 +835,12 @@ public class MainActivity extends Activity {
         for (Route.Session s : routes) {
             long mins = Math.max(1, (s.endMs - s.startMs) / 60000);
             Button open = bigButton("🗺️ " + Fa.digits(fmt.format(new java.util.Date(s.startMs)))
-                    + " • " + fmtDist(s.distanceM / 1000.0, 2)
+                    + "\n" + fmtDist(s.distanceM / 1000.0, 2)
                     + " • " + Fa.num(mins) + " دقیقه • " + Fa.num(s.steps) + " قدم", TEAL);
             open.setTextSize(13);
             final long routeId = s.id;
             open.setOnClickListener(v -> showRouteMap(routeId));
             rc.addView(open);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
             Button gpx = bigButton("📤 خروجی GPX", ORANGE);
             gpx.setTextSize(13);
             gpx.setOnClickListener(v -> shareGpx(routeId));
@@ -850,9 +853,7 @@ public class MainActivity extends Activity {
                         db.deleteRoute(routeId); toast("مسیر حذف شد"); showTab();
                     })
                     .setNegativeButton("نه", null).show());
-            row.addView(gpx, new LinearLayout.LayoutParams(0, -2, 1));
-            row.addView(del, new LinearLayout.LayoutParams(0, -2, 1));
-            rc.addView(row);
+            rc.addView(pairRow(gpx, del));
             rc.addView(caption("دکمه مسیر نقشه‌اش را باز می‌کند و برای نقشه، تصویر از "
                     + "OpenStreetMap گرفته می‌شود. خروجی GPX فایل مسیر دقیق را به هرجا "
                     + "خودت بفرستی می‌برد؛ حذف، مسیر و نقطه‌هایش را از گوشی پاک می‌کند."));
@@ -873,15 +874,11 @@ public class MainActivity extends Activity {
         box.addView(routePhoto, new LinearLayout.LayoutParams(-1, dp(90)));
         RouteMapView map = new RouteMapView(this, pts, theme);
         box.addView(map, new LinearLayout.LayoutParams(-1, dp(420)));
-        LinearLayout zoomRow = new LinearLayout(this);
-        zoomRow.setOrientation(LinearLayout.HORIZONTAL);
         Button zin = bigButton("➕ بزرگ‌تر", TEAL);
         zin.setOnClickListener(v -> map.zoomBy(1));
         Button zout = bigButton("➖ کوچک‌تر", ORANGE);
         zout.setOnClickListener(v -> map.zoomBy(-1));
-        zoomRow.addView(zin, new LinearLayout.LayoutParams(0, -2, 1));
-        zoomRow.addView(zout, new LinearLayout.LayoutParams(0, -2, 1));
-        box.addView(zoomRow);
+        box.addView(pairRow(zin, zout));
         box.addView(caption("بزرگ و کوچک کردن نقشه ممکن است تصویر نقشه تازه‌ای از "
                 + "OpenStreetMap بگیرد؛ تصویرها روی گوشی ذخیره می‌شوند تا آفلاین هم دیده شوند."));
         TextView info = tv("مسافت GPS: " + fmtDist(Route.distanceM(pts) / 1000.0, 2)
@@ -1017,9 +1014,10 @@ public class MainActivity extends Activity {
         row.addView(statCard("👟 قدم", Fa.num(totalSteps)), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(statCard("🔥 کالری", Fa.num(profile.calories(totalSteps), 0)),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(statCard("📏 مسافت (" + distUnitFa() + ")",
+        row.addView(statCard("📏 مسافت",
                         Fa.num(distanceMile() ? Plan.kmToMile(profile.distanceKm(totalSteps))
-                                : profile.distanceKm(totalSteps), 1)),
+                                : profile.distanceKm(totalSteps), 1)
+                                + " " + distUnitFa()),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row);
         content.addView(tv(summary, 13, TEAL_DARK, false));
@@ -1058,17 +1056,13 @@ public class MainActivity extends Activity {
         card.addView(tv("📏 برای محاسبه طول قدم و کالری استفاده می‌شود.", 12, MUTED, false));
 
         final boolean[] male = {profile.male};
-        LinearLayout genderRow = new LinearLayout(this);
-        genderRow.setOrientation(LinearLayout.HORIZONTAL);
         Button bMale = segButton("👨 مرد", male[0]);
         Button bFemale = segButton("👩 زن", !male[0]);
         bMale.setOnClickListener(v -> { male[0] = true; refreshSeg(bMale, bFemale, true);
             toast("جنسیت: مرد انتخاب شد"); });
         bFemale.setOnClickListener(v -> { male[0] = false; refreshSeg(bMale, bFemale, false);
             toast("جنسیت: زن انتخاب شد"); });
-        genderRow.addView(bMale, new LinearLayout.LayoutParams(0, -2, 1));
-        genderRow.addView(bFemale, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(genderRow);
+        card.addView(pairRow(bMale, bFemale));
         card.addView(caption("جنسیت فقط برای تخمین طول قدم و کالری و انتخاب پوسته "
                 + "پیش‌فرض است و فقط روی گوشی می‌ماند؛ پوسته را همیشه از تنظیمات "
                 + "می‌توانی خودت عوض کنی."));
@@ -1210,8 +1204,8 @@ public class MainActivity extends Activity {
     private void refreshSegStyle(Button b, boolean selected) {
         b.setBackground(selected ? pillBg(CORAL) : pillBg(PINK_SOFT));
         b.setTextColor(selected ? onColor(CORAL) : CORAL);
-        b.setSingleLine(true);
-        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setSingleLine(false); // wraps to 2 lines at large font, no truncation
+        b.setMaxLines(2);
         b.setMinHeight(dp(50));
         b.setMinWidth(0); b.setMinimumWidth(0);
         b.setIncludeFontPadding(false);
@@ -1296,8 +1290,19 @@ public class MainActivity extends Activity {
         sectionBodies.add(body);
         sectionTitles.add(title);
         header.setOnClickListener(v -> {
-            openSettingsSection = title.equals(openSettingsSection) ? null : title;
+            boolean opening = !title.equals(openSettingsSection);
+            openSettingsSection = opening ? title : null;
             refreshSettingsSections();
+            if (opening) {
+                // The section may open below the visible area (bottom
+                // sections especially): scroll its header to the top of
+                // the viewport so the user sees it opened (v0.1.17).
+                body.setAlpha(0f);
+                body.animate().alpha(1f).setDuration(250).start();
+                if (scrollView != null) scrollView.post(() ->
+                        scrollView.smoothScrollTo(0,
+                                Features.sectionScrollTarget(header.getTop(), dp(8))));
+            }
         });
         content.addView(header);
         content.addView(body);
@@ -2259,9 +2264,34 @@ public class MainActivity extends Activity {
 
     /** Shrink text to fit its box instead of spilling (API 26+; older
      *  phones keep the base size, already chosen to fit). */
+    private float fontScale() {
+        return getResources().getConfiguration().fontScale;
+    }
+
+    /** Two buttons side by side, stacked vertically at large system font
+     *  so neither label truncates (v0.1.17). */
+    private LinearLayout pairRow(Button a, Button b) {
+        LinearLayout row = new LinearLayout(this);
+        boolean stack = Features.stackButtons(fontScale());
+        row.setOrientation(stack ? LinearLayout.VERTICAL
+                : LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams pa = stack
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams pb = stack
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1);
+        pa.setMargins(dp(4), dp(4), dp(4), dp(4));
+        pb.setMargins(dp(4), dp(4), dp(4), dp(4));
+        row.addView(a, pa);
+        row.addView(b, pb);
+        return row;
+    }
+
     private void autoFit(TextView v, int minSp, int maxSp) {
         if (Build.VERSION.SDK_INT >= 26)
-            v.setAutoSizeTextTypeUniformWithConfiguration(minSp, maxSp, 1,
+            v.setAutoSizeTextTypeUniformWithConfiguration(
+                    Features.autoFitMinSp(minSp, fontScale()), maxSp, 1,
                     android.util.TypedValue.COMPLEX_UNIT_SP);
     }
 
@@ -2284,11 +2314,11 @@ public class MainActivity extends Activity {
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setIncludeFontPadding(false);
-        autoFit(v, 11, 19);
+        autoFit(v, 10, 19);
         TextView l = tv(label, 11, MUTED, false);
         l.setGravity(Gravity.CENTER);
-        l.setSingleLine(true);
-        l.setEllipsize(TextUtils.TruncateAt.END);
+        l.setSingleLine(false); // label wraps to 2 lines, never «…» (v0.1.17)
+        l.setMaxLines(2);
         l.setIncludeFontPadding(false);
         autoFit(l, 9, 11);
         c.addView(v); c.addView(l);
@@ -2340,8 +2370,8 @@ public class MainActivity extends Activity {
         b.setStateListAnimator(null);
         b.setLetterSpacing(0.01f);
         b.setGravity(Gravity.CENTER);
-        b.setSingleLine(true);
-        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setSingleLine(false); // wraps at large system font, no truncation
+        b.setMaxLines(3);
         b.setMinHeight(dp(56));
         b.setPadding(dp(14), dp(12), dp(14), dp(12));
         autoFit(b, 12, 16);
@@ -2411,6 +2441,8 @@ public class MainActivity extends Activity {
         e.setTypeface(font);
         e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
                 | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setSingleLine(false); // long Persian hints wrap instead of clipping
+        e.setMaxLines(2);
         e.setPadding(dp(12), dp(10), dp(12), dp(10));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
