@@ -4,10 +4,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Auto-update against GitHub Releases.
- * NOTE: updates only work once the repo below exists with a published release
- * that has an .apk asset. Until then checks fail gracefully (Persian message,
- * no crash). Change OWNER/REPO here if the repo lands under another name.
+ * Auto-update against GitHub Releases of the public sabkhone/pedometer repo
+ * (created + first release published 2026-12-27, so checks are live).
+ * Silent check on launch + manual button; failures show a Persian message,
+ * never crash. Keep CURRENT_VERSION in sync with AndroidManifest versionName.
  */
 public final class UpdateChecker {
     private UpdateChecker() {}
@@ -15,6 +15,7 @@ public final class UpdateChecker {
     // ====== تنظیم مخزن به‌روزرسانی (تنها جای تغییر) ======
     public static final String GITHUB_OWNER = "sabkhone";
     public static final String GITHUB_REPO = "pedometer";
+    public static final String CURRENT_VERSION = "0.1.1";
     // =====================================================
 
     public static String latestReleaseUrl() {

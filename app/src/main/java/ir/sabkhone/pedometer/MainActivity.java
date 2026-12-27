@@ -18,7 +18,9 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.provider.Settings;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,12 +48,16 @@ public class MainActivity extends Activity {
     private int tab = 0; // 0 home, 1 reports, 2 profile, 3 settings
     private int reportMode = 0; // 0 daily(7d), 1 weekly summary, 2 monthly
 
-    private static final int TEAL = Color.parseColor("#00897B");
-    private static final int TEAL_DARK = Color.parseColor("#004D40");
-    private static final int ORANGE = Color.parseColor("#FB8C00");
-    private static final int BG = Color.parseColor("#F4FAF9");
+    // cute pastel palette («عروسک» look)
+    private static final int TEAL = Color.parseColor("#2FBFA5");       // mint
+    private static final int TEAL_DARK = Color.parseColor("#4A2C3A");  // plum text
+    private static final int ORANGE = Color.parseColor("#FF9E57");     // peach
+    private static final int CORAL = Color.parseColor("#FF7A93");
+    private static final int BG = Color.parseColor("#FFF7F0");         // cream
     private static final int CARD = Color.WHITE;
-    private static final int MUTED = Color.parseColor("#607D8B");
+    private static final int MUTED = Color.parseColor("#9A7B8C");
+    private static final int PINK_SOFT = Color.parseColor("#FFE3E8");
+    private static final int MINT_SOFT = Color.parseColor("#DFF6F0");
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -96,15 +102,24 @@ public class MainActivity extends Activity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(dp(20), dp(18), dp(20), dp(14));
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(10), dp(20), dp(10));
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{TEAL_DARK, TEAL});
+                new int[]{CORAL, ORANGE});
+        float hr = dp(28);
+        g.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
         header.setBackground(g);
-        TextView title = tv("👟 قدم‌شمار", 24, Color.WHITE, true);
-        TextView sub = tv("قدم‌هایت را بشمار، کالری بسوزان", 13, Color.parseColor("#B2DFDB"), false);
-        header.addView(title);
-        header.addView(sub);
+        MascotView mascot = new MascotView(this);
+        mascot.mood = 1;
+        header.addView(mascot, new LinearLayout.LayoutParams(dp(76), dp(76)));
+        LinearLayout headerText = new LinearLayout(this);
+        headerText.setOrientation(LinearLayout.VERTICAL);
+        headerText.setPadding(dp(6), 0, 0, 0);
+        headerText.addView(tv("👟 قدم‌شمار", 26, Color.WHITE, true));
+        headerText.addView(tv("قدم‌هایت را بشمار، کالری بسوزان 🌸", 13,
+                Color.parseColor("#FFF1E6"), false));
+        header.addView(headerText);
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
@@ -116,7 +131,7 @@ public class MainActivity extends Activity {
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setBackgroundColor(Color.WHITE);
+        nav.setBackgroundColor(Color.parseColor("#FFFDFB"));
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
         String[] labels = {"🏠 خانه", "📊 گزارش", "👤 پروفایل", "⚙️ تنظیمات"};
         for (int i = 0; i < labels.length; i++) {
@@ -126,8 +141,13 @@ public class MainActivity extends Activity {
             b.setTypeface(font);
             b.setTextSize(13);
             b.setAllCaps(false);
-            b.setBackgroundColor(Color.TRANSPARENT);
-            b.setTextColor(i == tab ? TEAL : MUTED);
+            if (i == tab) {
+                GradientDrawable pill = new GradientDrawable();
+                pill.setCornerRadius(dp(20));
+                pill.setColor(PINK_SOFT);
+                b.setBackground(pill);
+            } else b.setBackgroundColor(Color.TRANSPARENT);
+            b.setTextColor(i == tab ? CORAL : MUTED);
             b.setOnClickListener(v -> { tab = idx; buildShell(); });
             nav.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
@@ -150,6 +170,17 @@ public class MainActivity extends Activity {
         long steps = db.stepsOn(today);
 
         LinearLayout card = card();
+        MascotView mascot = new MascotView(this);
+        mascot.mood = steps >= 10000 ? 2 : (steps > 0 ? 1 : 0);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(120), dp(120));
+        mp.gravity = Gravity.CENTER_HORIZONTAL;
+        card.addView(mascot, mp);
+        TextView cheer = tv(steps >= 10000 ? "آفرین! امروز به هدف رسیدی 🎉"
+                : steps >= 5000 ? "نصف راه را رفتی، ادامه بده 💪"
+                : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو 🌸"
+                : "هنوز قدمی ثبت نشده؛ شروع شمارش را بزن 👟", 15, TEAL_DARK, true);
+        cheer.setGravity(Gravity.CENTER);
+        card.addView(cheer);
         RingView ring = new RingView(this);
         ring.font = fontBold;
         ring.steps = steps;
@@ -160,21 +191,27 @@ public class MainActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(statCard("🔥 کالری سوخته", Fa.num(profile.calories(steps), 0) + " کالری"),
+        row.addView(statCard("🔥 کالری سوخته", Fa.num(profile.calories(steps), 0) + " کالری",
+                        Color.parseColor("#FFF0E2")),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(statCard("📏 مسافت", Fa.num(profile.distanceKm(steps), 2) + " کیلومتر"),
+        row.addView(statCard("📏 مسافت", Fa.num(profile.distanceKm(steps), 2) + " کیلومتر",
+                        MINT_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row);
 
         boolean sensor = StepService.hasStepSensor(this);
         LinearLayout modeCard = card();
+        int sens = StepService.savedSensitivity(this);
         modeCard.addView(tv(sensor
                 ? "حالت شمارش: سنسور قدم‌شمار گوشی ✅"
-                : "حالت شمارش: شتاب‌سنج (این گوشی سنسور قدم‌شمار ندارد؛ دقت تقریبی است)", 13, TEAL_DARK, false));
+                : "حالت شمارش: شتاب‌سنج (این گوشی سنسور قدم‌شمار ندارد؛ دقت تقریبی است)"
+                        + "\nحساسیت تشخیص قدم: " + StepDetector.labelFa(sens)
+                        + " (" + Fa.num(sens) + " از " + Fa.num(10) + ") — از تنظیمات قابل تغییر است",
+                13, TEAL_DARK, false));
         content.addView(modeCard);
 
         Button toggle = bigButton(StepService.running ? "⏸ توقف شمارش" : "▶ شروع شمارش",
-                StepService.running ? ORANGE : TEAL);
+                StepService.running ? ORANGE : CORAL);
         toggle.setOnClickListener(v -> {
             if (StepService.running) {
                 startService(new Intent(this, StepService.class).setAction(StepService.ACTION_PAUSE));
@@ -227,10 +264,10 @@ public class MainActivity extends Activity {
             final int idx = i;
             Button b = new Button(this);
             b.setText(modes[i]); b.setTypeface(font); b.setAllCaps(false); b.setTextSize(13);
-            b.setTextColor(i == reportMode ? Color.WHITE : TEAL_DARK);
+            b.setTextColor(i == reportMode ? Color.WHITE : CORAL);
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(20));
-            bg.setColor(i == reportMode ? TEAL : Color.parseColor("#E0F2F1"));
+            bg.setColor(i == reportMode ? CORAL : PINK_SOFT);
             b.setBackground(bg);
             b.setOnClickListener(v -> { reportMode = idx; showTab(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -311,7 +348,7 @@ public class MainActivity extends Activity {
         EditText age = input("سن", Fa.num(profile.age));
         card.addView(height); card.addView(weight); card.addView(age);
 
-        Button save = bigButton("💾 ذخیره مشخصات", TEAL);
+        Button save = bigButton("💾 ذخیره مشخصات", CORAL);
         save.setOnClickListener(v -> {
             Profile p = new Profile(male[0],
                     Fa.parse(height.getText().toString(), 0),
@@ -345,13 +382,57 @@ public class MainActivity extends Activity {
     private void refreshSegStyle(Button b, boolean selected) {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(20));
-        bg.setColor(selected ? TEAL : Color.parseColor("#E0F2F1"));
+        bg.setColor(selected ? CORAL : PINK_SOFT);
         b.setBackground(bg);
-        b.setTextColor(selected ? Color.WHITE : TEAL_DARK);
+        b.setTextColor(selected ? Color.WHITE : CORAL);
     }
 
     // ---------- settings: backup, google, update ----------
     private void showSettings() {
+        // --- sensitivity (default high, manually adjustable) ---
+        LinearLayout sCard = card();
+        sCard.addView(tv("🎚️ حساسیت تشخیص قدم", 18, TEAL_DARK, true));
+        final int curSens = StepService.savedSensitivity(this);
+        final TextView sensLabel = tv("حساسیت: " + StepDetector.labelFa(curSens)
+                + " (" + Fa.num(curSens) + " از " + Fa.num(10) + ")", 15, CORAL, true);
+        sCard.addView(sensLabel);
+        SeekBar seek = new SeekBar(this);
+        seek.setMax(StepDetector.MAX_LEVEL - StepDetector.MIN_LEVEL);
+        seek.setProgress(curSens - StepDetector.MIN_LEVEL);
+        seek.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int level = progress + StepDetector.MIN_LEVEL;
+                sensLabel.setText("حساسیت: " + StepDetector.labelFa(level)
+                        + " (" + Fa.num(level) + " از " + Fa.num(10) + ")");
+                if (!fromUser) return;
+                StepService.saveSensitivity(MainActivity.this, level);
+                if (StepService.running) // apply live while counting
+                    startService(new Intent(MainActivity.this, StepService.class)
+                            .setAction(StepService.ACTION_SENSITIVITY)
+                            .putExtra(StepService.EXTRA_LEVEL, level));
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                toast("حساسیت ذخیره شد: "
+                        + StepDetector.labelFa(bar.getProgress() + StepDetector.MIN_LEVEL));
+            }
+        });
+        sCard.addView(seek);
+        LinearLayout ends = new LinearLayout(this);
+        ends.setOrientation(LinearLayout.HORIZONTAL);
+        TextView lo = tv("خیلی کم", 11, MUTED, false);
+        TextView hi = tv("خیلی زیاد", 11, MUTED, false);
+        hi.setGravity(Gravity.END);
+        ends.addView(lo, new LinearLayout.LayoutParams(0, -2, 1));
+        ends.addView(hi, new LinearLayout.LayoutParams(0, -2, 1));
+        sCard.addView(ends);
+        sCard.addView(tv("پیش‌فرض «زیاد» است تا قدم‌های آرام هم شمرده شوند. اگر حرکت‌های "
+                + "غیرقدم (مثل تکان خوردن گوشی در جیب) هم شمرده شد، حساسیت را کمتر کن؛ "
+                + "اگر قدم‌هایت جا می‌افتد، بیشترش کن. تغییر همان لحظه اعمال و ذخیره می‌شود. "
+                + "این تنظیم فقط حالت شتاب‌سنج را تغییر می‌دهد.", 12, MUTED, false));
+        content.addView(sCard);
+
         LinearLayout card = card();
         card.addView(tv("پشتیبان‌گیری", 18, TEAL_DARK, true));
         card.addView(tv("آمار روی گوشی ذخیره است. فقط وقتی دکمه پشتیبان را بزنی فایل ساخته می‌شود.",
@@ -377,6 +458,7 @@ public class MainActivity extends Activity {
 
         LinearLayout gCard = card();
         gCard.addView(tv("گوگل", 18, TEAL_DARK, true));
+        gCard.addView(tv(GoogleAuth.explanationFa(), 12, MUTED, false));
         Button signIn = bigButton("🔐 ورود با گوگل", Color.parseColor("#4285F4"));
         signIn.setOnClickListener(v -> {
             if (!GoogleAuth.isConfigured()) showInfo("ورود با گوگل", GoogleAuth.activationStepsFa());
@@ -399,7 +481,8 @@ public class MainActivity extends Activity {
         Button upd = bigButton("🔄 بررسی به‌روزرسانی", TEAL_DARK);
         upd.setOnClickListener(v -> checkUpdate(true));
         uCard.addView(upd);
-        uCard.addView(tv("نسخه ۰٫۱٫۰ • ساخته sabkhone / pouriasoft", 12, MUTED, false));
+        uCard.addView(tv("نسخه " + Fa.digits(UpdateChecker.CURRENT_VERSION)
+                + " • ساخته sabkhone / pouriasoft", 12, MUTED, false));
         content.addView(uCard);
     }
 
@@ -471,7 +554,7 @@ public class MainActivity extends Activity {
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line);
                 UpdateChecker.Release rel = UpdateChecker.parseReleaseJson(sb.toString());
-                if (rel != null && UpdateChecker.compareVersions(rel.tag, "0.1.0") > 0
+                if (rel != null && UpdateChecker.compareVersions(rel.tag, UpdateChecker.CURRENT_VERSION) > 0
                         && rel.apkUrl != null) {
                     ui.post(() -> new AlertDialog.Builder(this)
                             .setTitle("نسخه جدید: " + Fa.digits(rel.tag))
@@ -497,21 +580,41 @@ public class MainActivity extends Activity {
                 File out = new File(dir, "pedometer-update.apk");
                 HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
                 c.setRequestProperty("User-Agent", "pedometer-android");
+                c.setConnectTimeout(10000); c.setReadTimeout(30000);
+                if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
                 try (InputStream is = c.getInputStream();
                      FileOutputStream os = new FileOutputStream(out)) {
                     byte[] buf = new byte[8192];
                     int n;
                     while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
                 }
-                Uri uri = SimpleFileProvider.uriFor("pedometer-update.apk");
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setDataAndType(uri, "application/vnd.android.package-archive");
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                ui.post(() -> startActivity(i));
+                if (out.length() < 10000) throw new Exception("download too small");
+                ui.post(() -> installApk(out));
             } catch (Exception e) {
                 ui.post(() -> toast("دانلود به‌روزرسانی ناموفق بود"));
             }
         }).start();
+    }
+
+    private void installApk(File apk) {
+        // Android 8+: user must allow this app to install packages once
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("اجازه نصب لازم است")
+                    .setMessage("نسخه جدید دانلود شد. برای نصبش، یک بار اجازه «نصب برنامه» "
+                            + "را به قدم‌شمار بده و بعد دوباره دکمه بررسی به‌روزرسانی را بزن.")
+                    .setPositiveButton("رفتن به تنظیمات", (d, w) -> startActivity(
+                            new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName()))))
+                    .setNegativeButton("بعداً", null)
+                    .show();
+            return;
+        }
+        Uri uri = SimpleFileProvider.uriFor(apk.getName());
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(uri, "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
     }
 
     // ---------- ui helpers ----------
@@ -530,12 +633,13 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setPadding(dp(18), dp(16), dp(18), dp(16));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
+        bg.setCornerRadius(dp(26));
         bg.setColor(CARD);
+        bg.setStroke(dp(1), PINK_SOFT);
         c.setBackground(bg);
-        c.setElevation(dp(2));
+        c.setElevation(dp(3));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(6), 0, dp(6));
         c.setLayoutParams(lp);
@@ -543,7 +647,15 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout statCard(String label, String value) {
+        return statCard(label, value, CARD);
+    }
+
+    private LinearLayout statCard(String label, String value, int tint) {
         LinearLayout c = card();
+        GradientDrawable tintBg = new GradientDrawable();
+        tintBg.setCornerRadius(dp(26));
+        tintBg.setColor(tint);
+        c.setBackground(tintBg);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         TextView v = tv(value, 20, TEAL_DARK, true);
         v.setGravity(Gravity.CENTER);
@@ -563,15 +675,23 @@ public class MainActivity extends Activity {
         b.setTextSize(16);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(24));
-        bg.setColor(color);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, lighten(color)});
+        bg.setCornerRadius(dp(28));
         b.setBackground(bg);
+        b.setElevation(dp(3));
         b.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(8), 0, dp(8));
         b.setLayoutParams(lp);
         return b;
+    }
+
+    private static int lighten(int color) {
+        int r = Math.min(255, (int) (Color.red(color) * 1.18f) + 18);
+        int g = Math.min(255, (int) (Color.green(color) * 1.18f) + 18);
+        int b = Math.min(255, (int) (Color.blue(color) * 1.18f) + 18);
+        return Color.rgb(r, g, b);
     }
 
     private EditText input(String hint, String value) {
@@ -583,9 +703,11 @@ public class MainActivity extends Activity {
                 | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         e.setPadding(dp(12), dp(10), dp(12), dp(10));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor(Color.parseColor("#E0F2F1"));
+        bg.setCornerRadius(dp(18));
+        bg.setColor(BG);
+        bg.setStroke(dp(1), PINK_SOFT);
         e.setBackground(bg);
+        e.setTextColor(TEAL_DARK);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(6), 0, dp(6));
         e.setLayoutParams(lp);

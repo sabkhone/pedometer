@@ -24,6 +24,9 @@ import android.os.IBinder;
 public class StepService extends Service implements SensorEventListener {
     public static final String ACTION_START = "ir.sabkhone.pedometer.START";
     public static final String ACTION_PAUSE = "ir.sabkhone.pedometer.PAUSE";
+    public static final String ACTION_SENSITIVITY = "ir.sabkhone.pedometer.SENSITIVITY";
+    public static final String EXTRA_LEVEL = "level";
+    private static final String PREF_SENSITIVITY = "sensitivity";
     public static volatile boolean running = false;
     public static volatile boolean usingStepSensor = false;
     public static volatile long todaySteps = 0;
@@ -33,6 +36,17 @@ public class StepService extends Service implements SensorEventListener {
     private final StepDetector detector = new StepDetector();
     private float lastCounter = -1;
     private long currentDay = -1;
+
+    /** Saved sensitivity level (1..10), default high (زیاد). */
+    public static int savedSensitivity(Context ctx) {
+        return StepDetector.clampLevel(ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getInt(PREF_SENSITIVITY, StepDetector.DEFAULT_LEVEL));
+    }
+
+    public static void saveSensitivity(Context ctx, int level) {
+        ctx.getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                .putInt(PREF_SENSITIVITY, StepDetector.clampLevel(level)).apply();
+    }
 
     public static boolean hasStepSensor(Context ctx) {
         SensorManager m = (SensorManager) ctx.getSystemService(SENSOR_SERVICE);
@@ -45,12 +59,18 @@ public class StepService extends Service implements SensorEventListener {
         Sensor step = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
         usingStepSensor = step != null;
         sensor = usingStepSensor ? step : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        detector.setSensitivity(savedSensitivity(this));
         currentDay = Stats.todayEpochDay();
         todaySteps = Db.get(this).stepsOn(currentDay);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
+        if (ACTION_SENSITIVITY.equals(action)) {
+            // live-apply while counting; also persisted by the settings UI
+            detector.setSensitivity(intent.getIntExtra(EXTRA_LEVEL, savedSensitivity(this)));
+            return START_STICKY;
+        }
         if (ACTION_PAUSE.equals(action)) {
             stopCounting();
             stopSelf();
@@ -58,6 +78,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         startForeground(1, buildNotification());
         if (!running && sensor != null) {
+            detector.setSensitivity(savedSensitivity(this));
             detector.reset();
             lastCounter = -1;
             sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME);

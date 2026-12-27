@@ -10,9 +10,9 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="👟 قدم‌های امروز"
+        android:text="🌸 قدم‌های امروز"
         android:textSize="13sp"
-        android:textColor="#B2DFDB" />
+        android:textColor="#FFF1E6" />
     <TextView
         android:id="@+id/widget_steps"
         android:layout_width="wrap_content"
@@ -27,5 +27,5 @@
         android:layout_height="wrap_content"
         android:text="۰ کالری"
         android:textSize="13sp"
-        android:textColor="#E0F2F1" />
+        android:textColor="#FFF7F0" />
 </LinearLayout>

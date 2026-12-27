@@ -36,8 +36,19 @@ public final class GoogleAuth {
 
     public static boolean isConfigured() { return CLIENT_ID != null && !CLIENT_ID.isEmpty(); }
 
+    /** Plain-language explanation shown in settings (Pouria asked what
+     *  Google sign-in even means / whether it asks many questions). */
+    public static String explanationFa() {
+        return "ورود با گوگل یعنی برنامه از خود گوگل می‌پرسد «این کاربر کیست؟»؛ "
+                + "فقط حسابت را از فهرست انتخاب می‌کنی و اجازه می‌دهی فایل پشتیبان "
+                + "در گوگل‌درایو خودت ذخیره شود. رمزت را داخل برنامه نمی‌نویسی و "
+                + "برنامه رمزت را نمی‌بیند. کاملاً اختیاری است؛ بدون آن هم قدم‌شمار "
+                + "و پشتیبان فایلی روی گوشی کار می‌کنند.";
+    }
+
     public static String activationStepsFa() {
-        return "ورود با گوگل هنوز فعال نیست.\n\n"
+        return explanationFa() + "\n\n"
+                + "ورود با گوگل هنوز فعال نیست.\n\n"
                 + "برای فعال شدنش باید این برنامه در کنسول گوگل کلاود صاحبش ثبت شود:\n"
                 + "۱) ساخت پروژه و فعال‌کردن Drive API\n"
                 + "۲) ساخت OAuth Client از نوع Android با پکیج ir.sabkhone.pedometer و اثر انگشت SHA-1 کلید امضا\n"
