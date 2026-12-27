@@ -107,10 +107,14 @@ public class MainActivity extends Activity {
             fontBold = Typeface.createFromAsset(getAssets(), "fonts/Vazirmatn-Bold.ttf");
         } catch (Exception e) { font = Typeface.DEFAULT; fontBold = Typeface.DEFAULT_BOLD; }
         handleOAuthRedirect(getIntent());
+        // Fresh install: profile is null until the user saves it. Defaults
+        // MUST be set before buildShell(), because buildShell() immediately
+        // renders a tab and every tab dereferences profile (v0.1.9 crash:
+        // buildShell ran first, showHome hit profile.calories() on null).
+        if (profile == null) { profile = Profile.defaults(); tab = 3; }
         buildShell();
-        if (profile == null) { profile = Profile.defaults(); tab = 3; showTab(); }
         checkUpdateSilently();
-        showSplash();
+        try { showSplash(); } catch (Exception ignored) { /* splash is decorative */ }
     }
 
     @Override protected void onNewIntent(Intent intent) {

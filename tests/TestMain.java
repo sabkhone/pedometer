@@ -27,6 +27,23 @@ public class TestMain {
         check("valid profile", m.isValid());
         check("invalid height", !new Profile(true, 30, 75, 35).isValid());
         check("invalid age", !new Profile(true, 175, 75, 200).isValid());
+        // v0.1.9 launch crash regression: fresh install profile is null, so
+        // onCreate must set defaults BEFORE buildShell() renders a tab.
+        check("defaults valid for first launch", Profile.defaults().isValid());
+        check("defaults calories safe", Profile.defaults().calories(0) == 0);
+        try {
+            String main = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            int onCreate = main.indexOf("protected void onCreate");
+            int defaultsAt = main.indexOf("profile = Profile.defaults()", onCreate);
+            int shellAt = main.indexOf("buildShell();", onCreate);
+            check("defaults set before buildShell in onCreate",
+                    onCreate >= 0 && defaultsAt > onCreate && shellAt > defaultsAt);
+        } catch (Exception e) {
+            check("defaults set before buildShell in onCreate", false);
+        }
 
         // --- dates ---
         check("epoch 1970", Stats.epochDay(1970, 1, 1) == 0);
@@ -170,7 +187,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.9", UpdateChecker.CURRENT_VERSION.equals("0.1.9"));
+        check("current version 0.1.10", UpdateChecker.CURRENT_VERSION.equals("0.1.10"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -187,8 +204,8 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.9", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.10", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.10", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.11", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
