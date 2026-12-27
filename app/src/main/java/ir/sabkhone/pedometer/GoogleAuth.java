@@ -46,15 +46,14 @@ public final class GoogleAuth {
                 + "و پشتیبان فایلی روی گوشی کار می‌کنند.";
     }
 
+    /** Shown to the end user when sign-in is not yet active. Developer
+     *  registration steps live in the class comment above and the README,
+     *  never in the app UI (Pouria, 2026-12-27). */
     public static String activationStepsFa() {
         return explanationFa() + "\n\n"
-                + "ورود با گوگل هنوز فعال نیست.\n\n"
-                + "برای فعال شدنش باید این برنامه در کنسول گوگل کلاود صاحبش ثبت شود:\n"
-                + "۱) ساخت پروژه و فعال‌کردن Drive API\n"
-                + "۲) ساخت OAuth Client از نوع Android با پکیج ir.sabkhone.pedometer و اثر انگشت SHA-1 کلید امضا\n"
-                + "۳) گذاشتن Client ID در کد برنامه\n\n"
-                + "تا آن موقع برنامه بدون گوگل کامل کار می‌کند و پشتیبان‌گیری روی فایل (دکمه پشتیبان) فعال است. "
-                + "بعد از فعال‌سازی، دکمه پشتیبان در گوگل‌درایو نسخه را در پوشه خصوصی خود برنامه (appDataFolder) می‌گذارد.";
+                + "ورود با گوگل در این نسخه هنوز فعال نیست و به‌زودی اضافه می‌شود.\n\n"
+                + "تا آن موقع برنامه بدون گوگل کامل کار می‌کند و پشتیبان‌گیری روی "
+                + "فایل (دکمه پشتیبان) همین حالا فعال است.";
     }
 
     /** Launch browser-based Google sign-in (only when configured). */

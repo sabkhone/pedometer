@@ -187,7 +187,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.10", UpdateChecker.CURRENT_VERSION.equals("0.1.10"));
+        check("current version 0.1.11", UpdateChecker.CURRENT_VERSION.equals("0.1.11"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -204,8 +204,11 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.10", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.11", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.11", UpdateChecker.CURRENT_VERSION));
+        check("google user text has no cloud console jargon",
+                !GoogleAuth.activationStepsFa().contains("کنسول")
+                        && !GoogleAuth.activationStepsFa().contains("Client ID"));
+        check("next release newer", UpdateChecker.isNewer("v0.1.12", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"

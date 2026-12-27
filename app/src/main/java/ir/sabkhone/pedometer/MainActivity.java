@@ -1473,7 +1473,7 @@ public class MainActivity extends Activity {
         gCard.addView(caption("در این نسخه فعال نیست؛ پشتیبان فایلی روی گوشی همین حالا "
                 + "کار می‌کند و فایل دست خودت می‌ماند."));
         if (!GoogleAuth.isConfigured())
-            gCard.addView(tv("ورود گوگل هنوز فعال نیست (ثبت برنامه در کنسول گوگل لازم است)؛ "
+            gCard.addView(tv("ورود گوگل در این نسخه هنوز فعال نیست و به‌زودی اضافه می‌شود؛ "
                     + "برنامه بدون آن کامل کار می‌کند.", 12, MUTED, false));
         content.addView(gCard);
 
