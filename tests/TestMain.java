@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.20", UpdateChecker.CURRENT_VERSION.equals("0.1.20"));
+        check("current version 0.1.21", UpdateChecker.CURRENT_VERSION.equals("0.1.21"));
         // v0.1.20: widget bitmap budget (RemoteViews parcels to launcher)
         check("widget bitmap bytes math", WidgetBudget.bitmapBytes(100, 50) == 20000L);
         check("widget bitmaps within budget", WidgetBudget.bitmapsWithinBudget());
@@ -276,7 +276,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.20", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.21", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -319,7 +319,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.21", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.22", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -479,6 +479,61 @@ public class TestMain {
         // after reset today=0 with lastCounter=5000: next readings add from 0
         long afterReset = 0 + Features.counterDelta(5000, 5003);
         check("steps after reset count from zero", afterReset == 3);
+        // --- v0.1.21: counting session (stops-around-10 hardening) ---
+        // 100 continuous steps, one event per step: nothing caps at 10
+        CounterSession cs = new CounterSession();
+        long day0 = Stats.epochDay(2026, 12, 28);
+        cs.begin(day0, -1, -1, false);
+        long total = cs.onValue(day0, 5000); // first reading baselines
+        for (int i = 1; i <= 100; i++) total += cs.onValue(day0, 5000 + i);
+        check("100 continuous steps counted", total == 100);
+        // batched delivery (screen off): one event, big delta
+        check("batched delta counted whole", cs.onValue(day0, 5250) == 150);
+        // process killed mid-walk, hardware kept counting: restart with
+        // persisted baseline recovers the dead-time steps, no double count
+        float persisted = cs.baseline(); // 5250, today already has 250
+        CounterSession cs2 = new CounterSession();
+        cs2.begin(day0, persisted, day0, true);
+        check("restart recovers dead-time steps", cs2.onValue(day0, 5330) == 80);
+        check("after recovery normal delta", cs2.onValue(day0, 5331) == 1);
+        // deliberate pause: steps while paused never resurrect
+        cs2.pause();
+        check("paused session counts nothing", cs2.onValue(day0, 5400) == 0);
+        cs2.begin(day0, -1, -1, false); // manual resume re-baselines
+        check("resume first reading baselines", cs2.onValue(day0, 5400) == 0);
+        check("resume then counts", cs2.onValue(day0, 5410) == 10);
+        // recovery refused when baseline is from another day
+        CounterSession cs3 = new CounterSession();
+        cs3.begin(day0, 9000, day0 - 1, true);
+        check("stale-day baseline not recovered", cs3.onValue(day0, 9500) == 0);
+        // reset today: baseline stays, counting continues from zero
+        cs2.reset(day0);
+        check("steps after session reset", cs2.onValue(day0, 5415) == 5);
+        // reboot: counter drops, re-baseline, then count
+        check("reboot rebaselines in session", cs2.onValue(day0, 3) == 0);
+        check("counts after reboot", cs2.onValue(day0, 13) == 10);
+        // midnight while continuously counting: delta lands on new day
+        check("midnight delta to new day", cs2.onValue(day0 + 1, 20) == 7);
+        check("new day keeps counting", cs2.onValue(day0 + 1, 25) == 5);
+        // widget/notification failure must not stop counting: the sensor
+        // path persists first and guards side effects (source guard)
+        try {
+            String svc = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/StepService.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            int sensorAt = svc.indexOf("onSensorChanged");
+            int persistAt = svc.indexOf("addStepsWithBaseline", sensorAt);
+            int guardAt = svc.indexOf("catch (Throwable", persistAt);
+            check("sensor path persists then guards side effects",
+                    sensorAt >= 0 && persistAt > sensorAt && guardAt > persistAt);
+            check("deliberate stop clears recovery",
+                    svc.contains("stopCounting(true)"));
+            check("destroy keeps recovery armed",
+                    svc.contains("stopCounting(manualPause(this))"));
+        } catch (Exception e) {
+            check("sensor path persists then guards side effects", false);
+        }
         // --- v0.1.12: battery saver pause/resume ---
         check("saver on pauses counting", Features.batteryDecision(
                 true, true, true, false, false) == Features.BATTERY_PAUSE);

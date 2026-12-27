@@ -30,7 +30,8 @@ import android.widget.Toast;
 
 /** Foreground step-counting service.
  *  Uses TYPE_STEP_COUNTER when the phone has it; otherwise falls back to
- *  accelerometer step detection (Jupiter N25 has no step sensor).
+ *  accelerometer step detection. (Pouria's Jupiter N25 does have a
+ *  step sensor — verified on-device 2026-12-27.)
  *  Mode is exposed so the UI can say honestly which one is active. */
 public class StepService extends Service implements SensorEventListener {
     public static final String ACTION_START = "ir.sabkhone.pedometer.START";
@@ -58,7 +59,9 @@ public class StepService extends Service implements SensorEventListener {
     private SensorManager sm;
     private Sensor sensor;
     private final StepDetector detector = new StepDetector();
-    private float lastCounter = -1;
+    private final CounterSession session = new CounterSession();
+    private long prevBestOtherDays = 0; // cached for record checks
+    private long lastNotifMs = 0;
     private long currentDay = -1;
     private long lastStepAtMs = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -196,7 +199,7 @@ public class StepService extends Service implements SensorEventListener {
             if (!notManual)
                 prefs().edit().putBoolean(PREF_MANUAL_PAUSE, true)
                         .putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
-            stopCounting();
+            stopCounting(true);
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -208,8 +211,19 @@ public class StepService extends Service implements SensorEventListener {
         }
         if (ACTION_CHECK_BATTERY.equals(action)) {
             evaluateBattery();
-            if (!running && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
-                stopSelf();
+            if (!running && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false)) {
+                // Started only to re-check battery after the process had
+                // been killed mid-count: resume instead of dying again.
+                float[] st = Db.get(this).counterState();
+                if (st[2] == 1 && !manualPause(this) && sensor != null) {
+                    startForegroundCompat(false);
+                    beginCounting(true);
+                    running = true;
+                    lastStepAtMs = System.currentTimeMillis();
+                    prefs().edit().putBoolean("running", true).apply();
+                    scheduleAutoPauseCheck();
+                } else stopSelf();
+            }
             return START_STICKY;
         }
         // system restart after a kill (null intent) must not override a
@@ -235,14 +249,12 @@ public class StepService extends Service implements SensorEventListener {
         startForegroundCompat(wantRoute);
         if (!running && sensor != null) {
             prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
-            detector.setSensitivity(savedSensitivity(this));
-            detector.reset();
-            lastCounter = -1; // re-baseline: steps while stopped not counted
-            // explicit 20ms period, no batching latency: screen-off
-            // throttling then only lowers the rate, which the time-aware
-            // detector tolerates, instead of delivering stale bursts
-            sm.registerListener(this, sensor, 20000, 0);
-            acquireWakeLockIfNeeded();
+            // A manual tap starts fresh (steps while stopped not counted).
+            // Auto-start / sticky restart / boot recover the persisted
+            // baseline, so steps the hardware counted while the process
+            // was dead are not lost. Deliberate stops clear recoverable
+            // in Db, so recovery can never resurrect paused steps.
+            beginCounting(!manual);
             running = true;
             lastStepAtMs = System.currentTimeMillis();
             prefs().edit().putBoolean("running", true).apply();
@@ -250,6 +262,40 @@ public class StepService extends Service implements SensorEventListener {
             scheduleAutoPauseCheck();
         }
         return START_STICKY;
+    }
+
+    /** Register the sensor and begin a counting session. */
+    private void beginCounting(boolean recover) {
+        detector.setSensitivity(savedSensitivity(this));
+        detector.reset();
+        float[] st = Db.get(this).counterState();
+        session.begin(Stats.todayEpochDay(), st[0], (long) st[1],
+                recover && st[2] == 1 && !manualPause(this));
+        if (!session.wasRecovered())
+            Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false);
+        currentDay = Stats.todayEpochDay();
+        todaySteps = Db.get(this).stepsOn(currentDay);
+        refreshPrevBest();
+        // Step counter: normal delay is plenty (one event per step, and
+        // it is a wake-up sensor, so screen-off delivery is by design).
+        // Accelerometer: explicit 20ms, no batching latency, so screen-off
+        // throttling only lowers the rate, which the time-aware detector
+        // tolerates, instead of delivering stale bursts.
+        boolean ok = usingStepSensor
+                ? sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 0)
+                : sm.registerListener(this, sensor, 20000, 0);
+        if (!ok) // some OEMs reject exotic periods; plain normal delay next
+            ok = sm.registerListener(this, sensor,
+                    SensorManager.SENSOR_DELAY_NORMAL);
+        if (!ok) toastFa("سنسور قدم‌شمار پاسخ نداد؛ شمارش شروع نشد");
+        acquireWakeLockIfNeeded();
+    }
+
+    private void refreshPrevBest() {
+        long best = 0;
+        for (java.util.Map.Entry<Long, Long> en : Db.get(this).allDays().entrySet())
+            if (en.getKey() != currentDay) best = Math.max(best, en.getValue());
+        prevBestOtherDays = best;
     }
 
     private void startForegroundCompat(boolean wantRoute) {
@@ -313,6 +359,8 @@ public class StepService extends Service implements SensorEventListener {
         stopRouteRecording(); // route ends here; a new one starts next count
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         if (sm != null) sm.unregisterListener(this);
+        session.pause();
+        Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false);
         running = false;
         prefs().edit().putBoolean("running", false)
                 .putBoolean(PREF_PAUSED_BY_SAVER, true).apply();
@@ -324,14 +372,7 @@ public class StepService extends Service implements SensorEventListener {
     private void resumeFromSaver() {
         prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
         if (sensor == null) { stopSelf(); return; }
-        detector.setSensitivity(savedSensitivity(this));
-        detector.reset();
-        lastCounter = -1; // re-baseline: steps during saver are not counted
-        // explicit 20ms period, no batching latency: screen-off
-            // throttling then only lowers the rate, which the time-aware
-            // detector tolerates, instead of delivering stale bursts
-            sm.registerListener(this, sensor, 20000, 0);
-            acquireWakeLockIfNeeded();
+        beginCounting(false); // steps during saver are not counted
         running = true;
         lastStepAtMs = System.currentTimeMillis();
         prefs().edit().putBoolean("running", true).apply();
@@ -342,13 +383,14 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     /** Zero today in DB + memory. Delta-based counting means the sensor
-     *  baseline (lastCounter) stays valid: next steps add from 0. */
+     *  baseline stays valid: next steps add from 0. */
     private void doResetToday() {
         long day = Stats.todayEpochDay();
         routeStartSteps -= todaySteps; // keep in-progress route step count
         currentDay = day;
         todaySteps = 0;
-        Db.get(this).resetDay(day);
+        session.reset(day);
+        Db.get(this).resetDayKeepingBaseline(day, session.baseline(), running);
         detector.reset();
         prefs().edit().remove("goal_notified_day")
                 .remove("record_notified_day").apply();
@@ -368,7 +410,7 @@ public class StepService extends Service implements SensorEventListener {
                     && Features.autoPauseDue(lastStepAtMs, System.currentTimeMillis(), 5)) {
                 notifySimple(3, "شمارش خودکار متوقف شد",
                         "۵ دقیقه قدمی ثبت نشد؛ برای ادامه برنامه را باز کن یا دکمه شروع را بزن.");
-                stopCounting();
+                stopCounting(true);
                 stopSelf();
                 return;
             }
@@ -427,11 +469,20 @@ public class StepService extends Service implements SensorEventListener {
         }
     }
 
-    private void stopCounting() {
+    /** @param deliberate true for user/auto/battery stops: the persisted
+     *  baseline is invalidated so paused steps never resurrect. false
+     *  when the system destroys the service: recovery stays armed so a
+     *  sticky restart picks up where the hardware counter left off. */
+    private void stopCounting(boolean deliberate) {
         releaseWakeLock();
         stopRouteRecording();
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         if (sm != null) sm.unregisterListener(this);
+        if (deliberate) {
+            session.pause();
+            try { Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false); }
+            catch (Throwable ignored) {}
+        }
         running = false;
         prefs().edit().putBoolean("running", false).apply();
         updateWidgets();
@@ -442,59 +493,84 @@ public class StepService extends Service implements SensorEventListener {
             try { unregisterReceiver(powerSaveReceiver); } catch (Exception ignored) {}
             powerSaveReceiver = null;
         }
-        stopCounting();
+        stopCounting(manualPause(this));
         super.onDestroy();
     }
 
     @Override public void onSensorChanged(SensorEvent e) {
+        // Counting must survive anything the side effects do (widget,
+        // notification, goal/record checks): persist the delta first,
+        // then run every side effect guarded. An unguarded exception
+        // here used to kill the whole process — and with it counting.
         long day = Stats.todayEpochDay();
         if (day != currentDay) { // midnight rollover
             currentDay = day;
             todaySteps = Db.get(this).stepsOn(day);
+            refreshPrevBest();
         }
         long delta = 0;
         if (usingStepSensor) {
-            float v = e.values[0];
-            delta = Features.counterDelta(lastCounter, v);
-            lastCounter = v; // reboot (lower value) simply re-baselines
+            float before = session.baseline();
+            delta = session.onValue(day, e.values[0]);
+            if (delta == 0 && session.baseline() != before) {
+                // first reading / reboot re-baseline: persist it so a
+                // kill right after start still recovers correctly
+                try { Db.get(this).saveCounterState(session.baseline(), day, true); }
+                catch (Throwable ignored) {}
+            }
         } else {
             long t = e.timestamp / 1_000_000L;
             if (detector.onSample(t, e.values[0], e.values[1], e.values[2])) delta = 1;
         }
-        if (delta > 0) {
-            long before = todaySteps;
-            todaySteps = Db.get(this).addSteps(currentDay, delta);
-            lastStepAtMs = System.currentTimeMillis();
-            prefs().edit().putLong("last_step_at", lastStepAtMs).apply();
-            int goal = savedGoal(this);
-            if (Features.crossedGoal(before, todaySteps, goal)
-                    && prefs().getBoolean("goal_notif", true)
-                    && prefs().getLong("goal_notified_day", -1) != currentDay) {
-                prefs().edit().putLong("goal_notified_day", currentDay).apply();
-                notifySimple(2, "🎉 به هدف امروز رسیدی!",
-                        Fa.num(todaySteps) + " قدم — آفرین، ادامه بده!");
-                int streak = Features.currentStreak(
-                        Db.get(this).allDays(), currentDay, goal);
-                if (Features.streakMilestone(streak))
-                    notifySimple(6, "🔥 زنجیره " + Fa.num(streak) + " روزه!",
-                            Fa.num(streak) + " روز پشت سر هم به هدفت رسیدی.");
-            }
-            if (prefs().getBoolean("record_notif", true)
-                    && prefs().getLong("record_notified_day", -1) != currentDay) {
-                java.util.Map<Long, Long> all = Db.get(this).allDays();
-                long prevBest = 0;
-                for (java.util.Map.Entry<Long, Long> en : all.entrySet())
-                    if (en.getKey() != currentDay) prevBest = Math.max(prevBest, en.getValue());
-                if (Features.isNewRecord(todaySteps, prevBest)) {
-                    prefs().edit().putLong("record_notified_day", currentDay).apply();
-                    notifySimple(7, "🏆 رکورد روزانه جدید!",
-                            "امروز " + Fa.num(todaySteps) + " قدم — بهترین روزت تا حالا!");
-                }
-            }
-            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm != null) nm.notify(1, buildNotification());
-            scheduleWidgetUpdate();
+        if (delta <= 0) return;
+        long beforeSteps = todaySteps;
+        try {
+            todaySteps = usingStepSensor
+                    ? Db.get(this).addStepsWithBaseline(currentDay, delta,
+                            session.baseline())
+                    : Db.get(this).addSteps(currentDay, delta);
+        } catch (Throwable t) {
+            todaySteps = beforeSteps + delta; // keep UI honest; DB retries next step
         }
+        lastStepAtMs = System.currentTimeMillis();
+        try { prefs().edit().putLong("last_step_at", lastStepAtMs).apply(); }
+        catch (Throwable ignored) {}
+        try { afterSteps(beforeSteps); } catch (Throwable ignored) {}
+    }
+
+    /** Goal/record notifications, ongoing notification, widget sync.
+     *  All guarded by the caller: none of this may stop counting. */
+    private void afterSteps(long before) {
+        int goal = savedGoal(this);
+        if (Features.crossedGoal(before, todaySteps, goal)
+                && prefs().getBoolean("goal_notif", true)
+                && prefs().getLong("goal_notified_day", -1) != currentDay) {
+            prefs().edit().putLong("goal_notified_day", currentDay).apply();
+            notifySimple(2, "🎉 به هدف امروز رسیدی!",
+                    Fa.num(todaySteps) + " قدم — آفرین، ادامه بده!");
+            int streak = Features.currentStreak(
+                    Db.get(this).allDays(), currentDay, goal);
+            if (Features.streakMilestone(streak))
+                notifySimple(6, "🔥 زنجیره " + Fa.num(streak) + " روزه!",
+                        Fa.num(streak) + " روز پشت سر هم به هدفت رسیدی.");
+        }
+        if (prefs().getBoolean("record_notif", true)
+                && prefs().getLong("record_notified_day", -1) != currentDay
+                && Features.isNewRecord(todaySteps, prevBestOtherDays)) {
+            prefs().edit().putLong("record_notified_day", currentDay).apply();
+            notifySimple(7, "🏆 رکورد روزانه جدید!",
+                    "امروز " + Fa.num(todaySteps) + " قدم — بهترین روزت تا حالا!");
+        }
+        // ongoing notification at most once a second (system rate-limits
+        // faster updates anyway); widget sync stays on its 5s throttle
+        long now = System.currentTimeMillis();
+        if (now - lastNotifMs >= 1000) {
+            lastNotifMs = now;
+            NotificationManager nm = (NotificationManager)
+                    getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(1, buildNotification());
+        }
+        scheduleWidgetUpdate();
     }
 
     @Override public void onAccuracyChanged(Sensor s, int accuracy) {}

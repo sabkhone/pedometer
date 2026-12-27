@@ -20,7 +20,7 @@ public final class Db extends SQLiteOpenHelper {
         return instance;
     }
 
-    private Db(Context ctx) { super(ctx, "pedometer.db", null, 5); }
+    private Db(Context ctx) { super(ctx, "pedometer.db", null, 6); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE profile(id INTEGER PRIMARY KEY CHECK(id=1),"
@@ -30,6 +30,15 @@ public final class Db extends SQLiteOpenHelper {
                 + " steps INTEGER, PRIMARY KEY(epochDay, hour))");
         db.execSQL("CREATE TABLE IF NOT EXISTS heart(ts INTEGER, bpm INTEGER)");
         createRouteTables(db);
+        createCounterStateTable(db);
+    }
+
+    /** Persisted TYPE_STEP_COUNTER baseline (v6): lets a restarted
+     *  service recover steps counted by hardware while the process was
+     *  dead. recoverable=0 when counting was stopped on purpose. */
+    private static void createCounterStateTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS counter_state(id INTEGER PRIMARY KEY"
+                + " CHECK(id=1), baseline REAL, epochDay INTEGER, recoverable INTEGER)");
     }
 
     private static void createRouteTables(SQLiteDatabase db) {
@@ -49,6 +58,8 @@ public final class Db extends SQLiteOpenHelper {
         catch (Exception ignored) { /* column already there */ }
         // v5: GPS routes (local only, never in JSON backup)
         createRouteTables(db);
+        // v6: persisted step-counter baseline for restart recovery
+        createCounterStateTable(db);
     }
 
     public synchronized void addHeartRate(int bpm) {
@@ -130,6 +141,61 @@ public final class Db extends SQLiteOpenHelper {
         v.put("epochDay", epochDay); v.put("steps", 0);
         db.insertWithOnConflict("days", null, v, SQLiteDatabase.CONFLICT_REPLACE);
         db.delete("hours", "epochDay=?", new String[]{String.valueOf(epochDay)});
+        // a reset while counting is stopped must not let a later restart
+        // recover steps from before the reset
+        ContentValues cv = new ContentValues();
+        cv.put("recoverable", 0);
+        db.update("counter_state", cv, "id=1", null);
+    }
+
+    /** Save the step-counter baseline. recoverable only while counting
+     *  was left on (process death), never after a deliberate stop. */
+    public synchronized void saveCounterState(float baseline, long epochDay,
+                                              boolean recoverable) {
+        ContentValues v = new ContentValues();
+        v.put("id", 1); v.put("baseline", baseline);
+        v.put("epochDay", epochDay); v.put("recoverable", recoverable ? 1 : 0);
+        getWritableDatabase().insertWithOnConflict("counter_state", null, v,
+                SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** {baseline, epochDay, recoverable?1:0}; baseline -1 when absent. */
+    public synchronized float[] counterState() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT baseline,epochDay,recoverable FROM counter_state WHERE id=1",
+                null);
+        try {
+            if (c.moveToFirst())
+                return new float[]{c.getFloat(0), c.getLong(1), c.getInt(2)};
+        } finally { c.close(); }
+        return new float[]{-1, -1, 0};
+    }
+
+    /** Add steps AND persist the new counter baseline in one transaction,
+     *  so a kill between the two can neither lose nor double-count steps. */
+    public synchronized long addStepsWithBaseline(long epochDay, long delta,
+                                                  float baseline) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            long total = addSteps(epochDay, delta);
+            ContentValues v = new ContentValues();
+            v.put("id", 1); v.put("baseline", baseline);
+            v.put("epochDay", epochDay); v.put("recoverable", 1);
+            db.insertWithOnConflict("counter_state", null, v,
+                    SQLiteDatabase.CONFLICT_REPLACE);
+            db.setTransactionSuccessful();
+            return total;
+        } finally { db.endTransaction(); }
+    }
+
+    /** Reset today from the running service: the in-memory baseline stays
+     *  valid (delta counting), so keep it recoverable. */
+    public synchronized void resetDayKeepingBaseline(long epochDay,
+                                                     float baseline,
+                                                     boolean recoverable) {
+        resetDay(epochDay);
+        saveCounterState(baseline, epochDay, recoverable && baseline >= 0);
     }
 
     public long stepsOn(long epochDay) {
