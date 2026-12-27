@@ -1006,6 +1006,11 @@ public class MainActivity extends Activity {
         Button zout = bigButton("➖ کوچک‌تر", ORANGE);
         zout.setOnClickListener(v -> map.zoomBy(-1));
         box.addView(pairRow(zin, zout));
+        Button fit = bigButton("🎯 جا دادن کل مسیر در نقشه", TEAL);
+        fit.setOnClickListener(v -> map.fitRoute());
+        box.addView(fit);
+        box.addView(caption("با دو انگشت نقشه را بزرگ و کوچک کن، با یک "
+                + "انگشت بکش تا جابه‌جا شود و دوبار بزن تا بزرگ‌تر شود."));
         if (state == Route.MapState.NO_PERMISSION) {
             Button perm = bigButton("📍 اجازه موقعیت بده", CORAL);
             perm.setOnClickListener(v -> requestPermissions(new String[]{
@@ -1069,6 +1074,11 @@ public class MainActivity extends Activity {
         Button zout = bigButton("➖ کوچک‌تر", ORANGE);
         zout.setOnClickListener(v -> map.zoomBy(-1));
         box.addView(pairRow(zin, zout));
+        Button fit = bigButton("🎯 جا دادن کل مسیر در نقشه", TEAL);
+        fit.setOnClickListener(v -> map.fitRoute());
+        box.addView(fit);
+        box.addView(caption("با دو انگشت نقشه را بزرگ و کوچک کن، با یک "
+                + "انگشت بکش تا جابه‌جا شود و دوبار بزن تا بزرگ‌تر شود."));
         box.addView(caption("بزرگ و کوچک کردن نقشه ممکن است تصویر نقشه تازه‌ای از "
                 + "OpenStreetMap بگیرد؛ تصویرها روی گوشی ذخیره می‌شوند تا آفلاین هم دیده شوند."));
         TextView info = tv("مسافت GPS: " + fmtDist(Route.distanceM(pts) / 1000.0, 2)

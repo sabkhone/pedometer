@@ -919,6 +919,20 @@ public class TestMain {
                 Math.abs(one[0][0] - 200) < 1 && Math.abs(one[0][1] - 100) < 1);
         check("thumb empty", Route.thumbnailPoints(
                 new ArrayList<>(), 400, 200, 14).length == 0);
+        // --- v0.1.30: map pinch/drag math ---
+        check("pinch double = +1 zoom",
+                Math.abs(Route.zoomAfterPinch(15f, 2f) - 16f) < 0.001);
+        check("pinch half = -1 zoom",
+                Math.abs(Route.zoomAfterPinch(15f, 0.5f) - 14f) < 0.001);
+        check("pinch clamps max", Route.zoomAfterPinch(19f, 4f) == 19f);
+        check("pinch clamps min", Route.zoomAfterPinch(3f, 0.1f) == 3f);
+        check("pinch bad factor", Route.zoomAfterPinch(15f, 0f) == 15f);
+        check("drag right moves center left",
+                Route.panCenter(0.5, 100, 1000) < 0.5);
+        check("drag left moves center right",
+                Route.panCenter(0.5, -100, 1000) > 0.5);
+        check("pan clamps world", Route.panCenter(0.01, 100000, 1000) == 0
+                && Route.panCenter(0.99, -100000, 1000) == 1);
         // --- v0.1.30: map state decision (map on but nowhere to see it) ---
         check("map off", Route.mapState(false, true, true, true, true, 5)
                 == Route.MapState.OFF);

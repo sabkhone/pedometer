@@ -7,6 +7,10 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 
 import java.io.File;
@@ -24,33 +28,162 @@ import java.util.Set;
  *  https://www.openstreetmap.org/copyright) fetched on demand for the
  *  viewed route only — no bulk prefetch — and cached on-device so a
  *  viewed route works offline later. Without tiles (offline), the route
- *  is drawn schematically on a plain themed background, never blank. */
+ *  is drawn schematically on a plain themed background, never blank.
+ *
+ *  Gestures (v0.1.30): pinch to zoom (smooth fractional zoom, tiles
+ *  drawn scaled between integer levels), drag to pan, double-tap to
+ *  zoom in. Center is kept in normalized world coordinates so the
+ *  polyline/markers/tiles stay registered at every zoom. */
 public class RouteMapView extends View {
     private List<Route.Point> points;
     private final Themes.Theme theme;
-    private int zoom = -1; // fitted on first layout
+    private float zoom = -1; // fractional; -1 = fit on next draw
+    private double centerNx = 0.5, centerNy = 0.5; // normalized world
+    private boolean userMoved = false;
     private final Map<String, Bitmap> tiles = new HashMap<>();
     private final Set<String> fetching = new HashSet<>();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final ScaleGestureDetector scaleDetector;
+    private final GestureDetector tapDetector;
+    private float lastTouchX, lastTouchY;
+    private int activePointer = MotionEvent.INVALID_POINTER_ID;
 
     public RouteMapView(Context c, List<Route.Point> points, Themes.Theme theme) {
         super(c);
         this.points = points;
         this.theme = theme;
+        setClickable(true);
+        scaleDetector = new ScaleGestureDetector(c,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override public boolean onScale(ScaleGestureDetector d) {
+                        if (zoom < 0 || points.isEmpty()) return true;
+                        zoomAround(d.getFocusX(), d.getFocusY(),
+                                Route.zoomAfterPinch(zoom, d.getScaleFactor()));
+                        userMoved = true;
+                        invalidate();
+                        return true;
+                    }
+                });
+        tapDetector = new GestureDetector(c,
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override public boolean onDoubleTap(MotionEvent e) {
+                        if (zoom < 0 || points.isEmpty()) return true;
+                        zoomAround(e.getX(), e.getY(),
+                                Route.clampMapZoom(zoom + 1));
+                        userMoved = true;
+                        invalidate();
+                        return true;
+                    }
+                });
     }
 
-    /** Live route: replace points as new ones arrive; refit zoom
-     *  only while there is at most one point (first fix centers map). */
+    /** Live route: replace points as new ones arrive. Refit while the
+     *  user has not panned/zoomed, so the growing route stays visible;
+     *  once they move the map, never yank it away from them. */
     public void setPoints(List<Route.Point> pts) {
-        if (points.size() <= 1 && pts.size() > 1) zoom = -1;
         points = pts;
+        if (!userMoved) zoom = -1;
         invalidate();
     }
 
     public void zoomBy(int delta) {
         if (zoom < 0) return;
-        zoom = Math.max(3, Math.min(19, zoom + delta));
+        zoomAround(getWidth() / 2f, getHeight() / 2f,
+                Route.clampMapZoom(zoom + delta));
+        userMoved = true;
         invalidate();
+    }
+
+    /** Reset: whole route fitted in view again. */
+    public void fitRoute() {
+        userMoved = false;
+        zoom = -1;
+        invalidate();
+    }
+
+    /** Change zoom keeping the geo point under (fx,fy) fixed. */
+    private void zoomAround(float fx, float fy, float newZoom) {
+        double oldWorld = worldSize(zoom), newWorld = worldSize(newZoom);
+        double geoNx = centerNx + (fx - getWidth() / 2.0) / oldWorld;
+        double geoNy = centerNy + (fy - getHeight() / 2.0) / oldWorld;
+        zoom = newZoom;
+        centerNx = clamp01(geoNx - (fx - getWidth() / 2.0) / newWorld);
+        centerNy = clamp01(geoNy - (fy - getHeight() / 2.0) / newWorld);
+    }
+
+    private static double clamp01(double v) {
+        return Math.max(0, Math.min(1, v));
+    }
+
+    private static double worldSize(float z) {
+        return 256.0 * Math.pow(2, z);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (points.isEmpty()) return super.onTouchEvent(e);
+        // The map lives in a dialog that may scroll: once a gesture
+        // starts here, the parent must not steal it mid-pinch/drag.
+        if (getParent() != null) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN)
+                getParent().requestDisallowInterceptTouchEvent(true);
+            else if (e.getActionMasked() == MotionEvent.ACTION_UP
+                    || e.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                getParent().requestDisallowInterceptTouchEvent(false);
+        }
+        scaleDetector.onTouchEvent(e);
+        tapDetector.onTouchEvent(e);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                activePointer = e.getPointerId(0);
+                lastTouchX = e.getX(); lastTouchY = e.getY();
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // second finger: pinch takes over, drag re-anchors later
+                activePointer = MotionEvent.INVALID_POINTER_ID;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (!scaleDetector.isInProgress()
+                        && activePointer != MotionEvent.INVALID_POINTER_ID
+                        && zoom >= 0) {
+                    int idx = e.findPointerIndex(activePointer);
+                    if (idx >= 0) {
+                        float x = e.getX(idx), y = e.getY(idx);
+                        double world = worldSize(zoom);
+                        centerNx = Route.panCenter(centerNx,
+                                x - lastTouchX, world);
+                        centerNy = Route.panCenter(centerNy,
+                                y - lastTouchY, world);
+                        if (Math.abs(x - lastTouchX) > 2
+                                || Math.abs(y - lastTouchY) > 2)
+                            userMoved = true;
+                        lastTouchX = x; lastTouchY = y;
+                        invalidate();
+                    }
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_UP: {
+                int upIdx = e.getActionIndex();
+                if (e.getPointerId(upIdx) == activePointer) {
+                    int next = upIdx == 0 ? 1 : 0;
+                    if (next < e.getPointerCount()) {
+                        activePointer = e.getPointerId(next);
+                        lastTouchX = e.getX(next);
+                        lastTouchY = e.getY(next);
+                    } else activePointer = MotionEvent.INVALID_POINTER_ID;
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                activePointer = MotionEvent.INVALID_POINTER_ID;
+                performClick();
+                break;
+        }
+        return true;
+    }
+
+    @Override public boolean performClick() {
+        return super.performClick();
     }
 
     private File tileFile(int z, int x, int y) {
@@ -77,7 +210,7 @@ public class RouteMapView extends View {
                     c.setConnectTimeout(6000);
                     c.setReadTimeout(6000);
                     c.setRequestProperty("User-Agent",
-                            "sabkhone-pedometer/0.1.6 (Android; github.com/sabkhone/pedometer)");
+                            "sabkhone-pedometer/0.1.30 (Android; github.com/sabkhone/pedometer)");
                     if (c.getResponseCode() == 200) {
                         f.getParentFile().mkdirs();
                         try (InputStream in = c.getInputStream();
@@ -95,39 +228,66 @@ public class RouteMapView extends View {
         return null;
     }
 
+    private float screenX(double lon, int w) {
+        double nx = Route.lonToWorldX(lon, 0) / 256.0;
+        return (float) ((nx - centerNx) * worldSize(zoom) + w / 2.0);
+    }
+
+    private float screenY(double lat, int h) {
+        double ny = Route.latToWorldY(lat, 0) / 256.0;
+        return (float) ((ny - centerNy) * worldSize(zoom) + h / 2.0);
+    }
+
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
         cv.drawColor(theme.bg);
-        if (points.isEmpty()) return;
-        if (zoom < 0) zoom = Route.fitZoom(points, w, h, 3, 17);
-        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
-        for (Route.Point pt : points) {
-            minLat = Math.min(minLat, pt.lat); maxLat = Math.max(maxLat, pt.lat);
-            minLon = Math.min(minLon, pt.lon); maxLon = Math.max(maxLon, pt.lon);
+        if (points.isEmpty() || w <= 0 || h <= 0) return;
+        if (zoom < 0) {
+            zoom = Route.fitZoom(points, w, h, 3, 17);
+            double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+            for (Route.Point pt : points) {
+                minLat = Math.min(minLat, pt.lat); maxLat = Math.max(maxLat, pt.lat);
+                minLon = Math.min(minLon, pt.lon); maxLon = Math.max(maxLon, pt.lon);
+            }
+            centerNx = (Route.lonToWorldX(minLon, 0)
+                    + Route.lonToWorldX(maxLon, 0)) / 512.0;
+            centerNy = (Route.latToWorldY(minLat, 0)
+                    + Route.latToWorldY(maxLat, 0)) / 512.0;
         }
-        double centerX = (Route.lonToWorldX(minLon, zoom) + Route.lonToWorldX(maxLon, zoom)) / 2;
-        double centerY = (Route.latToWorldY(minLat, zoom) + Route.latToWorldY(maxLat, zoom)) / 2;
-        double originX = centerX - w / 2.0, originY = centerY - h / 2.0;
+        double world = worldSize(zoom);
 
-        // OSM tiles covering the viewport (cached; missing = plain bg)
-        int maxTile = (1 << zoom) - 1;
-        int tx0 = Math.max(0, (int) Math.floor(originX / 256));
-        int ty0 = Math.max(0, (int) Math.floor(originY / 256));
-        int tx1 = Math.min(maxTile, (int) Math.floor((originX + w) / 256));
-        int ty1 = Math.min(maxTile, (int) Math.floor((originY + h) / 256));
+        // OSM tiles at nearest integer zoom, drawn scaled so fractional
+        // pinch zoom stays smooth and registered with the polyline.
+        int tileZoom = (int) Math.round(Route.clampMapZoom(zoom));
+        int tilesAcross = 1 << tileZoom;
+        double tilePx = world / tilesAcross;
+        int tx0 = Math.max(0, (int) Math.floor(
+                (centerNx - (w / 2.0) / world) * tilesAcross));
+        int ty0 = Math.max(0, (int) Math.floor(
+                (centerNy - (h / 2.0) / world) * tilesAcross));
+        int tx1 = Math.min(tilesAcross - 1, (int) Math.floor(
+                (centerNx + (w / 2.0) / world) * tilesAcross));
+        int ty1 = Math.min(tilesAcross - 1, (int) Math.floor(
+                (centerNy + (h / 2.0) / world) * tilesAcross));
+        RectF dest = new RectF();
         for (int tx = tx0; tx <= tx1; tx++)
             for (int ty = ty0; ty <= ty1; ty++) {
-                Bitmap b = tile(zoom, tx, ty);
-                if (b != null)
-                    cv.drawBitmap(b, (float) (tx * 256 - originX),
-                            (float) (ty * 256 - originY), p);
+                Bitmap b = tile(tileZoom, tx, ty);
+                if (b == null) continue;
+                float left = (float) ((tx / (double) tilesAcross - centerNx)
+                        * world + w / 2.0);
+                float top = (float) ((ty / (double) tilesAcross - centerNy)
+                        * world + h / 2.0);
+                dest.set(left, top, left + (float) tilePx + 1,
+                        top + (float) tilePx + 1);
+                cv.drawBitmap(b, null, dest, p);
             }
 
         // route polyline with white casing, start/end markers
         Path path = new Path();
         for (int i = 0; i < points.size(); i++) {
-            float x = (float) (Route.lonToWorldX(points.get(i).lon, zoom) - originX);
-            float y = (float) (Route.latToWorldY(points.get(i).lat, zoom) - originY);
+            float x = screenX(points.get(i).lon, w);
+            float y = screenY(points.get(i).lat, h);
             if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
         }
         p.setStyle(Paint.Style.STROKE);
@@ -140,8 +300,8 @@ public class RouteMapView extends View {
         p.setStrokeWidth(8f);
         cv.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
-        marker(cv, points.get(0), originX, originY, Color.parseColor("#2E9E5B"));
-        marker(cv, points.get(points.size() - 1), originX, originY,
+        marker(cv, points.get(0), w, h, Color.parseColor("#2E9E5B"));
+        marker(cv, points.get(points.size() - 1), w, h,
                 Color.parseColor("#D64550"));
 
         // attribution (required by OSM tile policy)
@@ -152,9 +312,8 @@ public class RouteMapView extends View {
         cv.drawText("© OpenStreetMap contributors", 8, h - 9, p);
     }
 
-    private void marker(Canvas cv, Route.Point pt, double originX, double originY, int color) {
-        float x = (float) (Route.lonToWorldX(pt.lon, zoom) - originX);
-        float y = (float) (Route.latToWorldY(pt.lat, zoom) - originY);
+    private void marker(Canvas cv, Route.Point pt, int w, int h, int color) {
+        float x = screenX(pt.lon, w), y = screenY(pt.lat, h);
         p.setColor(Color.WHITE);
         cv.drawCircle(x, y, 15f, p);
         p.setColor(color);

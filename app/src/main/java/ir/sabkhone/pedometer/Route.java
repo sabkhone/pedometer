@@ -180,6 +180,28 @@ public final class Route {
         return y * (256.0 * (1 << zoom));
     }
 
+    // --- map gesture math (v0.1.30 pinch/drag) ---
+    public static final float MIN_MAP_ZOOM = 3f, MAX_MAP_ZOOM = 19f;
+
+    public static float clampMapZoom(float z) {
+        return Math.max(MIN_MAP_ZOOM, Math.min(MAX_MAP_ZOOM, z));
+    }
+
+    /** Pinch: scaleFactor 2 = one zoom level in, 0.5 = one out. */
+    public static float zoomAfterPinch(float zoom, float scaleFactor) {
+        if (scaleFactor <= 0) return clampMapZoom(zoom);
+        return clampMapZoom(zoom
+                + (float) (Math.log(scaleFactor) / Math.log(2)));
+    }
+
+    /** Drag pan in normalized world coords: dragging right moves the
+     *  map right, so the center moves left. Clamped to the world. */
+    public static double panCenter(double center, double dragPx,
+            double worldSizePx) {
+        if (worldSizePx <= 0) return center;
+        return Math.max(0, Math.min(1, center - dragPx / worldSizePx));
+    }
+
     /** Highest zoom (<= maxZoom) at which all points fit in w x h pixels
      *  with padding; at least minZoom. */
     public static int fitZoom(List<Point> points, int w, int h, int minZoom, int maxZoom) {
