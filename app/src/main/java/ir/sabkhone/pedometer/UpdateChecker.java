@@ -15,12 +15,29 @@ public final class UpdateChecker {
     // ====== تنظیم مخزن به‌روزرسانی (تنها جای تغییر) ======
     public static final String GITHUB_OWNER = "sabkhone";
     public static final String GITHUB_REPO = "pedometer";
-    public static final String CURRENT_VERSION = "0.1.35";
+    public static final String CURRENT_VERSION = "0.1.36";
     public static final String GITHUB_PROFILE_URL = "https://github.com/sabkhone";
     // =====================================================
 
     public static String latestReleaseUrl() {
         return "https://api.github.com/repos/" + GITHUB_OWNER + "/" + GITHUB_REPO + "/releases/latest";
+    }
+
+    /** Releases list: the offer is the highest version in it, so the
+     *  user jumps straight to the newest release and never installs
+     *  intermediate versions one by one (owner complaint, v0.1.36).
+     *  Version-max also beats /releases/latest, which is merely the
+     *  most recently created release. */
+    public static String releasesApiUrl() {
+        return "https://api.github.com/repos/" + GITHUB_OWNER + "/"
+                + GITHUB_REPO + "/releases?per_page=30";
+    }
+
+    /** Human page for the newest release, for manual download when the
+     *  in-app check cannot reach GitHub. */
+    public static String manualLatestUrl() {
+        return "https://github.com/" + GITHUB_OWNER + "/" + GITHUB_REPO
+                + "/releases/latest";
     }
 
     public static final class Release {
@@ -78,6 +95,60 @@ public final class UpdateChecker {
             if (url.toLowerCase().endsWith(".apk")) { apkUrl = url; break; }
         }
         return new Release(tag, notes == null ? "" : notes, apkUrl);
+    }
+
+    /** Parse the releases-list payload; drafts/prereleases never offered. */
+    public static java.util.List<Release> parseReleasesJson(String json) {
+        java.util.List<Release> out = new java.util.ArrayList<>();
+        if (json == null) return out;
+        for (String obj : Changelog.topLevelObjects(json)) {
+            if (obj.contains("\"draft\": true") || obj.contains("\"draft\":true")
+                    || obj.contains("\"prerelease\": true")
+                    || obj.contains("\"prerelease\":true")) continue;
+            Release r = parseReleaseJson(obj);
+            if (r != null) out.add(r);
+        }
+        return out;
+    }
+
+    /** Highest release newer than installed, or null. Intermediate
+     *  versions are skipped entirely; if the highest has no APK asset
+     *  it is still returned (caller offers the manual page) rather
+     *  than downgrading the offer to an older installable version. */
+    public static Release chooseLatest(String installed,
+                                       java.util.List<Release> releases) {
+        Release best = null;
+        if (releases != null) for (Release r : releases) {
+            if (r == null || !isNewer(r.tag, installed)) continue;
+            if (best == null || compareVersions(r.tag, best.tag) > 0) best = r;
+        }
+        return best;
+    }
+
+    /** Offer decision: only fresh network data may produce an offer.
+     *  A cached older release is never offered — stale cache was a
+     *  path to installing versions one by one. Unreachable (fresh
+     *  null/empty) offers nothing; caller shows the manual link. */
+    public static Release chooseOffer(String installed,
+                                      java.util.List<Release> fresh,
+                                      java.util.List<Release> cachedIgnored) {
+        if (fresh == null || fresh.isEmpty()) return null;
+        return chooseLatest(installed, fresh);
+    }
+
+    public static String offerMessageFa(Release rel) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("مستقیم به تازه‌ترین نسخه می‌روی؛ لازم نیست نسخه‌های "
+                + "میانی را یکی‌یکی نصب کنی.");
+        if (rel != null && rel.notes != null && !rel.notes.trim().isEmpty())
+            sb.append("\n\n").append(Changelog.cleanNotes(rel.notes));
+        return sb.toString();
+    }
+
+    public static String unreachableFa() {
+        return "بررسی به‌روزرسانی ممکن نشد؛ اینترنت یا دسترسی به GitHub "
+                + "را بررسی کن. اگر خواستی، تازه‌ترین نسخه را دستی از "
+                + "صفحه انتشار دانلود کن:";
     }
 
     private static String jsonString(String json, String key) {

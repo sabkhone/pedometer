@@ -2715,35 +2715,64 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 HttpURLConnection c = (HttpURLConnection)
-                        new URL(UpdateChecker.latestReleaseUrl()).openConnection();
+                        new URL(UpdateChecker.releasesApiUrl()).openConnection();
                 c.setRequestProperty("User-Agent", "pedometer-android");
+                c.setRequestProperty("Accept", "application/vnd.github+json");
                 c.setConnectTimeout(8000); c.setReadTimeout(8000);
-                if (c.getResponseCode() == 404) {
-                    if (manual) ui.post(() -> toast("هنوز نسخه‌ای منتشر نشده است"));
-                    return;
-                }
+                // Non-200 (rate limit, filtering) is "unreachable",
+                // never "you are up to date".
+                if (c.getResponseCode() != 200)
+                    throw new Exception("HTTP " + c.getResponseCode());
                 BufferedReader r = new BufferedReader(new InputStreamReader(
                         c.getInputStream(), StandardCharsets.UTF_8));
                 StringBuilder sb = new StringBuilder();
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line);
-                UpdateChecker.Release rel = UpdateChecker.parseReleaseJson(sb.toString());
-                if (rel != null && UpdateChecker.compareVersions(rel.tag, UpdateChecker.CURRENT_VERSION) > 0
-                        && rel.apkUrl != null) {
+                java.util.List<UpdateChecker.Release> fresh =
+                        UpdateChecker.parseReleasesJson(sb.toString());
+                if (fresh.isEmpty()) throw new Exception("empty");
+                // Always the highest version, skipping intermediates;
+                // cached changelog data never produces an offer.
+                UpdateChecker.Release rel = UpdateChecker.chooseOffer(
+                        UpdateChecker.CURRENT_VERSION, fresh, null);
+                if (rel != null) {
                     ui.post(() -> new AlertDialog.Builder(this)
                             .setTitle("نسخه جدید: " + Fa.digits(rel.tag))
-                            .setMessage(rel.notes == null || rel.notes.isEmpty()
-                                    ? "نسخه جدید آماده است. دانلود و نصب شود؟" : rel.notes)
-                            .setPositiveButton("دانلود و نصب", (d, w) -> downloadAndInstall(rel.apkUrl))
+                            .setMessage(UpdateChecker.offerMessageFa(rel))
+                            .setPositiveButton(rel.apkUrl != null
+                                            ? "دانلود و نصب"
+                                            : "باز کردن صفحه تازه‌ترین نسخه",
+                                    (d, w) -> {
+                                        if (rel.apkUrl != null)
+                                            downloadAndInstall(rel.apkUrl);
+                                        else openManualLatest();
+                                    })
                             .setNegativeButton("بعداً", null)
                             .show());
                 } else if (manual) {
                     ui.post(() -> toast("نسخه‌ات به‌روز است ✅"));
                 }
             } catch (Exception e) {
-                if (manual) ui.post(() -> toast("بررسی به‌روزرسانی ممکن نشد (اینترنت؟)"));
+                if (manual) ui.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("به‌روزرسانی بررسی نشد")
+                        .setMessage(UpdateChecker.unreachableFa()
+                                + "\n" + UpdateChecker.manualLatestUrl())
+                        .setPositiveButton("باز کردن صفحه تازه‌ترین نسخه",
+                                (d, w) -> openManualLatest())
+                        .setNegativeButton("باشه", null)
+                        .show());
             }
         }).start();
+    }
+
+    private void openManualLatest() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(UpdateChecker.manualLatestUrl())));
+        } catch (Exception e) {
+            toast("مرورگر باز نشد؛ این نشانی را دستی باز کن: "
+                    + UpdateChecker.manualLatestUrl());
+        }
     }
 
     private void downloadAndInstall(String url) {

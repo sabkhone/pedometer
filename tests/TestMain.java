@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.35", UpdateChecker.CURRENT_VERSION.equals("0.1.35"));
+        check("current version 0.1.36", UpdateChecker.CURRENT_VERSION.equals("0.1.36"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,59 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.35", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.36", UpdateChecker.CURRENT_VERSION));
+        // v0.1.36: several updates pending -> offer latest directly,
+        // never one by one; stale cache never offered
+        StringBuilder relListJson = new StringBuilder("[");
+        int[] shuffled = {30, 35, 28, 33, 29, 34, 31, 32};
+        for (int i = 0; i < shuffled.length; i++) {
+            if (i > 0) relListJson.append(",");
+            relListJson.append("{\"tag_name\":\"v0.1.").append(shuffled[i])
+                    .append("\",\"draft\":false,\"prerelease\":false,")
+                    .append("\"body\":\"notes ").append(shuffled[i]).append("\",")
+                    .append("\"assets\":[{\"browser_download_url\":")
+                    .append("\"https://example.com/pedometer-0.1.").append(shuffled[i])
+                    .append("-debug.apk\"}]}");
+        }
+        relListJson.append(",{\"tag_name\":\"v0.1.99\",\"prerelease\":true,")
+                .append("\"assets\":[{\"browser_download_url\":\"https://example.com/x.apk\"}]}");
+        relListJson.append(",{\"tag_name\":\"v0.1.98\",\"draft\":true,")
+                .append("\"assets\":[{\"browser_download_url\":\"https://example.com/y.apk\"}]}]");
+        java.util.List<UpdateChecker.Release> fresh =
+                UpdateChecker.parseReleasesJson(relListJson.toString());
+        UpdateChecker.Release offer = UpdateChecker.chooseOffer("0.1.27", fresh, null);
+        check("jump 0.1.27 straight to latest 0.1.35",
+                offer != null && offer.tag.equals("v0.1.35"));
+        check("offer apk is latest asset", offer != null && offer.apkUrl != null
+                && offer.apkUrl.endsWith("pedometer-0.1.35-debug.apk"));
+        check("draft/prerelease never offered",
+                UpdateChecker.chooseLatest("0.1.27", fresh).tag.equals("v0.1.35"));
+        java.util.List<UpdateChecker.Release> staleCache =
+                UpdateChecker.parseReleasesJson(
+                        "[{\"tag_name\":\"v0.1.28\",\"assets\":[{\"browser_download_url\":\"https://example.com/old.apk\"}]}]");
+        check("stale cache ignored when fresh exists",
+                UpdateChecker.chooseOffer("0.1.27", fresh, staleCache).tag.equals("v0.1.35"));
+        check("unreachable offers nothing from cache",
+                UpdateChecker.chooseOffer("0.1.27", null, staleCache) == null
+                        && UpdateChecker.chooseOffer("0.1.27",
+                                new java.util.ArrayList<>(), staleCache) == null);
+        check("up to date offers nothing",
+                UpdateChecker.chooseOffer("0.1.35", fresh, null) == null);
+        java.util.List<UpdateChecker.Release> noApkLatest =
+                UpdateChecker.parseReleasesJson(
+                        "[{\"tag_name\":\"v0.1.35\",\"assets\":[]},"
+                        + "{\"tag_name\":\"v0.1.34\",\"assets\":[{\"browser_download_url\":\"https://example.com/old.apk\"}]}]");
+        UpdateChecker.Release noApkOffer =
+                UpdateChecker.chooseOffer("0.1.27", noApkLatest, null);
+        check("latest without apk not downgraded to older",
+                noApkOffer != null && noApkOffer.tag.equals("v0.1.35")
+                        && noApkOffer.apkUrl == null);
+        check("manual latest link", UpdateChecker.manualLatestUrl()
+                .equals("https://github.com/sabkhone/pedometer/releases/latest"));
+        check("offer message says skip intermediates",
+                UpdateChecker.offerMessageFa(offer).contains("یکی‌یکی"));
+        check("unreachable message plain fa",
+                UpdateChecker.unreachableFa().contains("دستی"));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.36", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.37", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
