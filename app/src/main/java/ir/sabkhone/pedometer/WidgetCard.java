@@ -50,8 +50,7 @@ final class WidgetCard {
                                    boolean large) {
         Db db = Db.get(ctx);
         long today = Stats.todayEpochDay();
-        long steps = WidgetSync.stepsToRender(db.stepsOn(today),
-                StepService.todaySteps, StepService.todayStepsDay, today);
+        long steps = StepService.todayStepsAuthoritative(ctx);
         Profile p = db.loadProfile();
         if (p == null) p = Profile.defaults();
         int goal = StepService.savedGoal(ctx);

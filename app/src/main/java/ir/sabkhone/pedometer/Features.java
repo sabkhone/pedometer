@@ -54,6 +54,30 @@ public final class Features {
         return permissionGranted && !manualPause && !running;
     }
 
+    /** After an app update the process is killed and nothing restarted
+     *  counting (owner, v0.1.35: status «متوقف», today shown 0). Restart
+     *  when counting was left on — persisted running flag, a recoverable
+     *  counter baseline, or a legacy idle soft-pause from an older
+     *  version — unless the user manually paused, or battery saver
+     *  paused it and saver is still on. */
+    public static boolean restartAfterUpdate(boolean wasRunning,
+                                             boolean recoverable,
+                                             boolean legacyIdlePaused,
+                                             boolean manualPause,
+                                             boolean saverPaused,
+                                             boolean powerSaveOn) {
+        if (manualPause) return false;
+        if (saverPaused && powerSaveOn) return false;
+        return wasRunning || recoverable || legacyIdlePaused || saverPaused;
+    }
+
+    /** Today's steps when the day row and the hourly buckets disagree:
+     *  the larger wins. A deliberate reset zeroes BOTH, so hours > day
+     *  can only be a lost day row (update/kill), never a reset to undo. */
+    public static long recoveredTodaySteps(long daySteps, long hoursSum) {
+        return Math.max(Math.max(0, daySteps), Math.max(0, hoursSum));
+    }
+
     // --- large system font layout (v0.1.17, Pouria's enlarged font) ---
     /** Side-by-side buttons stack vertically once the system font is
      *  enlarged enough that Persian labels would truncate. */

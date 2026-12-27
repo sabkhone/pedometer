@@ -198,6 +198,24 @@ public final class Db extends SQLiteOpenHelper {
         saveCounterState(baseline, epochDay, recoverable && baseline >= 0);
     }
 
+    /** If today's day row is missing/zero but hourly buckets hold steps
+     *  (lost write around an update/kill), restore the day row from the
+     *  hours. A deliberate reset clears hours too, so this can never
+     *  resurrect reset steps. Returns restored steps, 0 when nothing
+     *  needed restoring. */
+    public synchronized long restoreDayFromHours(long epochDay) {
+        long day = stepsOn(epochDay);
+        long hours = 0;
+        for (long h : hoursOn(epochDay)) hours += h;
+        long recovered = Features.recoveredTodaySteps(day, hours);
+        if (recovered <= day) return 0;
+        ContentValues v = new ContentValues();
+        v.put("epochDay", epochDay); v.put("steps", recovered);
+        getWritableDatabase().insertWithOnConflict("days", null, v,
+                SQLiteDatabase.CONFLICT_REPLACE);
+        return recovered;
+    }
+
     public long stepsOn(long epochDay) {
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT steps FROM days WHERE epochDay=?",

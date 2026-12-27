@@ -117,6 +117,53 @@ public class StepService extends Service implements SensorEventListener {
     public static volatile long activeRouteId = -1;
     public static volatile int routePointCount = 0;
 
+    /** Authoritative today count for UI/diagnostics: DB value (restored
+     *  from hourly buckets if the day row was lost), never below the
+     *  live service count for the same day. The static todaySteps is 0
+     *  in a fresh process after an update — showing it made the owner
+     *  see «امروز ۰» while the DB still held his steps (v0.1.35). */
+    public static long todayStepsAuthoritative(Context ctx) {
+        long today = Stats.todayEpochDay();
+        long restored = 0;
+        try { restored = Db.get(ctx).restoreDayFromHours(today); }
+        catch (Throwable ignored) {}
+        if (restored > 0)
+            Diagnostics.log(ctx, "قدم‌های امروز از ثبت ساعتی بازیابی شد: "
+                    + restored + " قدم");
+        long dbSteps = Db.get(ctx).stepsOn(today);
+        long shown = WidgetSync.stepsToRender(dbSteps, todaySteps,
+                todayStepsDay, today);
+        if (todayStepsDay != today || shown > todaySteps) {
+            todaySteps = shown;
+            todayStepsDay = today;
+        }
+        return shown;
+    }
+
+    /** Log an app-version change once (update migration evidence):
+     *  which version, today's preserved steps, counting state. Called
+     *  from the package-replaced receiver, app open and service start —
+     *  whichever runs first after the update. */
+    public static void noteVersionIfChanged(Context ctx) {
+        try {
+            SharedPreferences p = ctx.getSharedPreferences(
+                    "pedometer", MODE_PRIVATE);
+            String seen = p.getString("last_seen_version", null);
+            if (UpdateChecker.CURRENT_VERSION.equals(seen)) return;
+            p.edit().putString("last_seen_version",
+                    UpdateChecker.CURRENT_VERSION).apply();
+            if (seen == null) return; // fresh install, nothing migrated
+            long steps = todayStepsAuthoritative(ctx);
+            Diagnostics.log(ctx, "برنامه از نسخه " + seen + " به "
+                    + UpdateChecker.CURRENT_VERSION
+                    + " به‌روزرسانی شد؛ قدم امروز حفظ شد: " + steps
+                    + " قدم، وضعیت شمارش: "
+                    + Diagnostics.stateFa(running, manualPause(ctx),
+                            p.getBoolean(PREF_PAUSED_BY_SAVER, false),
+                            idlePaused(ctx)));
+        } catch (Throwable ignored) { /* logging never blocks counting */ }
+    }
+
     public static boolean manualPause(Context ctx) {
         return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getBoolean(PREF_MANUAL_PAUSE, false);
@@ -261,7 +308,8 @@ public class StepService extends Service implements SensorEventListener {
         getSharedPreferences("pedometer", MODE_PRIVATE).edit()
                 .remove("auto_pause").apply();
         currentDay = Stats.todayEpochDay();
-        todaySteps = Db.get(this).stepsOn(currentDay);
+        noteVersionIfChanged(this);
+        todaySteps = todayStepsAuthoritative(this);
         todayStepsDay = currentDay;
         // Battery saver: pause counting while it is on (toggle in settings,
         // default on), resume when it turns off if we were the ones who

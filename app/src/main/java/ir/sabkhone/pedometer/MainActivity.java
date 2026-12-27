@@ -184,6 +184,8 @@ public class MainActivity extends Activity {
             toast(pendingToast);
         }
         handleOAuthRedirect(getIntent());
+        StepService.noteVersionIfChanged(this);
+        StepService.todayStepsAuthoritative(this);
         maybeAutoStartCounting();
         checkUpdateSilently();
         if (!suppressSplashOnce) {
@@ -208,6 +210,8 @@ public class MainActivity extends Activity {
         super.onResume();
         // App open/foreground: widget must match the app right away,
         // even if a launcher dropped an earlier update (v0.1.25).
+        StepService.todayStepsAuthoritative(this);
+        maybeAutoStartCounting();
         PedometerWidget.refreshAll(this);
         PedometerWidgetLarge.refreshAll(this);
         if (batteryExemptionAsked) {
@@ -720,10 +724,20 @@ public class MainActivity extends Activity {
     /** Auto-start on app open / after profile save: only when permission is
      *  already granted and the user has not manually paused. The first-ever
      *  start still needs the tap that asks for permission. */
+    private boolean autoStartSkipLogged = false;
+
     private void maybeAutoStartCounting() {
         if (Features.shouldAutoStart(activityPermissionGranted(),
-                StepService.manualPause(this), StepService.running))
+                StepService.manualPause(this), StepService.running)) {
             startCounting(false);
+        } else if (!activityPermissionGranted() && !StepService.running
+                && !StepService.manualPause(this) && !autoStartSkipLogged) {
+            // decisive diagnostics: counting is off only because the
+            // activity permission is missing (e.g. revoked by an update)
+            autoStartSkipLogged = true;
+            Diagnostics.log(this, "شمارش خودکار شروع نشد؛ اجازه فعالیت"
+                    + " داده نشده است — دکمه شروع شمارش را بزن");
+        }
     }
 
     private void startCounting(boolean manual) {
@@ -2509,7 +2523,8 @@ public class MainActivity extends Activity {
                 StepService.manualPause(this),
                 getSharedPreferences("pedometer", MODE_PRIVATE)
                         .getBoolean(StepService.PREF_PAUSED_BY_SAVER, false),
-                StepService.todaySteps, StepService.powerSaveOn(this));
+                StepService.todayStepsAuthoritative(this),
+                StepService.powerSaveOn(this));
     }
 
     private String diagReport() {
@@ -2517,7 +2532,8 @@ public class MainActivity extends Activity {
                 StepService.manualPause(this),
                 getSharedPreferences("pedometer", MODE_PRIVATE)
                         .getBoolean(StepService.PREF_PAUSED_BY_SAVER, false),
-                StepService.todaySteps, StepService.powerSaveOn(this));
+                StepService.todayStepsAuthoritative(this),
+                StepService.powerSaveOn(this));
     }
 
     @Override protected void onActivityResult(int req, int result, Intent data) {

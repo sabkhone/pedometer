@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.36", UpdateChecker.CURRENT_VERSION.equals("0.1.36"));
+        check("current version 0.1.37", UpdateChecker.CURRENT_VERSION.equals("0.1.37"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.36", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.37", UpdateChecker.CURRENT_VERSION));
         // v0.1.36: several updates pending -> offer latest directly,
         // never one by one; stale cache never offered
         StringBuilder relListJson = new StringBuilder("[");
@@ -447,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.37", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.38", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1327,6 +1327,48 @@ public class TestMain {
                 && priv.contains("۲۰۰ خط"));
         check("privacy sabkhone only", priv.contains("github.com/sabkhone")
                 && !priv.contains("@gmail") && !priv.contains("@yahoo"));
+
+        // --- v0.1.37: update must not stop counting / zero today ---
+        // upgrade while counting (today=44): restart, steps preserved
+        check("update restart when was running",
+                Features.restartAfterUpdate(true, true, false, false, false, false));
+        check("update restart recoverable only",
+                Features.restartAfterUpdate(false, true, false, false, false, false));
+        check("update restart legacy idle-paused",
+                Features.restartAfterUpdate(false, false, true, false, false, false));
+        check("update no restart manual pause",
+                !Features.restartAfterUpdate(true, true, true, true, false, false));
+        check("update no restart saver still on",
+                !Features.restartAfterUpdate(true, false, false, false, true, true));
+        check("update restart saver turned off meanwhile",
+                Features.restartAfterUpdate(false, false, false, false, true, false));
+        check("update no restart was off",
+                !Features.restartAfterUpdate(false, false, false, false, false, false));
+        check("today restored from hours 44",
+                Features.recoveredTodaySteps(0, 44) == 44);
+        check("today day row wins when larger",
+                Features.recoveredTodaySteps(44, 40) == 44);
+        check("today reset stays zero",
+                Features.recoveredTodaySteps(0, 0) == 0);
+        check("diag today never static zero",
+                WidgetSync.stepsToRender(44, 0, -1, 20000) == 44);
+        try {
+            String manifest = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/AndroidManifest.xml")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("manifest package-replaced receiver",
+                    manifest.contains("MY_PACKAGE_REPLACED")
+                            && manifest.contains("PackageReplacedReceiver"));
+            String main = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("diag uses authoritative today",
+                    main.contains("todayStepsAuthoritative(this)")
+                            && !main.contains("StepService.todaySteps,"));
+        } catch (Exception e) {
+            check("update regression source guards", false);
+        }
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);
