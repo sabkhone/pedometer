@@ -202,6 +202,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        // App open/foreground: widget must match the app right away,
+        // even if a launcher dropped an earlier update (v0.1.25).
+        PedometerWidget.refreshAll(this);
+        PedometerWidgetLarge.refreshAll(this);
         if (batteryExemptionAsked) {
             batteryExemptionAsked = false;
             toast(isBatteryExempt()

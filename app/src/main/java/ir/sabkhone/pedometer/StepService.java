@@ -60,6 +60,9 @@ public class StepService extends Service implements SensorEventListener {
     public static volatile boolean idlePaused = false;
     public static volatile boolean usingStepSensor = false;
     public static volatile long todaySteps = 0;
+    /** Epoch day todaySteps belongs to; widget rendering ignores the
+     *  live count when it is from another day (WidgetSync). */
+    public static volatile long todayStepsDay = -1;
 
     private SensorManager sm;
     private Sensor sensor;
@@ -117,6 +120,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         Db.get(ctx).resetDay(Stats.todayEpochDay());
         todaySteps = 0;
+        todayStepsDay = Stats.todayEpochDay();
         Diagnostics.log(ctx, "قدم‌های امروز صفر شد");
         ctx.getSharedPreferences("pedometer", MODE_PRIVATE).edit()
                 .remove("goal_notified_day").remove("record_notified_day").apply();
@@ -146,9 +150,8 @@ public class StepService extends Service implements SensorEventListener {
         widgetPending = false;
         lastWidgetMs = System.currentTimeMillis();
         try {
-            PedometerWidget.refreshAll(this);
-            PedometerWidgetLarge.refreshAll(this);
-            logWidgetOk();
+            logWidgetOk(Math.max(PedometerWidget.refreshAll(this),
+                    PedometerWidgetLarge.refreshAll(this)));
         } catch (Throwable t) {
             Diagnostics.log(this, "به‌روزرسانی ویجت انجام نشد ("
                     + t.getClass().getSimpleName() + ")");
@@ -189,6 +192,7 @@ public class StepService extends Service implements SensorEventListener {
         detector.setSensitivity(savedSensitivity(this));
         currentDay = Stats.todayEpochDay();
         todaySteps = Db.get(this).stepsOn(currentDay);
+        todayStepsDay = currentDay;
         // Battery saver: pause counting while it is on (toggle in settings,
         // default on), resume when it turns off if we were the ones who
         // paused. The service stays alive (foreground, sensor off) while
@@ -246,7 +250,8 @@ public class StepService extends Service implements SensorEventListener {
                     startForegroundCompat(false);
                     beginCounting(true);
                     running = true;
-                    lastStepAtMs = System.currentTimeMillis();
+                    todayStepsDay = currentDay;
+        lastStepAtMs = System.currentTimeMillis();
                     prefs().edit().putBoolean("running", true).apply();
                     scheduleAutoPauseCheck();
                 } else stopSelf();
@@ -315,6 +320,7 @@ public class StepService extends Service implements SensorEventListener {
             Db.get(this).saveCounterState(-1, Stats.todayEpochDay(), false);
         currentDay = Stats.todayEpochDay();
         todaySteps = Db.get(this).stepsOn(currentDay);
+        todayStepsDay = currentDay;
         refreshPrevBest();
         // Step counter: normal delay is plenty (one event per step, and
         // it is a wake-up sensor, so screen-off delivery is by design).
@@ -340,6 +346,8 @@ public class StepService extends Service implements SensorEventListener {
                             ? " (بازیابی بعد از بسته شدن برنامه فعال است)" : ""));
         }
         acquireWakeLockIfNeeded();
+        updateWidgets(); // counting start/resume: widget matches now
+        lastWidgetMs = 0; // first step after start refreshes at once
     }
 
     private void refreshPrevBest() {
@@ -445,6 +453,7 @@ public class StepService extends Service implements SensorEventListener {
         routeStartSteps -= todaySteps; // keep in-progress route step count
         currentDay = day;
         todaySteps = 0;
+        todayStepsDay = day;
         session.reset(day);
         Db.get(this).resetDayKeepingBaseline(day, session.baseline(), running);
         detector.reset();
@@ -458,6 +467,7 @@ public class StepService extends Service implements SensorEventListener {
                 || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false)))
             nm.notify(1, buildNotification());
         updateWidgets();
+        lastWidgetMs = 0; // first step after reset refreshes at once
     }
 
     /** Idle auto-stop = soft pause (v0.1.23): foreground service and the
@@ -640,6 +650,7 @@ public class StepService extends Service implements SensorEventListener {
         if (day != currentDay) { // midnight rollover
             currentDay = day;
             todaySteps = Db.get(this).stepsOn(day);
+            todayStepsDay = day;
             refreshPrevBest();
         }
         long delta = 0;
@@ -747,20 +758,24 @@ public class StepService extends Service implements SensorEventListener {
         widgetPending = false;
         lastWidgetMs = System.currentTimeMillis();
         try {
-            PedometerWidget.refreshAll(this);
-            PedometerWidgetLarge.refreshAll(this);
-            logWidgetOk();
+            logWidgetOk(Math.max(PedometerWidget.refreshAll(this),
+                    PedometerWidgetLarge.refreshAll(this)));
         } catch (Throwable t) {
             Diagnostics.log(this, "به‌روزرسانی ویجت انجام نشد ("
                     + t.getClass().getSimpleName() + ")");
         }
     }
 
-    private void logWidgetOk() {
+    /** Log only a verified render: rendered is the steps value the
+     *  widget actually wrote (-1 = no widget placed / update failed,
+     *  never logged as success — v0.1.25, this line used to print the
+     *  in-memory count while the widget still showed 0). */
+    private void logWidgetOk(long rendered) {
+        if (rendered < 0) return;
         long now = System.currentTimeMillis();
         if (Diagnostics.shouldLogWidgetOk(lastWidgetOkLogMs, now)) {
             lastWidgetOkLogMs = now;
-            Diagnostics.log(this, "ویجت به‌روز شد — قدم امروز: " + todaySteps);
+            Diagnostics.log(this, "ویجت به‌روز شد — قدم امروز: " + rendered);
         }
     }
 
@@ -768,7 +783,7 @@ public class StepService extends Service implements SensorEventListener {
      *  near-live (was: every 10 steps, plus the 30-min widget period). */
     private void scheduleWidgetUpdate() {
         long now = System.currentTimeMillis();
-        long wait = 5000 - (now - lastWidgetMs);
+        long wait = WidgetSync.waitMs(lastWidgetMs, now, false);
         if (wait <= 0) { updateWidgets(); return; }
         if (!widgetPending) {
             widgetPending = true;

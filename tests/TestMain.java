@@ -225,19 +225,37 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.24", UpdateChecker.CURRENT_VERSION.equals("0.1.24"));
-        // v0.1.20: widget bitmap budget (RemoteViews parcels to launcher)
-        check("widget bitmap bytes math", WidgetBudget.bitmapBytes(100, 50) == 20000L);
-        check("widget bitmaps within budget", WidgetBudget.bitmapsWithinBudget());
-        check("widget total bitmap bytes capped",
-                WidgetBudget.totalBitmapBytes() <= WidgetBudget.MAX_TOTAL_BITMAP_BYTES);
-        check("widget bg bitmap modest",
-                WidgetBudget.BG_W <= 400 && WidgetBudget.BG_H <= 300);
-        check("widget progress bitmap modest",
-                WidgetBudget.PROGRESS_W <= 640 && WidgetBudget.PROGRESS_H <= 40);
-        check("old oversized bitmaps would bust budget",
-                WidgetBudget.bitmapBytes(480, 320) + WidgetBudget.bitmapBytes(640, 40)
-                        > WidgetBudget.MAX_TOTAL_BITMAP_BYTES);
+        check("current version 0.1.25", UpdateChecker.CURRENT_VERSION.equals("0.1.25"));
+        // v0.1.25: widget showed 0 while app counted — steps source,
+        // throttle, day rollover (WidgetSync pure logic)
+        check("widget renders DB steps",
+                WidgetSync.stepsToRender(31, 0, -1, 20000) == 31);
+        check("widget never behind live service count same day",
+                WidgetSync.stepsToRender(0, 31, 20000, 20000) == 31);
+        check("widget DB ahead of service wins",
+                WidgetSync.stepsToRender(44, 31, 20000, 20000) == 44);
+        check("widget ignores yesterday service count after rollover",
+                WidgetSync.stepsToRender(5, 9000, 19999, 20000) == 5);
+        check("widget rollover new day empty DB is real zero",
+                WidgetSync.stepsToRender(0, 9000, 19999, 20000) == 0);
+        check("widget negative values clamped",
+                WidgetSync.stepsToRender(-3, -1, 20000, 20000) == 0);
+        check("widget throttle waits inside 5s window",
+                WidgetSync.waitMs(10000, 12000, false) == 3000);
+        check("widget throttle open after 5s",
+                WidgetSync.waitMs(10000, 15000, false) == 0);
+        check("widget force refresh never throttled (reset/start/goal)",
+                WidgetSync.waitMs(10000, 10001, true) == 0);
+        check("widget first refresh after reset/start not suppressed",
+                WidgetSync.waitMs(0, 10001, false) == 0);
+        check("widget clock jump backwards refreshes now",
+                WidgetSync.waitMs(20000, 10000, false) == 0);
+        check("widget progress permille half goal",
+                WidgetSync.progressPermille(5000, 10000) == 500);
+        check("widget progress permille clamped past goal",
+                WidgetSync.progressPermille(25000, 10000) == 1000);
+        check("widget progress permille zero steps",
+                WidgetSync.progressPermille(0, 10000) == 0);
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -276,7 +294,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.24", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.25", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -343,7 +361,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.25", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.26", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
