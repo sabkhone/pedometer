@@ -160,7 +160,17 @@ public class TestMain {
         check("update repo", UpdateChecker.latestReleaseUrl()
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
         check("google not configured yet", !GoogleAuth.isConfigured());
-        check("current version 0.1.8", UpdateChecker.CURRENT_VERSION.equals("0.1.8"));
+        check("picture url parsed", "https://lh3.googleusercontent.com/a/x=s96-c"
+                .equals(GoogleAuth.parsePictureUrl(
+                        "{\"sub\":\"1\",\"picture\":\"https://lh3.googleusercontent.com/a/x=s96-c\"}")));
+        check("no picture -> fallback", GoogleAuth.parsePictureUrl("{\"sub\":\"1\"}") == null);
+        check("http picture rejected", GoogleAuth.parsePictureUrl(
+                "{\"picture\":\"http://example.com/x.jpg\"}") == null);
+        check("null userinfo -> fallback", GoogleAuth.parsePictureUrl(null) == null);
+        check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
+                new java.io.File("/nonexistent/google-profile.jpg")));
+        check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
+        check("current version 0.1.9", UpdateChecker.CURRENT_VERSION.equals("0.1.9"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -177,8 +187,8 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.8", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.9", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.9", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.10", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"

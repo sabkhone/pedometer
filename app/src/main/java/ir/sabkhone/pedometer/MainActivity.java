@@ -237,7 +237,11 @@ public class MainActivity extends Activity {
                 "photo-history.jpg", "photo-profile.jpg", "photo-settings.jpg"};
         float[][] headerFocus = {{0.35f, 0.5f}, {0.30f, 0.5f}, {0.5f, 0.62f},
                 {0.72f, 0.5f}, {0.5f, 0.32f}};
-        PhotoView headerPhoto = new PhotoView(this, headerAssets[tab]);
+        // profile tab: the user's Google photo when connected and cached,
+        // otherwise our default profile photo
+        PhotoView headerPhoto = tab == 3
+                ? new PhotoView(this, GoogleAuth.profilePhotoFile(this), headerAssets[tab])
+                : new PhotoView(this, headerAssets[tab]);
         headerPhoto.cornerRadius = dp(20);
         headerPhoto.focusX = headerFocus[tab][0];
         headerPhoto.focusY = headerFocus[tab][1];
@@ -1033,6 +1037,7 @@ public class MainActivity extends Activity {
         db.deleteAllData();
         getSharedPreferences("pedometer", MODE_PRIVATE).edit().clear().apply();
         deleteRecursive(new File(getFilesDir(), "tiles"));
+        GoogleAuth.profilePhotoFile(this).delete(); // cached Google photo too
         deleteRecursive(new File(getCacheDir(), "shared"));
         profile = Profile.defaults();
         theme = Themes.byId(null);
@@ -1451,7 +1456,10 @@ public class MainActivity extends Activity {
         });
         gCard.addView(signIn);
         gCard.addView(caption("در این نسخه فعال نیست و با زدنش فقط توضیح می‌آید؛ چیزی "
-                + "به گوگل فرستاده نمی‌شود و رمزت را برنامه هرگز نمی‌بیند."));
+                + "به گوگل فرستاده نمی‌شود و رمزت را برنامه هرگز نمی‌بیند. بعد از "
+                + "فعال‌سازی و اتصال، اگر حسابت عکس داشته باشد همان عکس بالای صفحه "
+                + "پروفایل می‌نشیند و فقط روی همین گوشی ذخیره می‌شود؛ اگر نداشت، "
+                + "عکس پیش‌فرض برنامه می‌ماند."));
         Button driveBackup = bigButton("☁️ پشتیبان در گوگل‌درایو", Color.parseColor("#34A853"));
         driveBackup.setOnClickListener(v -> {
             if (!GoogleAuth.isConfigured()) showInfo("پشتیبان گوگل‌درایو", GoogleAuth.activationStepsFa());
@@ -1541,8 +1549,9 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String token = GoogleAuth.exchangeCode(code);
+                GoogleAuth.fetchProfilePhoto(token, GoogleAuth.profilePhotoFile(this));
                 GoogleAuth.uploadBackup(token, Backup.exportJson(profile, db.allDays()));
-                ui.post(() -> toast("ورود گوگل و پشتیبان در درایو انجام شد ✅"));
+                ui.post(() -> { toast("ورود گوگل و پشتیبان در درایو انجام شد ✅"); buildShell(); });
             } catch (Exception e) {
                 ui.post(() -> toast("ورود گوگل ناموفق بود: " + e.getMessage()));
             }

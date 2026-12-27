@@ -31,7 +31,7 @@ public final class GoogleAuth {
     // =============================================
 
     private static final String REDIRECT = "ir.sabkhone.pedometer:/oauth2redirect";
-    private static final String SCOPE = "openid email https://www.googleapis.com/auth/drive.appdata";
+    private static final String SCOPE = "openid email profile https://www.googleapis.com/auth/drive.appdata";
     private static String codeVerifier;
 
     public static boolean isConfigured() { return CLIENT_ID != null && !CLIENT_ID.isEmpty(); }
@@ -90,6 +90,67 @@ public final class GoogleAuth {
                 .compile("\"access_token\"\\s*:\\s*\"([^\"]+)\"").matcher(resp);
         if (!m.find()) throw new Exception("توکن گرفته نشد");
         return m.group(1);
+    }
+
+    // ---------- Google profile photo (shown on the profile page header) ----------
+    /** Cached photo file in internal storage; delete-all-data removes it,
+     *  and it is never included in the JSON backup. */
+    public static java.io.File profilePhotoFile(Context ctx) {
+        return new java.io.File(ctx.getFilesDir(), "google-profile.jpg");
+    }
+
+    /** Pure: extract the "picture" URL from an OpenID userinfo JSON body.
+     *  Returns null when absent or not an https URL (fallback photo stays). */
+    public static String parsePictureUrl(String userinfoJson) {
+        if (userinfoJson == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"picture\"\\s*:\\s*\"([^\"]+)\"").matcher(userinfoJson);
+        if (!m.find()) return null;
+        String url = m.group(1).replace("\\/", "/");
+        return url.startsWith("https://") ? url : null;
+    }
+
+    /** Pure decision: use the cached Google photo only when it exists and
+     *  has content; otherwise the bundled default profile photo. */
+    public static boolean useCachedPhoto(java.io.File f) {
+        return f != null && f.isFile() && f.length() > 0;
+    }
+
+    /** After sign-in: fetch userinfo, and if the account has a photo,
+     *  download it (https only, size-capped, timed out) into internal
+     *  storage. Any failure keeps the default photo. Background thread. */
+    public static boolean fetchProfilePhoto(String accessToken, java.io.File dest) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(
+                    "https://openidconnect.googleapis.com/v1/userinfo").openConnection();
+            c.setRequestProperty("Authorization", "Bearer " + accessToken);
+            c.setConnectTimeout(8000); c.setReadTimeout(8000);
+            if (c.getResponseCode() >= 400) return false;
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line; while ((line = r.readLine()) != null) sb.append(line);
+            }
+            String url = parsePictureUrl(sb.toString());
+            if (url == null) return false;
+            HttpURLConnection img = (HttpURLConnection) new URL(url).openConnection();
+            img.setConnectTimeout(8000); img.setReadTimeout(8000);
+            if (img.getResponseCode() >= 400) return false;
+            java.io.File tmp = new java.io.File(dest.getParentFile(), dest.getName() + ".tmp");
+            long total = 0;
+            try (java.io.InputStream in = img.getInputStream();
+                 OutputStream os = new java.io.FileOutputStream(tmp)) {
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > 512 * 1024) { tmp.delete(); return false; }
+                    os.write(buf, 0, n);
+                }
+            }
+            if (total == 0) { tmp.delete(); return false; }
+            if (dest.exists()) dest.delete();
+            return tmp.renameTo(dest);
+        } catch (Exception e) { return false; }
     }
 
     /** Upload backup JSON to Drive appDataFolder (background thread). */

@@ -29,13 +29,20 @@ import java.util.Map;
 public class PhotoView extends View {
     private static final Map<String, Bitmap> CACHE = new HashMap<>();
     private final String asset;
+    private final java.io.File localFile; // when set and decodable, wins over asset
     boolean gradientOverlay = false;
     float cornerRadius = 0f;
     /** Crop focus: 0 = left/top edge, 0.5 = center, 1 = right/bottom. */
     float focusX = 0.5f, focusY = 0.5f;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
-    public PhotoView(Context c, String asset) { super(c); this.asset = asset; }
+    public PhotoView(Context c, String asset) { super(c); this.asset = asset; this.localFile = null; }
+
+    /** Local file photo (e.g. cached Google profile photo) with a bundled
+     *  asset as fallback when the file is missing or does not decode. */
+    public PhotoView(Context c, java.io.File localFile, String fallbackAsset) {
+        super(c); this.localFile = localFile; this.asset = fallbackAsset;
+    }
 
     static Bitmap photo(Context c, String asset) {
         if (!CACHE.containsKey(asset)) {
@@ -50,7 +57,14 @@ public class PhotoView extends View {
 
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
-        Bitmap bmp = photo(getContext(), asset);
+        Bitmap bmp = null;
+        if (localFile != null && GoogleAuth.useCachedPhoto(localFile)) {
+            String key = "file:" + localFile.getAbsolutePath() + ":" + localFile.lastModified();
+            if (!CACHE.containsKey(key))
+                CACHE.put(key, BitmapFactory.decodeFile(localFile.getAbsolutePath()));
+            bmp = CACHE.get(key);
+        }
+        if (bmp == null) bmp = photo(getContext(), asset);
         if (bmp == null) { cv.drawColor(Color.parseColor("#F2C894")); return; }
         float scale = Math.max((float) w / bmp.getWidth(), (float) h / bmp.getHeight());
         float dw = bmp.getWidth() * scale, dh = bmp.getHeight() * scale;
