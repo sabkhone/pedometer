@@ -15,5 +15,7 @@ javac -encoding UTF-8 -cp $HOME/workspace/tools/android-sdk/platforms/android-34
   app/src/main/java/ir/sabkhone/pedometer/UpdateChecker.java \
   app/src/main/java/ir/sabkhone/pedometer/GoogleAuth.java \
   app/src/main/java/ir/sabkhone/pedometer/Quotes.java \
+  app/src/main/java/ir/sabkhone/pedometer/Themes.java \
+  app/src/main/java/ir/sabkhone/pedometer/Features.java \
   tests/TestMain.java
 java -cp build/test-classes TestMain

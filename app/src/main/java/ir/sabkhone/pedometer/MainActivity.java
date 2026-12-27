@@ -40,30 +40,41 @@ import java.util.List;
 import java.util.Map;
 
 public class MainActivity extends Activity {
-    private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_PERM = 13;
+    private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_PERM = 13, REQ_CSV = 14, REQ_BLE = 15;
     private Typeface font, fontBold;
     private Db db;
     private Profile profile;
     private LinearLayout content;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Runnable ticker;
-    private int tab = 0; // 0 home, 1 reports, 2 profile, 3 settings
+    private int tab = 0; // 0 home, 1 reports, 2 history, 3 profile, 4 settings
+    private int historyMonthOffset = 0;
+    private BleManager ble;
+    private TextView bleStatusView, bleVitalsView;
+    private LinearLayout bleListView;
     private int reportMode = 0; // 0 daily(7d), 1 weekly summary, 2 monthly
 
-    // cute pastel palette («عروسک» look)
-    private static final int TEAL = Color.parseColor("#2FBFA5");       // mint
-    private static final int TEAL_DARK = Color.parseColor("#4A2C3A");  // plum text
-    private static final int ORANGE = Color.parseColor("#FF9E57");     // peach
-    private static final int CORAL = Color.parseColor("#FF7A93");
-    private static final int BG = Color.parseColor("#FFF7F0");         // cream
-    private static final int CARD = Color.WHITE;
-    private static final int MUTED = Color.parseColor("#9A7B8C");
-    private static final int PINK_SOFT = Color.parseColor("#FFE3E8");
-    private static final int MINT_SOFT = Color.parseColor("#DFF6F0");
+    // theme-driven palette (selectable in settings, persisted)
+    private Themes.Theme theme = Themes.byId(null);
+    private int TEAL, TEAL_DARK, ORANGE, CORAL, BG, CARD, MUTED, PINK_SOFT, MINT_SOFT;
+
+    private void applyThemeColors() {
+        TEAL = theme.accent; TEAL_DARK = theme.text; ORANGE = theme.secondary;
+        CORAL = theme.primary; BG = theme.bg; CARD = theme.card; MUTED = theme.muted;
+        PINK_SOFT = theme.softPrimary; MINT_SOFT = theme.softAccent;
+        Palette.apply(theme);
+    }
+
+    private void loadTheme() {
+        theme = Themes.byId(getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getString(Themes.PREF_KEY, Themes.DEFAULT_ID));
+        applyThemeColors();
+    }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         db = Db.get(this);
+        loadTheme();
         profile = db.loadProfile();
         try {
             font = Typeface.createFromAsset(getAssets(), "fonts/Vazirmatn-Regular.ttf");
@@ -71,7 +82,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) { font = Typeface.DEFAULT; fontBold = Typeface.DEFAULT_BOLD; }
         handleOAuthRedirect(getIntent());
         buildShell();
-        if (profile == null) { profile = Profile.defaults(); tab = 2; showTab(); }
+        if (profile == null) { profile = Profile.defaults(); tab = 3; showTab(); }
         checkUpdateSilently();
         showSplash();
     }
@@ -110,7 +121,9 @@ public class MainActivity extends Activity {
         Quotes.Quote quote = Quotes.choose(cached, launches, epochDay);
 
         FrameLayout overlay = new FrameLayout(this);
-        overlay.addView(new SplashArtView(this),
+        SplashArtView splashArt = new SplashArtView(this);
+        splashArt.theme = theme;
+        overlay.addView(splashArt,
                 new FrameLayout.LayoutParams(-1, -1));
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -123,9 +136,10 @@ public class MainActivity extends Activity {
         cardBox.setOrientation(LinearLayout.VERTICAL);
         cardBox.setPadding(dp(20), dp(16), dp(20), dp(16));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.argb(225, 255, 255, 255));
-        bg.setCornerRadius(dp(24));
+        bg.setColor(Color.argb(232, Color.red(CARD), Color.green(CARD), Color.blue(CARD)));
+        bg.setCornerRadius(dp(28));
         cardBox.setBackground(bg);
+        cardBox.setElevation(dp(8));
         TextView q = tv("«" + quote.text + "»", 21, TEAL_DARK, true);
         q.setGravity(Gravity.CENTER);
         cardBox.addView(q);
@@ -185,9 +199,10 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(10), dp(20), dp(10));
+        header.setPadding(dp(18), dp(14), dp(22), dp(16));
+        header.setElevation(dp(6));
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{CORAL, ORANGE});
+                new int[]{theme.headerFrom, theme.headerTo});
         float hr = dp(28);
         g.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
         header.setBackground(g);
@@ -197,30 +212,31 @@ public class MainActivity extends Activity {
         LinearLayout headerText = new LinearLayout(this);
         headerText.setOrientation(LinearLayout.VERTICAL);
         headerText.setPadding(dp(6), 0, 0, 0);
-        headerText.addView(tv("👟 قدم‌شمار", 26, Color.WHITE, true));
-        headerText.addView(tv("قدم‌هایت را بشمار، کالری بسوزان 🌸", 13,
-                Color.parseColor("#FFF1E6"), false));
+        headerText.addView(tv("👟 قدم‌شمار", 26, theme.onHeader, true));
+        headerText.addView(tv("قدم‌هایت را بشمار، کالری بسوزان", 13,
+                theme.onHeader, false));
         header.addView(headerText);
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(16), dp(16), dp(16));
+        content.setPadding(dp(18), dp(18), dp(18), dp(22));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setBackgroundColor(Color.parseColor("#FFFDFB"));
-        nav.setPadding(dp(8), dp(6), dp(8), dp(6));
-        String[] labels = {"🏠 خانه", "📊 گزارش", "👤 پروفایل", "⚙️ تنظیمات"};
+        nav.setBackgroundColor(CARD);
+        nav.setPadding(dp(10), dp(8), dp(10), dp(10));
+        nav.setElevation(dp(10));
+        String[] labels = {"🏠 خانه", "📊 گزارش", "📅 تاریخچه", "👤 پروفایل", "⚙️ تنظیمات"};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             Button b = new Button(this);
             b.setText(labels[i]);
             b.setTypeface(font);
-            b.setTextSize(13);
+            b.setTextSize(11);
             b.setAllCaps(false);
             if (i == tab) {
                 GradientDrawable pill = new GradientDrawable();
@@ -241,7 +257,8 @@ public class MainActivity extends Activity {
         content.removeAllViews();
         if (tab == 0) showHome();
         else if (tab == 1) showReports();
-        else if (tab == 2) showProfile();
+        else if (tab == 2) showHistory();
+        else if (tab == 3) showProfile();
         else showSettings();
     }
 
@@ -252,19 +269,21 @@ public class MainActivity extends Activity {
 
         LinearLayout card = card();
         MascotView mascot = new MascotView(this);
-        mascot.mood = steps >= 10000 ? 2 : (steps > 0 ? 1 : 0);
+        int goal = StepService.savedGoal(this);
+        mascot.mood = steps >= goal ? 2 : (steps > 0 ? 1 : 0);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(120), dp(120));
         mp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(mascot, mp);
-        TextView cheer = tv(steps >= 10000 ? "آفرین! امروز به هدف رسیدی 🎉"
-                : steps >= 5000 ? "نصف راه را رفتی، ادامه بده 💪"
-                : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو 🌸"
+        TextView cheer = tv(steps >= goal ? "آفرین! امروز به هدف رسیدی 🎉"
+                : steps >= goal / 2 ? "نصف راه را رفتی، ادامه بده 💪"
+                : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو"
                 : "هنوز قدمی ثبت نشده؛ شروع شمارش را بزن 👟", 15, TEAL_DARK, true);
         cheer.setGravity(Gravity.CENTER);
         card.addView(cheer);
         RingView ring = new RingView(this);
         ring.font = fontBold;
         ring.steps = steps;
+        ring.goal = goal;
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
         rp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(ring, rp);
@@ -273,7 +292,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.addView(statCard("🔥 کالری سوخته", Fa.num(profile.calories(steps), 0) + " کالری",
-                        Color.parseColor("#FFF0E2")),
+                        PINK_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(statCard("📏 مسافت", Fa.num(profile.distanceKm(steps), 2) + " کیلومتر",
                         MINT_SOFT),
@@ -302,8 +321,46 @@ public class MainActivity extends Activity {
             }
         });
         content.addView(toggle);
-        content.addView(tv("آمار فقط روی همین گوشی ذخیره می‌شود؛ چیزی آپلود نمی‌شود مگر دکمه پشتیبان را بزنی.",
-                12, MUTED, false));
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.addView(statCard("⏱️ زمان فعال (تخمینی)",
+                        Fa.num(Features.activeMinutes(steps), 0) + " دقیقه", MINT_SOFT),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        row2.addView(statCard("🚶 سرعت (تخمینی)",
+                        Fa.num(Features.speedKmh(steps, profile), 1) + " km/h", PINK_SOFT),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        row2.addView(statCard("🎯 هدف امروز",
+                        Fa.num(Features.goalPercent(steps, goal)) + "٪", MINT_SOFT),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(row2);
+
+        // water counter
+        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+        String waterKey = "water_" + today;
+        int glasses = prefs.getInt(waterKey, 0);
+        LinearLayout wCard = card();
+        wCard.addView(tv("💧 آب امروز: " + Fa.num(glasses) + " لیوان از " + Fa.num(8), 16, TEAL_DARK, true));
+        LinearLayout wRow = new LinearLayout(this);
+        wRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button wPlus = bigButton("➕ یک لیوان خوردم", TEAL);
+        wPlus.setOnClickListener(v -> {
+            prefs.edit().putInt(waterKey, Math.min(30, glasses + 1)).apply(); showTab();
+        });
+        Button wMinus = bigButton("➖ کم کن", ORANGE);
+        wMinus.setOnClickListener(v -> {
+            prefs.edit().putInt(waterKey, Math.max(0, glasses - 1)).apply(); showTab();
+        });
+        wRow.addView(wPlus, new LinearLayout.LayoutParams(0, -2, 1));
+        wRow.addView(wMinus, new LinearLayout.LayoutParams(0, -2, 1));
+        wCard.addView(wRow);
+        content.addView(wCard);
+
+        Button share = bigButton("📤 اشتراک نتیجه امروز", CORAL);
+        share.setOnClickListener(v -> shareToday(steps, goal));
+        content.addView(share);
+        content.addView(tv("آمار فقط روی همین گوشی ذخیره می‌شود؛ چیزی آپلود نمی‌شود مگر دکمه پشتیبان را بزنی. "
+                + "مسافت و سرعت از طول قدم تخمین زده می‌شوند (GPS نیست).", 12, MUTED, false));
     }
 
     private void requestPermissionsThenStart() {
@@ -331,6 +388,148 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
         ui.postDelayed(this::showTab, 500);
         toast("شمارش قدم شروع شد 👟");
+    }
+
+    private void shareToday(long steps, int goal) {
+        String text = "امروز " + Fa.num(steps) + " قدم راه رفتم 👟 ("
+                + Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف) • "
+                + Fa.num(profile.distanceKm(steps), 2) + " کیلومتر • "
+                + Fa.num(profile.calories(steps), 0) + " کالری — قدم‌شمار sabkhone";
+        try {
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                    900, 900, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+            android.graphics.Paint paint = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setShader(new android.graphics.LinearGradient(0, 0, 900, 900,
+                    theme.headerFrom, theme.headerTo,
+                    android.graphics.Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, 900, 900, paint);
+            paint.setShader(null);
+            paint.setColor(theme.onHeader);
+            paint.setTypeface(fontBold);
+            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            paint.setTextSize(64);
+            cv.drawText("قدم‌شمار 👟", 450, 180, paint);
+            paint.setTextSize(150);
+            cv.drawText(Fa.num(steps), 450, 420, paint);
+            paint.setTextSize(52);
+            cv.drawText("قدم امروز", 450, 510, paint);
+            paint.setTextSize(44);
+            cv.drawText(Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف • "
+                    + Fa.num(profile.distanceKm(steps), 2) + " کیلومتر", 450, 640, paint);
+            cv.drawText(Fa.num(profile.calories(steps), 0) + " کالری سوخته", 450, 720, paint);
+            paint.setTextSize(36);
+            cv.drawText("نوشته‌شده توسط sabkhone", 450, 830, paint);
+            File dir = new File(getCacheDir(), "shared"); dir.mkdirs();
+            File out = new File(dir, "pedometer-today.png");
+            try (FileOutputStream os = new FileOutputStream(out)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+            }
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("image/png");
+            i.putExtra(Intent.EXTRA_STREAM, SimpleFileProvider.uriFor(out.getName()));
+            i.putExtra(Intent.EXTRA_TEXT, text);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i, "اشتراک نتیجه امروز"));
+        } catch (Exception e) {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(i, "اشتراک نتیجه امروز"));
+        }
+    }
+
+    // ---------- history calendar + records ----------
+    private void showHistory() {
+        Map<Long, Long> days = db.allDays();
+        long today = Stats.todayEpochDay();
+        int goal = StepService.savedGoal(this);
+        int[] c = Stats.civil(today);
+        int year = c[0], month = c[1] + historyMonthOffset;
+        while (month < 1) { month += 12; year--; }
+        while (month > 12) { month -= 12; year++; }
+        String[] monthNames = {"ژانویه","فوریه","مارس","آوریل","مه","ژوئن",
+                "ژوئیه","اوت","سپتامبر","اکتبر","نوامبر","دسامبر"};
+
+        LinearLayout navRow = new LinearLayout(this);
+        navRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button prev = bigButton("◀ ماه قبل", TEAL);
+        prev.setOnClickListener(v -> { historyMonthOffset--; showTab(); });
+        Button next = bigButton("ماه بعد ▶", TEAL);
+        next.setEnabled(historyMonthOffset < 0);
+        next.setOnClickListener(v -> { historyMonthOffset++; showTab(); });
+        navRow.addView(prev, new LinearLayout.LayoutParams(0, -2, 1));
+        navRow.addView(next, new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(navRow);
+        TextView title = tv("📅 " + monthNames[month - 1] + " " + Fa.num(year), 19, TEAL_DARK, true);
+        title.setGravity(Gravity.CENTER);
+        content.addView(title);
+
+        LinearLayout cal = card();
+        String[] week = {"ش","ی","د","س","چ","پ","ج"};
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        for (String dName : week) {
+            TextView t = tv(dName, 12, MUTED, true);
+            t.setGravity(Gravity.CENTER);
+            head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        cal.addView(head);
+        java.util.List<Long> cells = Features.calendarCells(year, month);
+        for (int r = 0; r * 7 < cells.size(); r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 7; col++) {
+                int idx = r * 7 + col;
+                TextView cell = tv("", 11, TEAL_DARK, false);
+                cell.setGravity(Gravity.CENTER);
+                cell.setPadding(0, dp(7), 0, dp(7));
+                if (idx < cells.size() && cells.get(idx) != null) {
+                    long day = cells.get(idx);
+                    long steps = days.getOrDefault(day, 0L);
+                    int[] dc = Stats.civil(day);
+                    cell.setText(Fa.num(dc[2]) + (steps > 0 ? "\n" + Fa.num(steps) : ""));
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(dp(12));
+                    bg.setColor(steps >= goal ? MINT_SOFT
+                            : steps > 0 ? PINK_SOFT : BG);
+                    if (day == today) bg.setStroke(dp(2), CORAL);
+                    cell.setBackground(bg);
+                    cell.setTextColor(day == today ? CORAL : TEAL_DARK);
+                }
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                row.addView(cell, lp);
+            }
+            cal.addView(row);
+        }
+        cal.addView(tv("سبز یعنی هدف آن روز رسیده؛ عدد زیر هر روز قدم‌های همان روز است.",
+                11, MUTED, false));
+        content.addView(cal);
+
+        long[] best = Features.bestDay(days);
+        LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL);
+        r1.addView(statCard("🏆 بهترین روز", best[0] < 0 ? "—" : Fa.num(best[1]) + " قدم"),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        r1.addView(statCard("🔥 زنجیره فعلی هدف",
+                        Fa.num(Features.currentStreak(days, today, goal)) + " روز"),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        r1.addView(statCard("⭐ بلندترین زنجیره",
+                        Fa.num(Features.longestStreak(days, goal)) + " روز"),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(r1);
+        long total = Features.totalSteps(days);
+        LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL);
+        r2.addView(statCard("👟 مجموع همه قدم‌ها", Fa.num(total)),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        r2.addView(statCard("📏 مجموع مسافت", Fa.num(profile.distanceKm(total), 1) + " km"),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        r2.addView(statCard("🔥 مجموع کالری", Fa.num(profile.calories(total), 0)),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(r2);
+        content.addView(tv("میانگین روزهای فعال: "
+                + Fa.num(Features.activeDayAverage(days), 0) + " قدم در روز", 13, TEAL_DARK, false));
     }
 
     // ---------- reports ----------
@@ -392,7 +591,43 @@ public class MainActivity extends Activity {
         chart.font = font;
         chart.values = values;
         chart.labels = labels;
+        // heart-rate overlay aligned with the selected period
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        long todayStart = cal.getTimeInMillis();
+        java.util.List<long[]> hrSamples = db.heartRatesSince(todayStart - 40L * 86400000L);
+        java.util.List<Double> hrOverlay;
+        if (reportMode == 0) {
+            hrOverlay = Features.heartRateDaily(hrSamples, today - 6, today, today, todayStart);
+        } else if (reportMode == 1) {
+            hrOverlay = new ArrayList<>();
+            for (int w = 3; w >= 0; w--) {
+                java.util.List<Double> wk = Features.heartRateDaily(hrSamples,
+                        today - w * 7L - 6, today - w * 7L, today, todayStart);
+                double sum = 0; int n = 0;
+                for (double v : wk) if (v > 0) { sum += v; n++; }
+                hrOverlay.add(n == 0 ? 0.0 : sum / n);
+            }
+        } else {
+            int[] cc = Stats.civil(today);
+            long first = Stats.epochDay(cc[0], cc[1], 1);
+            hrOverlay = Features.heartRateDaily(hrSamples, first, today, today, todayStart);
+        }
+        chart.heartRate = hrOverlay;
         card.addView(chart);
+        double[] hrStats = Features.heartRateStats(hrSamples);
+        if (hrStats[1] > 0) {
+            card.addView(tv("🔴 خط قرمز: میانگین ضربان قلب (bpm) روی میله‌های قدم — "
+                    + "کمینه " + Fa.num(hrStats[0], 0) + "، میانگین " + Fa.num(hrStats[1], 0)
+                    + "، بیشینه " + Fa.num(hrStats[2], 0), 12, TEAL_DARK, false));
+        } else {
+            card.addView(tv("❤️ هنوز داده ضربان قلبی ثبت نشده است. از تنظیمات، گجت سلامتی "
+                    + "بلوتوثی را وصل کن تا ضربانش اینجا روی نمودار قدم‌ها بیاید؛ "
+                    + "یا در Health Connect گوشی اجازه خواندن ضربان را بده.", 12, MUTED, false));
+        }
         content.addView(card);
 
         long totalSteps = Stats.sum(values);
@@ -405,6 +640,32 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row);
         content.addView(tv(summary, 13, TEAL_DARK, false));
+
+        // hourly breakdown for today
+        LinearLayout hCard = card();
+        hCard.addView(tv("🕐 قدم‌های امروز به تفکیک ساعت", 16, TEAL_DARK, true));
+        long[] hours = db.hoursOn(today);
+        BarChartView hChart = new BarChartView(this);
+        hChart.font = font;
+        java.util.List<Long> hVals = new ArrayList<>();
+        java.util.List<String> hLabels = new ArrayList<>();
+        for (int i = 0; i < 24; i++) { hVals.add(hours[i]); hLabels.add(Fa.num(i)); }
+        hChart.values = hVals;
+        hChart.labels = hLabels;
+        java.util.Calendar hcal = java.util.Calendar.getInstance();
+        hcal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        hcal.set(java.util.Calendar.MINUTE, 0);
+        hcal.set(java.util.Calendar.SECOND, 0);
+        hcal.set(java.util.Calendar.MILLISECOND, 0);
+        hChart.heartRate = Features.heartRateHourly(
+                db.heartRatesSince(hcal.getTimeInMillis()), today, hcal.getTimeInMillis());
+        hCard.addView(hChart);
+        hCard.addView(tv(Features.hourlySum(hours) == 0
+                ? "برای امروز هنوز داده ساعتی نیست؛ از این نسخه به بعد هر ساعت جدا ثبت می‌شود. "
+                        + "روزهای گذشته داده ساعتی ندارند."
+                : "داده ساعتی از این نسخه به بعد ثبت می‌شود؛ روزهای گذشته داده ساعتی ندارند.",
+                11, MUTED, false));
+        content.addView(hCard);
     }
 
     // ---------- profile ----------
@@ -443,6 +704,13 @@ public class MainActivity extends Activity {
         });
         card.addView(save);
         content.addView(card);
+        LinearLayout bmiCard = card();
+        double bmi = Features.bmi(profile);
+        bmiCard.addView(tv("⚖️ شاخص توده بدنی (BMI): " + Fa.num(bmi, 1)
+                + " — " + Features.bmiLabelFa(bmi), 16, TEAL_DARK, true));
+        bmiCard.addView(tv("BMI فقط یک تخمین کلی از قد و وزن است و جای نظر پزشک را نمی‌گیرد.",
+                11, MUTED, false));
+        content.addView(bmiCard);
         content.addView(tv("کالری تقریبی است: طول قدم از روی قد و جنسیت تخمین زده می‌شود و "
                 + "سوخت‌وساز راه رفتن حدود ۱٫۰۴ کالری به ازای هر کیلو وزن در هر کیلومتر حساب می‌شود. "
                 + "عدد واقعی به سرعت و زمین بستگی دارد.", 12, MUTED, false));
@@ -470,6 +738,26 @@ public class MainActivity extends Activity {
 
     // ---------- settings: backup, google, update ----------
     private void showSettings() {
+        // --- theme picker (live switch, persisted) ---
+        LinearLayout tCard = card();
+        tCard.addView(tv("🎨 پوسته برنامه", 18, TEAL_DARK, true));
+        tCard.addView(tv("پوسته فعلی: " + theme.nameFa + " — با زدن هر پوسته همان لحظه عوض می‌شود.",
+                12, MUTED, false));
+        for (Themes.Theme t : Themes.ALL) {
+            Button b = bigButton((t.id.equals(theme.id) ? "✓ " : "") + t.nameFa, t.primary);
+            b.setOnClickListener(v -> {
+                theme = t;
+                applyThemeColors();
+                getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                        .putString(Themes.PREF_KEY, t.id).apply();
+                PedometerWidget.refreshAll(this);
+                buildShell(); // live re-render in the new theme, stays on settings tab
+                toast("پوسته «" + t.nameFa + "» فعال شد");
+            });
+            tCard.addView(b);
+        }
+        content.addView(tCard);
+
         // --- sensitivity (default high, manually adjustable) ---
         LinearLayout sCard = card();
         sCard.addView(tv("🎚️ حساسیت تشخیص قدم", 18, TEAL_DARK, true));
@@ -514,6 +802,187 @@ public class MainActivity extends Activity {
                 + "این تنظیم فقط حالت شتاب‌سنج را تغییر می‌دهد.", 12, MUTED, false));
         content.addView(sCard);
 
+        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+
+        // --- daily goal ---
+        LinearLayout goalCard = card();
+        goalCard.addView(tv("🎯 هدف قدم روزانه", 18, TEAL_DARK, true));
+        goalCard.addView(tv("هدف فعلی: " + Fa.num(StepService.savedGoal(this)) + " قدم", 14, CORAL, true));
+        LinearLayout goalRow = new LinearLayout(this);
+        goalRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int g : new int[]{5000, 8000, 10000, 12000, 15000}) {
+            Button gb = bigButton(Fa.num(g), g == StepService.savedGoal(this) ? TEAL : ORANGE);
+            gb.setTextSize(12);
+            gb.setOnClickListener(v -> {
+                prefs.edit().putInt("goal", Features.clampGoal(g)).apply();
+                PedometerWidget.refreshAll(this);
+                PedometerWidgetLarge.refreshAll(this);
+                buildShell();
+                toast("هدف روزانه " + Fa.num(g) + " قدم شد");
+            });
+            goalRow.addView(gb, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        goalCard.addView(goalRow);
+        content.addView(goalCard);
+
+        // --- notifications ---
+        LinearLayout nCard = card();
+        nCard.addView(tv("🔔 اعلان‌ها", 18, TEAL_DARK, true));
+        nCard.addView(toggleButton("اعلان شمارش کم‌صدا (تا حد مجاز اندروید)",
+                prefs.getBoolean("notif_quiet", false), on -> {
+                    prefs.edit().putBoolean("notif_quiet", on).apply();
+                    toast("از شمارش بعدی اعمال می‌شود");
+                }));
+        nCard.addView(toggleButton("اعلان رسیدن به هدف روزانه",
+                prefs.getBoolean("goal_notif", true), on ->
+                        prefs.edit().putBoolean("goal_notif", on).apply()));
+        nCard.addView(toggleButton("اعلان رکورد روزانه و زنجیره هدف",
+                prefs.getBoolean("record_notif", true), on ->
+                        prefs.edit().putBoolean("record_notif", on).apply()));
+        nCard.addView(tv("📲 توکن پوش: " + PushToken.statusFa(this), 12, MUTED, false));
+        nCard.addView(toggleButton("یادآوری پیاده‌روی هنگام بی‌تحرکی",
+                prefs.getBoolean("reminder_on", false), on -> {
+                    prefs.edit().putBoolean("reminder_on", on).apply();
+                    ReminderReceiver.schedule(this);
+                }));
+        Button remHours = bigButton("⏰ یادآوری بعد از "
+                + Fa.num(prefs.getInt("reminder_hours", 2)) + " ساعت بی‌تحرکی (برای تغییر بزن)", TEAL);
+        remHours.setOnClickListener(v -> {
+            int cur = prefs.getInt("reminder_hours", 2);
+            int next = cur >= 4 ? 1 : cur + 1;
+            prefs.edit().putInt("reminder_hours", next).apply();
+            ReminderReceiver.schedule(this);
+            buildShell();
+        });
+        nCard.addView(remHours);
+        nCard.addView(toggleButton("جمله انگیزشی روزانه (ساعت ۸ صبح)",
+                prefs.getBoolean("quote_notif", false), on -> {
+                    prefs.edit().putBoolean("quote_notif", on).apply();
+                    QuoteReceiver.schedule(this);
+                }));
+        nCard.addView(toggleButton("توقف خودکار شمارش بعد از ۵ دقیقه بی‌قدمی",
+                prefs.getBoolean("auto_pause", false), on ->
+                        prefs.edit().putBoolean("auto_pause", on).apply()));
+        nCard.addView(toggleButton("شروع شمارش بعد از روشن شدن گوشی",
+                prefs.getBoolean("start_on_boot", false), on ->
+                        prefs.edit().putBoolean("start_on_boot", on).apply()));
+        content.addView(nCard);
+
+        // --- health gadget (BLE) + Health Connect ---
+        LinearLayout bleCard = card();
+        bleCard.addView(tv("⌚ گجت سلامتی (بلوتوث)", 18, TEAL_DARK, true));
+        bleCard.addView(tv(BleManager.explanationFa(), 12, MUTED, false));
+        bleStatusView = tv("", 13, TEAL_DARK, false);
+        bleListView = new LinearLayout(this);
+        bleListView.setOrientation(LinearLayout.VERTICAL);
+        bleVitalsView = tv("", 15, CORAL, true);
+        final TextView bleStatus = bleStatusView;
+        final LinearLayout bleList = bleListView;
+        final TextView bleVitals = bleVitalsView;
+        if (ble == null) {
+            ble = new BleManager(this, new BleManager.Listener() {
+                @Override public void onDevices(java.util.List<String[]> devices) {
+                    ui.post(() -> {
+                        if (bleListView == null) return;
+                        bleListView.removeAllViews();
+                        for (String[] d : devices) {
+                            Button db2 = bigButton("⌚ " + d[0] + " (" + Fa.num(Integer.parseInt(d[2])) + " dBm)", TEAL);
+                            db2.setOnClickListener(v -> ble.connect(d[1]));
+                            bleListView.addView(db2);
+                        }
+                    });
+                }
+                @Override public void onStatus(String fa) {
+                    ui.post(() -> { if (bleStatusView != null) bleStatusView.setText(fa); });
+                }
+                @Override public void onHeartRate(int bpm) {
+                    db.addHeartRate(bpm); // stored locally for the combined chart
+                    ui.post(() -> { if (bleVitalsView != null)
+                        bleVitalsView.setText("❤️ ضربان قلب: " + Fa.num(bpm) + " bpm"); });
+                }
+                @Override public void onBattery(int percent) {
+                    ui.post(() -> { if (bleVitalsView != null)
+                        bleVitalsView.setText(bleVitalsView.getText()
+                                + "  🔋 باتری گجت: " + Fa.num(percent) + "٪"); });
+                }
+            });
+        }
+        Button scan = bigButton("🔍 جستجوی گجت نزدیک", CORAL);
+        scan.setOnClickListener(v -> {
+            String[] need = BleManager.neededPermissions();
+            java.util.List<String> missing = new ArrayList<>();
+            for (String perm : need)
+                if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED)
+                    missing.add(perm);
+            if (!missing.isEmpty()) {
+                requestPermissions(missing.toArray(new String[0]), REQ_BLE);
+                bleStatus.setText("اول اجازه بلوتوث را بده، بعد دوباره جستجو را بزن.");
+            } else ble.startScan();
+        });
+        bleCard.addView(scan);
+        Button disc = bigButton("✂️ قطع اتصال گجت", ORANGE);
+        disc.setOnClickListener(v -> { ble.disconnect(); bleStatus.setText("اتصال قطع شد."); });
+        bleCard.addView(disc);
+        bleCard.addView(bleStatus);
+        bleCard.addView(bleVitals);
+        bleCard.addView(bleList);
+        Button hc = bigButton("🏥 باز کردن Health Connect گوشی", TEAL);
+        hc.setOnClickListener(v -> {
+            try {
+                Intent i = getPackageManager().getLaunchIntentForPackage(
+                        "com.google.android.apps.healthdata");
+                if (i == null) i = new Intent("android.health.connect.action.HEALTH_HOME_SETTINGS");
+                startActivity(i);
+            } catch (Exception e) {
+                showInfo("Health Connect", "Health Connect روی این گوشی پیدا نشد یا باز نشد. "
+                        + "خواندن قدم/ضربان از Health Connect به کتابخانه رسمی و اجازه جدا نیاز دارد "
+                        + "و در این نسخه وصل نیست؛ شمارش خود برنامه مستقل کار می‌کند.");
+            }
+        });
+        bleCard.addView(hc);
+        bleCard.addView(tv("خواندن داده از Health Connect در این نسخه وصل نیست (کتابخانه رسمی و "
+                + "اجازه جدا می‌خواهد)؛ دکمه بالا فقط برنامه Health Connect گوشی را باز می‌کند.",
+                11, MUTED, false));
+        content.addView(bleCard);
+
+        // --- permissions ---
+        LinearLayout permCard = card();
+        permCard.addView(tv("🔐 دسترسی‌ها", 18, TEAL_DARK, true));
+        permCard.addView(tv("برای تغییر هر دسترسی رویش بزن؛ یا اجازه خواسته می‌شود یا تنظیمات گوشی باز می‌شود.",
+                12, MUTED, false));
+        permCard.addView(permRow("تشخیص فعالیت بدنی", Manifest.permission.ACTIVITY_RECOGNITION,
+                "برای شمردن قدم با سنسور گوشی"));
+        permCard.addView(permRow("اعلان‌ها", Manifest.permission.POST_NOTIFICATIONS,
+                "برای اعلان شمارش، هدف و یادآوری"));
+        if (Build.VERSION.SDK_INT >= 31) {
+            permCard.addView(permRow("اسکن بلوتوث", Manifest.permission.BLUETOOTH_SCAN,
+                    "برای پیدا کردن گجت سلامتی نزدیک (موقعیت مکانی نیست)"));
+            permCard.addView(permRow("اتصال بلوتوث", Manifest.permission.BLUETOOTH_CONNECT,
+                    "برای وصل شدن به گجت و خواندن ضربان/باتری"));
+        }
+        permCard.addView(permRow("Health Connect: ضربان قلب",
+                "android.permission.health.READ_HEART_RATE",
+                "برای نمودار ضربان کنار قدم‌ها (اجازه در Health Connect داده می‌شود)"));
+        permCard.addView(permRow("Health Connect: قدم‌ها",
+                "android.permission.health.READ_STEPS",
+                "برای خواندن قدم‌های ثبت‌شده در گوشی"));
+        permCard.addView(permRow("Health Connect: خواب و وزن",
+                "android.permission.health.READ_SLEEP",
+                "برای نمایش خواب و وزن ثبت‌شده"));
+        Button installPerm = bigButton("📦 نصب به‌روزرسانی: "
+                + (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()
+                        ? "مجاز ✅" : "غیرمجاز — برای اجازه بزن"), TEAL);
+        installPerm.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT >= 26)
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+        });
+        permCard.addView(installPerm);
+        permCard.addView(tv("شروع بعد از روشن شدن گوشی و اینترنت (فقط برای آپدیت/جمله) "
+                + "اجازه جداگانه‌ای از تو نمی‌خواهند؛ روشن/خاموششان از بخش اعلان‌هاست. "
+                + "دسترسی موقعیت مکانی اصلاً استفاده نمی‌شود.", 11, MUTED, false));
+        content.addView(permCard);
+
         LinearLayout card = card();
         card.addView(tv("پشتیبان‌گیری", 18, TEAL_DARK, true));
         card.addView(tv("آمار روی گوشی ذخیره است. فقط وقتی دکمه پشتیبان را بزنی فایل ساخته می‌شود.",
@@ -535,6 +1004,14 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_IMPORT);
         });
         card.addView(importBtn);
+        Button csv = bigButton("📄 خروجی CSV تاریخچه قدم‌ها", TEAL);
+        csv.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.setType("text/csv");
+            i.putExtra(Intent.EXTRA_TITLE, "pedometer-history.csv");
+            startActivityForResult(i, REQ_CSV);
+        });
+        card.addView(csv);
         content.addView(card);
 
         LinearLayout gCard = card();
@@ -586,6 +1063,16 @@ public class MainActivity extends Activity {
                     ui.post(() -> toast("فایل پشتیبان ساخته شد ✅"));
                 } catch (Exception e) {
                     ui.post(() -> toast("ساخت پشتیبان ناموفق بود"));
+                }
+            }).start();
+        } else if (req == REQ_CSV) {
+            new Thread(() -> {
+                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    os.write(Features.toCsv(db.allDays(), profile)
+                            .getBytes(StandardCharsets.UTF_8));
+                    ui.post(() -> toast("فایل CSV ساخته شد ✅"));
+                } catch (Exception e) {
+                    ui.post(() -> toast("ساخت CSV ناموفق بود"));
                 }
             }).start();
         } else if (req == REQ_IMPORT) {
@@ -705,6 +1192,38 @@ public class MainActivity extends Activity {
         startActivity(i);
     }
 
+    private interface ToggleAction { void run(boolean on); }
+
+    private Button toggleButton(String label, boolean on, ToggleAction action) {
+        Button b = bigButton((on ? "✅ " : "⬜ ") + label, on ? TEAL : ORANGE);
+        b.setTextSize(14);
+        final boolean[] state = {on};
+        b.setOnClickListener(v -> {
+            state[0] = !state[0];
+            action.run(state[0]);
+            buildShell(); // re-render settings with new state (tab preserved)
+        });
+        return b;
+    }
+
+    private Button permRow(String label, String permission, String why) {
+        boolean granted = Build.VERSION.SDK_INT < 23
+                || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+        Button b = bigButton((granted ? "✅ " : "❌ ") + label + " — " + why,
+                granted ? TEAL : CORAL);
+        b.setTextSize(13);
+        b.setOnClickListener(v -> {
+            if (granted) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } else {
+                requestPermissions(new String[]{permission}, 16);
+                ui.postDelayed(this::buildShell, 1200);
+            }
+        });
+        return b;
+    }
+
     // ---------- ui helpers ----------
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
@@ -715,21 +1234,23 @@ public class MainActivity extends Activity {
         t.setTextColor(color);
         t.setTypeface(bold ? fontBold : font);
         t.setPadding(0, dp(4), 0, dp(4));
+        t.setLineSpacing(dp(3), 1.08f);
         return t;
     }
 
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(18), dp(16), dp(18), dp(16));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(26));
-        bg.setColor(CARD);
+        c.setPadding(dp(20), dp(18), dp(20), dp(18));
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{CARD, theme.dark ? CARD : lighten(CARD)});
+        bg.setCornerRadius(dp(28));
         bg.setStroke(dp(1), PINK_SOFT);
         c.setBackground(bg);
-        c.setElevation(dp(3));
+        c.setElevation(dp(4));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(6), 0, dp(6));
+        lp.setMargins(0, dp(7), 0, dp(7));
         c.setLayoutParams(lp);
         return c;
     }
@@ -765,10 +1286,11 @@ public class MainActivity extends Activity {
         b.setTextColor(Color.WHITE);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, lighten(color)});
-        bg.setCornerRadius(dp(28));
+        bg.setCornerRadius(dp(30));
         b.setBackground(bg);
-        b.setElevation(dp(3));
-        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        b.setElevation(dp(4));
+        b.setLetterSpacing(0.01f);
+        b.setPadding(dp(18), dp(14), dp(18), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(8), 0, dp(8));
         b.setLayoutParams(lp);

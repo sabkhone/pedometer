@@ -1,0 +1,203 @@
+package ir.sabkhone.pedometer;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** Free pedometer feature logic: goals, streaks, records, pace, BMI,
+ *  calendar grid, CSV export, reminder/auto-pause decisions. Pure logic. */
+public final class Features {
+    private Features() {}
+
+    public static final int DEFAULT_GOAL = 10000;
+    public static int clampGoal(int goal) {
+        return Math.max(1000, Math.min(50000, goal));
+    }
+    public static boolean goalReached(long steps, int goal) { return steps >= clampGoal(goal); }
+    public static int goalPercent(long steps, int goal) {
+        return (int) Math.min(100, steps * 100 / Math.max(1, clampGoal(goal)));
+    }
+
+    /** Consecutive goal-met days ending today (or yesterday if today not yet met). */
+    public static int currentStreak(Map<Long, Long> days, long today, int goal) {
+        int streak = 0;
+        long d = goalReached(days.getOrDefault(today, 0L), goal) ? today : today - 1;
+        while (goalReached(days.getOrDefault(d, 0L), goal)) { streak++; d--; }
+        return streak;
+    }
+
+    public static int longestStreak(Map<Long, Long> days, int goal) {
+        int best = 0, cur = 0;
+        long prev = Long.MIN_VALUE;
+        for (Map.Entry<Long, Long> e : new TreeMap<>(days).entrySet()) {
+            if (goalReached(e.getValue(), goal)) {
+                cur = (e.getKey() == prev + 1) ? cur + 1 : 1;
+                best = Math.max(best, cur);
+            } else cur = 0;
+            prev = e.getKey();
+        }
+        return best;
+    }
+
+    /** [epochDay, steps] of the best recorded day, or [-1,0] when empty. */
+    public static long[] bestDay(Map<Long, Long> days) {
+        long bestDay = -1, best = 0;
+        for (Map.Entry<Long, Long> e : days.entrySet())
+            if (e.getValue() > best) { best = e.getValue(); bestDay = e.getKey(); }
+        return new long[]{bestDay, best};
+    }
+
+    public static long totalSteps(Map<Long, Long> days) {
+        long s = 0; for (long v : days.values()) s += v; return s;
+    }
+
+    /** Average over days that have any steps (active days). */
+    public static double activeDayAverage(Map<Long, Long> days) {
+        long s = 0; int n = 0;
+        for (long v : days.values()) if (v > 0) { s += v; n++; }
+        return n == 0 ? 0 : (double) s / n;
+    }
+
+    /** Estimated active walking minutes at ~100 steps/min cadence. */
+    public static double activeMinutes(long steps) { return steps / 100.0; }
+
+    /** Estimated pace, minutes per km (0 when no distance). */
+    public static double paceMinPerKm(long steps, Profile p) {
+        double km = p.distanceKm(steps);
+        return km <= 0 ? 0 : activeMinutes(steps) / km;
+    }
+
+    /** Estimated speed km/h from stride + cadence estimate. */
+    public static double speedKmh(long steps, Profile p) {
+        double min = activeMinutes(steps);
+        return min <= 0 ? 0 : p.distanceKm(steps) / (min / 60.0);
+    }
+
+    public static double bmi(Profile p) {
+        double m = p.heightCm / 100.0;
+        return m <= 0 ? 0 : p.weightKg / (m * m);
+    }
+
+    public static String bmiLabelFa(double bmi) {
+        if (bmi <= 0) return "نامشخص";
+        if (bmi < 18.5) return "کم‌وزن";
+        if (bmi < 25) return "محدوده سالم";
+        if (bmi < 30) return "اضافه‌وزن";
+        return "چاقی";
+    }
+
+    /** CSV history: date,steps,distance_km,calories (sorted by day). */
+    public static String toCsv(Map<Long, Long> days, Profile p) {
+        StringBuilder sb = new StringBuilder("date,steps,distance_km,calories\n");
+        for (Map.Entry<Long, Long> e : new TreeMap<>(days).entrySet()) {
+            int[] c = Stats.civil(e.getKey());
+            sb.append(String.format("%04d-%02d-%02d", c[0], c[1], c[2])).append(',')
+              .append(e.getValue()).append(',')
+              .append(String.format(java.util.Locale.US, "%.2f", p.distanceKm(e.getValue()))).append(',')
+              .append(String.format(java.util.Locale.US, "%.0f", p.calories(e.getValue())))
+              .append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Weekday index with Saturday=0 .. Friday=6 (Persian week).
+     *  Epoch day 0 (1970-01-01) was a Thursday (=5 in this scheme). */
+    public static int weekdaySatFirst(long epochDay) {
+        return (int) Math.floorMod(epochDay + 5, 7);
+    }
+
+    /** Calendar cells for a month: leading blanks (null) then epoch days. */
+    public static List<Long> calendarCells(int year, int month) {
+        long first = Stats.epochDay(year, month, 1);
+        int[] next = month == 12 ? new int[]{year + 1, 1} : new int[]{year, month + 1};
+        long nextFirst = Stats.epochDay(next[0], next[1], 1);
+        List<Long> cells = new ArrayList<>();
+        for (int i = 0; i < weekdaySatFirst(first); i++) cells.add(null);
+        for (long d = first; d < nextFirst; d++) cells.add(d);
+        return cells;
+    }
+
+    /** Reminder due when inactive at least X hours (and never reminded this hour). */
+    public static boolean reminderDue(long lastStepAtMs, long nowMs, int hours,
+                                      long lastRemindedMs) {
+        if (hours <= 0 || lastStepAtMs <= 0) return false;
+        long inactive = nowMs - lastStepAtMs;
+        return inactive >= hours * 3600000L && nowMs - lastRemindedMs >= 3600000L;
+    }
+
+    /** Auto-pause due when counting but no step for the given minutes. */
+    public static boolean autoPauseDue(long lastStepAtMs, long nowMs, int minutes) {
+        return minutes > 0 && lastStepAtMs > 0 && nowMs - lastStepAtMs >= minutes * 60000L;
+    }
+
+    /** Standard BLE HR measurement: flags byte, then 8- or 16-bit bpm. */
+    public static int parseHeartRate(byte[] v) {
+        if (v == null || v.length < 2) return -1;
+        if ((v[0] & 0x01) != 0) {
+            if (v.length < 3) return -1;
+            return (v[1] & 0xFF) | ((v[2] & 0xFF) << 8);
+        }
+        return v[1] & 0xFF;
+    }
+
+    // --- heart-rate aggregation (samples: [timestampMs, bpm]) ---
+    /** Average bpm per hour of a day (24 values, 0 = no sample). */
+    public static java.util.List<Double> heartRateHourly(
+            java.util.List<long[]> samples, long epochDay, long dayStartMs) {
+        double[] sum = new double[24]; int[] n = new int[24];
+        for (long[] smp : samples) {
+            long offset = smp[0] - dayStartMs;
+            if (offset < 0 || offset >= 86400000L) continue;
+            int h = (int) (offset / 3600000L);
+            sum[h] += smp[1]; n[h]++;
+        }
+        java.util.List<Double> out = new ArrayList<>();
+        for (int i = 0; i < 24; i++) out.add(n[i] == 0 ? 0.0 : sum[i] / n[i]);
+        return out;
+    }
+
+    /** Average bpm for each epoch day in [fromDay..toDay] using local day starts
+     *  approximated by dayStartMsOfToday - (today-day)*86400000. */
+    public static java.util.List<Double> heartRateDaily(
+            java.util.List<long[]> samples, long fromDay, long toDay,
+            long today, long todayStartMs) {
+        java.util.List<Double> out = new ArrayList<>();
+        for (long d = fromDay; d <= toDay; d++) {
+            long start = todayStartMs - (today - d) * 86400000L;
+            double sum = 0; int n = 0;
+            for (long[] smp : samples)
+                if (smp[0] >= start && smp[0] < start + 86400000L) { sum += smp[1]; n++; }
+            out.add(n == 0 ? 0.0 : sum / n);
+        }
+        return out;
+    }
+
+    /** [min, avg, max] bpm, zeros when no samples. */
+    public static double[] heartRateStats(java.util.List<long[]> samples) {
+        if (samples == null || samples.isEmpty()) return new double[]{0, 0, 0};
+        long min = Long.MAX_VALUE, max = 0, sum = 0;
+        for (long[] smp : samples) {
+            min = Math.min(min, smp[1]); max = Math.max(max, smp[1]); sum += smp[1];
+        }
+        return new double[]{min, (double) sum / samples.size(), max};
+    }
+
+    // --- local notification triggers (no token / no server needed) ---
+    public static boolean crossedGoal(long before, long after, int goal) {
+        return before < clampGoal(goal) && after >= clampGoal(goal);
+    }
+    /** New all-time daily record: today passed the previous best (other days). */
+    public static boolean isNewRecord(long todaySteps, long previousBestOtherDays) {
+        return previousBestOtherDays > 0 && todaySteps > previousBestOtherDays;
+    }
+    public static boolean streakMilestone(int streakDays) {
+        return streakDays == 3 || streakDays == 7 || streakDays == 14
+                || streakDays == 30 || streakDays == 100;
+    }
+
+    /** Sum hourly buckets (24) — sanity for hourly breakdown. */
+    public static long hourlySum(long[] hours) {
+        long s = 0; if (hours != null) for (long v : hours) s += v; return s;
+    }
+}

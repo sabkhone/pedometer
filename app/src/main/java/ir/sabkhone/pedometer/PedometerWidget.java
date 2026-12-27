@@ -5,11 +5,21 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ComponentName;
+import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.widget.RemoteViews;
 
 /** Home-screen widget: today's steps + estimated calories. */
 public class PedometerWidget extends AppWidgetProvider {
     @Override public void onUpdate(Context ctx, AppWidgetManager wm, int[] ids) {
+        for (int id : ids) updateOne(ctx, wm, id);
+    }
+
+    /** Re-render every widget (e.g. after a theme change). */
+    static void refreshAll(Context ctx) {
+        AppWidgetManager wm = AppWidgetManager.getInstance(ctx);
+        int[] ids = wm.getAppWidgetIds(new ComponentName(ctx, PedometerWidget.class));
         for (int id : ids) updateOne(ctx, wm, id);
     }
 
@@ -19,6 +29,15 @@ public class PedometerWidget extends AppWidgetProvider {
         Profile p = db.loadProfile();
         if (p == null) p = Profile.defaults();
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_pedometer);
+        SharedPreferences prefs = ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE);
+        Themes.Theme theme = Themes.byId(prefs.getString(Themes.PREF_KEY, Themes.DEFAULT_ID));
+        // theme color wash over the rounded background + themed text
+        rv.setInt(R.id.widget_root, "setBackgroundColor",
+                Color.argb(235, Color.red(theme.headerFrom),
+                        Color.green(theme.headerFrom), Color.blue(theme.headerFrom)));
+        rv.setTextColor(R.id.widget_title, theme.onHeader);
+        rv.setTextColor(R.id.widget_steps, theme.onHeader);
+        rv.setTextColor(R.id.widget_cal, theme.onHeader);
         rv.setTextViewText(R.id.widget_steps, Fa.num(steps) + " قدم");
         rv.setTextViewText(R.id.widget_cal,
                 Fa.num(p.calories(steps), 0) + " کالری • " + Fa.num(p.distanceKm(steps), 2) + " کیلومتر");

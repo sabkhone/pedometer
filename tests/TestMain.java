@@ -160,10 +160,10 @@ public class TestMain {
         check("update repo", UpdateChecker.latestReleaseUrl()
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
         check("google not configured yet", !GoogleAuth.isConfigured());
-        check("current version 0.1.2", UpdateChecker.CURRENT_VERSION.equals("0.1.2"));
+        check("current version 0.1.3", UpdateChecker.CURRENT_VERSION.equals("0.1.3"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.2", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.3", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.3", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.4", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
@@ -191,6 +191,90 @@ public class TestMain {
                 Quotes.choose(zq, 2, 20000).text.equals("Walk on."));
         check("choose persian on odd launch",
                 Quotes.choose(zq, 3, 20000).text.equals(Quotes.persianForDay(20000).text));
+
+        // --- themes ---
+        check("five themes", Themes.ALL.length == 5);
+        check("default theme pastel", Themes.byId(null).id.equals("pastel"));
+        check("unknown theme falls back", Themes.byId("nope").id.equals("pastel"));
+        check("night theme dark", Themes.byId("night").dark);
+        check("theme ids valid", Themes.isValidId("ocean") && !Themes.isValidId("x")
+                && !Themes.isValidId(null));
+        java.util.Set<String> themeIds = new java.util.HashSet<>();
+        for (Themes.Theme t : Themes.ALL) themeIds.add(t.id);
+        check("theme ids unique", themeIds.size() == Themes.ALL.length);
+
+        // --- features: goal/streak/records ---
+        check("goal clamp low", Features.clampGoal(10) == 1000);
+        check("goal clamp high", Features.clampGoal(999999) == 50000);
+        check("goal percent", Features.goalPercent(5000, 10000) == 50);
+        check("goal percent cap", Features.goalPercent(20000, 10000) == 100);
+        java.util.Map<Long, Long> hist = new java.util.TreeMap<>();
+        today = Stats.epochDay(2026, 12, 27);
+        hist.put(today - 3, 12000L); hist.put(today - 2, 11000L);
+        hist.put(today - 1, 13000L); hist.put(today, 4000L);
+        hist.put(today - 10, 20000L);
+        check("current streak yesterday", Features.currentStreak(hist, today, 10000) == 3);
+        hist.put(today, 10000L);
+        check("current streak today", Features.currentStreak(hist, today, 10000) == 4);
+        check("longest streak", Features.longestStreak(hist, 10000) == 4);
+        check("best day", Features.bestDay(hist)[1] == 20000);
+        check("total steps", Features.totalSteps(hist) == 66000);
+        near("active avg", Features.activeDayAverage(hist), 66000.0 / 5, 0.01);
+        near("active minutes", Features.activeMinutes(10000), 100, 0.01);
+        check("pace positive", Features.paceMinPerKm(10000, m) > 0);
+        check("speed sane", Features.speedKmh(10000, m) > 3 && Features.speedKmh(10000, m) < 7);
+        near("bmi", Features.bmi(new Profile(true, 175, 70, 35)), 22.86, 0.05);
+        check("bmi label", Features.bmiLabelFa(22).equals("محدوده سالم"));
+        String csv = Features.toCsv(hist, m);
+        check("csv header", csv.startsWith("date,steps,distance_km,calories"));
+        check("csv rows", csv.split("\n").length == 6);
+        check("csv date", csv.contains("2026-12-27,10000,"));
+        check("weekday sat first epoch thu", Features.weekdaySatFirst(0) == 5);
+        java.util.List<Long> cells = Features.calendarCells(2026, 12);
+        check("calendar dec cells", cells.size() >= 31 && cells.contains(today));
+        check("calendar first is dec1",
+                cells.stream().filter(java.util.Objects::nonNull).findFirst().orElse(-1L)
+                        == Stats.epochDay(2026, 12, 1));
+        check("reminder due", Features.reminderDue(0 + 1000, 1000 + 3 * 3600000L, 2, 0));
+        check("reminder not due recent", !Features.reminderDue(1000, 1000 + 3600000L, 2, 0));
+        check("autopause due", Features.autoPauseDue(1000, 1000 + 6 * 60000L, 5));
+        check("autopause not due", !Features.autoPauseDue(1000, 1000 + 60000L, 5));
+        check("hourly sum", Features.hourlySum(new long[]{1, 2, 3}) == 6);
+
+        // --- BLE heart-rate parsing ---
+        check("hr 8bit", Features.parseHeartRate(new byte[]{0, 72}) == 72);
+        check("hr 16bit", Features.parseHeartRate(new byte[]{1, 44, 1}) == 300);
+        check("hr bad", Features.parseHeartRate(new byte[]{0}) == -1);
+        
+
+        // --- heart-rate aggregation ---
+        long dayStart = 1700000000000L;
+        java.util.List<long[]> hr = new ArrayList<>();
+        hr.add(new long[]{dayStart + 8 * 3600000L, 70});
+        hr.add(new long[]{dayStart + 8 * 3600000L + 60000, 80});
+        hr.add(new long[]{dayStart + 18 * 3600000L, 120});
+        hr.add(new long[]{dayStart - 3600000L, 60}); // yesterday
+        java.util.List<Double> hourly = Features.heartRateHourly(hr, today, dayStart);
+        check("hr hourly size", hourly.size() == 24);
+        near("hr hourly avg 8am", hourly.get(8), 75, 0.01);
+        near("hr hourly 18", hourly.get(18), 120, 0.01);
+        near("hr hourly empty", hourly.get(3), 0, 0.01);
+        java.util.List<Double> daily = Features.heartRateDaily(hr, today - 1, today, today, dayStart);
+        near("hr daily yesterday", daily.get(0), 60, 0.01);
+        near("hr daily today avg", daily.get(1), 90, 0.01);
+        double[] hs = Features.heartRateStats(hr);
+        check("hr stats", hs[0] == 60 && hs[2] == 120 && Math.abs(hs[1] - 82.5) < 0.01);
+        check("hr stats empty", Features.heartRateStats(new ArrayList<>())[1] == 0);
+
+        // --- notification triggers ---
+        check("crossed goal", Features.crossedGoal(9990, 10010, 10000));
+        check("not crossed already above", !Features.crossedGoal(10010, 10020, 10000));
+        check("not crossed below", !Features.crossedGoal(100, 200, 10000));
+        check("new record", Features.isNewRecord(12000, 11000));
+        check("no record first day", !Features.isNewRecord(12000, 0));
+        check("no record below best", !Features.isNewRecord(9000, 11000));
+        check("streak milestones", Features.streakMilestone(7) && Features.streakMilestone(30)
+                && !Features.streakMilestone(8));
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);

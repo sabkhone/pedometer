@@ -20,15 +20,42 @@ public final class Db extends SQLiteOpenHelper {
         return instance;
     }
 
-    private Db(Context ctx) { super(ctx, "pedometer.db", null, 1); }
+    private Db(Context ctx) { super(ctx, "pedometer.db", null, 3); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE profile(id INTEGER PRIMARY KEY CHECK(id=1),"
                 + " male INTEGER, heightCm REAL, weightKg REAL, age INTEGER)");
         db.execSQL("CREATE TABLE days(epochDay INTEGER PRIMARY KEY, steps INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS hours(epochDay INTEGER, hour INTEGER,"
+                + " steps INTEGER, PRIMARY KEY(epochDay, hour))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS heart(ts INTEGER, bpm INTEGER)");
     }
 
-    @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {}
+    @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
+        // v2: hourly buckets (past days honestly have no hourly data)
+        db.execSQL("CREATE TABLE IF NOT EXISTS hours(epochDay INTEGER, hour INTEGER,"
+                + " steps INTEGER, PRIMARY KEY(epochDay, hour))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS heart(ts INTEGER, bpm INTEGER)");
+    }
+
+    public synchronized void addHeartRate(int bpm) {
+        if (bpm < 30 || bpm > 220) return;
+        ContentValues v = new ContentValues();
+        v.put("ts", System.currentTimeMillis());
+        v.put("bpm", bpm);
+        getWritableDatabase().insert("heart", null, v);
+    }
+
+    /** Heart-rate samples [tsMs, bpm] since the given time, oldest first. */
+    public java.util.List<long[]> heartRatesSince(long sinceMs) {
+        java.util.List<long[]> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT ts,bpm FROM heart WHERE ts>=? ORDER BY ts",
+                new String[]{String.valueOf(sinceMs)});
+        try { while (c.moveToNext()) out.add(new long[]{c.getLong(0), c.getLong(1)}); }
+        finally { c.close(); }
+        return out;
+    }
 
     public Profile loadProfile() {
         Cursor c = getReadableDatabase().rawQuery(
@@ -54,7 +81,28 @@ public final class Db extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("epochDay", epochDay); v.put("steps", cur + delta);
         db.insertWithOnConflict("days", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        long[] hours = hoursOn(epochDay);
+        ContentValues hv = new ContentValues();
+        hv.put("epochDay", epochDay); hv.put("hour", hour);
+        hv.put("steps", hours[hour] + delta);
+        db.insertWithOnConflict("hours", null, hv, SQLiteDatabase.CONFLICT_REPLACE);
         return cur + delta;
+    }
+
+    /** Hourly step buckets for a day (24 entries; zeros when not recorded). */
+    public long[] hoursOn(long epochDay) {
+        long[] out = new long[24];
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT hour,steps FROM hours WHERE epochDay=?",
+                new String[]{String.valueOf(epochDay)});
+        try {
+            while (c.moveToNext()) {
+                int h = c.getInt(0);
+                if (h >= 0 && h < 24) out[h] = c.getLong(1);
+            }
+        } finally { c.close(); }
+        return out;
     }
 
     public long stepsOn(long epochDay) {
@@ -78,6 +126,7 @@ public final class Db extends SQLiteOpenHelper {
         db.beginTransaction();
         try {
             db.delete("days", null, null);
+            db.delete("hours", null, null);
             for (Map.Entry<Long, Long> e : days.entrySet()) {
                 ContentValues v = new ContentValues();
                 v.put("epochDay", e.getKey()); v.put("steps", e.getValue());
