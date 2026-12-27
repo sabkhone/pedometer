@@ -52,6 +52,8 @@ public class SimpleFileProvider extends ContentProvider {
         String n = uri.getLastPathSegment();
         if (n != null && n.toLowerCase().endsWith(".apk")) return "application/vnd.android.package-archive";
         if (n != null && n.toLowerCase().endsWith(".jpg")) return "image/jpeg";
+        if (n != null && n.toLowerCase().endsWith(".png")) return "image/png";
+        if (n != null && n.toLowerCase().endsWith(".gpx")) return "application/gpx+xml";
         return "application/octet-stream";
     }
 

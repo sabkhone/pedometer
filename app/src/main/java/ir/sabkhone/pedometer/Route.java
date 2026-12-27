@@ -133,6 +133,57 @@ public final class Route {
         return sb.toString();
     }
 
+    // --- route share (v0.1.31): «اشتراک» replaces the GPX button ---
+    /** Share options in dialog order. Plain Persian labels, no jargon
+     *  on the main button; GPX stays available as «فایل مسیر». */
+    public enum ShareOption {
+        IMAGE("📷 اشتراک عکس مسیر"),
+        GALLERY("🖼️ ذخیره عکس در گالری"),
+        GPX_FILE("📄 فایل مسیر (GPX)");
+        public final String labelFa;
+        ShareOption(String labelFa) { this.labelFa = labelFa; }
+    }
+
+    public static ShareOption[] shareOptions() {
+        return new ShareOption[]{ShareOption.IMAGE, ShareOption.GALLERY,
+                ShareOption.GPX_FILE};
+    }
+
+    /** Duration in plain Persian: «۴۵ دقیقه» / «۱ ساعت» / «۲ ساعت و ۵ دقیقه». */
+    public static String durationFa(long minutes) {
+        long m = Math.max(1, minutes);
+        if (m < 60) return Fa.num(m) + " دقیقه";
+        long h = m / 60, r = m % 60;
+        if (r == 0) return Fa.num(h) + " ساعت";
+        return Fa.num(h) + " ساعت و " + Fa.num(r) + " دقیقه";
+    }
+
+    /** Stat lines drawn on the share image / sent as share text.
+     *  Steps line omitted when unknown (route recovered after a kill). */
+    public static String[] shareStatLines(String dateFa, String distFa,
+            long steps, long minutes) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        lines.add("📅 " + dateFa);
+        lines.add("📏 مسافت: " + distFa);
+        if (steps > 0) lines.add("👟 " + Fa.num(steps) + " قدم");
+        lines.add("⏱️ مدت: " + durationFa(minutes));
+        return lines.toArray(new String[0]);
+    }
+
+    public static String shareTextFa(String dateFa, String distFa,
+            long steps, long minutes) {
+        StringBuilder sb = new StringBuilder("مسیر پیاده‌روی من 👟");
+        for (String line : shareStatLines(dateFa, distFa, steps, minutes))
+            sb.append("\n").append(line);
+        sb.append("\n— قدم‌شمار sabkhone");
+        return sb.toString();
+    }
+
+    /** Gallery/cache image file name for a route (ASCII, MediaStore-safe). */
+    public static String shareImageName(long routeId) {
+        return "pedometer-route-" + routeId + ".png";
+    }
+
     /** Project route points into a w x h thumbnail box (pure, tested):
      *  longitude scaled by cos(latitude) so the shape is not stretched,
      *  aspect preserved, centered, pad px margin. One point = center.

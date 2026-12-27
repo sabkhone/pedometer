@@ -49,6 +49,9 @@ public class MainActivity extends Activity {
     public static final String EXTRA_CONFIRM_RESET = "confirm_reset_today";
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_PERM = 13, REQ_CSV = 14, REQ_BLE = 15;
     private static final int REQ_PERM_ROW = 16, REQ_ROUTE_PERM = 17;
+    private static final int REQ_GALLERY = 18;
+    /** Route awaiting gallery permission on Android < 10 (v0.1.31). */
+    private Route.Session pendingGalleryRoute;
     private Typeface font, fontBold;
     private Db db;
     private Profile profile;
@@ -692,6 +695,13 @@ public class MainActivity extends Activity {
             toast(granted ? "اجازه داده شد ✅"
                     : "اجازه داده نشد؛ این بخش بدون اجازه فعال نمی‌شود");
             if (tab == 4) rerenderPreservingScroll();
+        } else if (req == REQ_GALLERY) {
+            boolean granted = grants.length > 0
+                    && grants[0] == PackageManager.PERMISSION_GRANTED;
+            Route.Session s = pendingGalleryRoute;
+            pendingGalleryRoute = null;
+            if (granted && s != null) saveRouteImageToGallery(s);
+            else toast("اجازه ذخیره در گالری داده نشد؛ عکس ذخیره نشد");
         } else if (req == REQ_BLE) {
             boolean granted = grants.length > 0;
             for (int g : grants) if (g != PackageManager.PERMISSION_GRANTED) granted = false;
@@ -885,7 +895,7 @@ public class MainActivity extends Activity {
         content.addView(routesCard());
     }
 
-    /** Saved GPS routes list (local only). Tap = map, buttons = GPX/delete. */
+    /** Saved GPS routes list (local only). Tap = map, buttons = share/delete. */
     private LinearLayout routesCard() {
         LinearLayout rc = card();
         rc.addView(tv("🗺️ مسیرهای ذخیره‌شده", 18, TEAL_DARK, true));
@@ -933,9 +943,10 @@ public class MainActivity extends Activity {
             thLp.setMargins(0, dp(8), 0, dp(2));
             rc.addView(thumb, thLp);
             rc.addView(open);
-            Button gpx = bigButton("📤 خروجی GPX", ORANGE);
-            gpx.setTextSize(13);
-            gpx.setOnClickListener(v -> shareGpx(routeId));
+            Button share = bigButton("📤 اشتراک", ORANGE);
+            share.setTextSize(13);
+            final Route.Session session = s;
+            share.setOnClickListener(v -> showRouteShare(session));
             Button del = bigButton("🗑️ حذف مسیر", CORAL);
             del.setTextSize(13);
             del.setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -945,13 +956,14 @@ public class MainActivity extends Activity {
                         db.deleteRoute(routeId); toast("مسیر حذف شد"); showTab();
                     })
                     .setNegativeButton("نه", null).show());
-            rc.addView(pairRow(gpx, del));
+            rc.addView(pairRow(share, del));
             rc.addView(caption("دکمه مسیر نقشه‌اش را باز می‌کند و برای نقشه، تصویر از "
-                    + "OpenStreetMap گرفته می‌شود. خروجی GPX فایل مسیر دقیق را به هرجا "
-                    + "خودت بفرستی می‌برد؛ حذف، مسیر و نقطه‌هایش را از گوشی پاک می‌کند."));
+                    + "OpenStreetMap گرفته می‌شود. «اشتراک» عکس مسیر یا فایلش را فقط "
+                    + "به هرجا خودت انتخاب کنی می‌فرستد (عکس، شکل مسیرت را نشان "
+                    + "می‌دهد)؛ حذف، مسیر و نقطه‌هایش را از گوشی پاک می‌کند."));
         }
         rc.addView(tv("مسیرها فقط روی همین گوشی‌اند و داخل فایل پشتیبان JSON نمی‌روند؛ "
-                + "خروجی GPX تنها راه بیرون بردنشان است.", 11, MUTED, false));
+                + "فقط با دکمه «اشتراک» خودت بیرون می‌روند.", 11, MUTED, false));
         return rc;
     }
 
@@ -1091,6 +1103,166 @@ public class MainActivity extends Activity {
                 .setView(box).setPositiveButton("بستن", null).show();
     }
 
+    /** «اشتراک» route dialog (v0.1.31, owner design): share image,
+     *  save image to gallery, or share the GPX file. Nothing leaves
+     *  the phone until the user picks one of these. */
+    private void showRouteShare(Route.Session s) {
+        Route.ShareOption[] opts = Route.shareOptions();
+        String[] labels = new String[opts.length];
+        for (int i = 0; i < opts.length; i++) labels[i] = opts[i].labelFa;
+        new AlertDialog.Builder(this)
+                .setTitle("📤 اشتراک مسیر")
+                .setMessage("عکس مسیر، شکل مسیرت و آمارش را نشان می‌دهد؛ "
+                        + "فقط برای کسی بفرست که اشکالی ندارد مسیرت را ببیند.")
+                .setItems(labels, (d, which) -> {
+                    switch (opts[which]) {
+                        case IMAGE: shareRouteImage(s); break;
+                        case GALLERY: saveRouteImageToGallery(s); break;
+                        default: shareGpx(s.id); break;
+                    }
+                })
+                .setNegativeButton("نه، بی‌خیال", null)
+                .show();
+    }
+
+    private String routeDateFa(Route.Session s) {
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat(
+                "yyyy/MM/dd HH:mm", java.util.Locale.US);
+        return Fa.digits(fmt.format(new java.util.Date(s.startMs)));
+    }
+
+    private long routeMinutes(Route.Session s) {
+        return Math.max(1, (s.endMs - s.startMs) / 60000);
+    }
+
+    /** Rendered share image: route shape (local polyline, no tiles)
+     *  + date/distance/steps/duration in the current theme. */
+    private android.graphics.Bitmap renderRouteImage(Route.Session s,
+            java.util.List<Route.Point> pts) {
+        int w = 1080, h = 1080;
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
+                w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+        android.graphics.Paint p = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 0, h,
+                theme.headerFrom, theme.headerTo,
+                android.graphics.Shader.TileMode.CLAMP));
+        cv.drawRect(0, 0, w, h, p);
+        p.setShader(null);
+        // white card holding the route shape
+        p.setStyle(android.graphics.Paint.Style.FILL);
+        p.setColor(theme.card);
+        cv.drawRoundRect(new android.graphics.RectF(60, 210, w - 60, 760),
+                48, 48, p);
+        float[][] xy = Route.thumbnailPoints(pts, w - 200, 470, 40);
+        android.graphics.Path path = new android.graphics.Path();
+        for (int i = 0; i < xy.length; i++) {
+            float x = xy[i][0] + 100, y = xy[i][1] + 250;
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        p.setStyle(android.graphics.Paint.Style.STROKE);
+        p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        p.setColor(theme.softPrimary);
+        p.setStrokeWidth(22f);
+        cv.drawPath(path, p);
+        p.setColor(theme.primary);
+        p.setStrokeWidth(12f);
+        cv.drawPath(path, p);
+        p.setStyle(android.graphics.Paint.Style.FILL);
+        if (xy.length > 0) {
+            p.setColor(Color.parseColor("#2E9E5B"));
+            cv.drawCircle(xy[0][0] + 100, xy[0][1] + 250, 18f, p);
+            p.setColor(Color.parseColor("#D64550"));
+            cv.drawCircle(xy[xy.length - 1][0] + 100,
+                    xy[xy.length - 1][1] + 250, 18f, p);
+        }
+        p.setColor(theme.onHeader);
+        p.setTypeface(fontBold);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        p.setTextSize(72);
+        cv.drawText("مسیر پیاده‌روی 👟", w / 2f, 140, p);
+        String[] lines = Route.shareStatLines(routeDateFa(s),
+                fmtDist(s.distanceM / 1000.0, 2), s.steps, routeMinutes(s));
+        p.setTypeface(font);
+        p.setTextSize(46);
+        float y = 840;
+        for (String line : lines) { cv.drawText(line, w / 2f, y, p); y += 62; }
+        p.setTextSize(34);
+        cv.drawText("قدم‌شمار — نوشته‌شده توسط sabkhone", w / 2f, h - 36, p);
+        return bmp;
+    }
+
+    private void shareRouteImage(Route.Session s) {
+        try {
+            java.util.List<Route.Point> pts = db.routePoints(s.id);
+            if (pts.size() < 2) { toast("این مسیر نقطه کافی ندارد"); return; }
+            android.graphics.Bitmap bmp = renderRouteImage(s, pts);
+            File dir = new File(getCacheDir(), "shared"); dir.mkdirs();
+            File out = new File(dir, Route.shareImageName(s.id));
+            try (FileOutputStream os = new FileOutputStream(out)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+            }
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("image/png");
+            i.putExtra(Intent.EXTRA_STREAM, SimpleFileProvider.uriFor(out.getName()));
+            i.putExtra(Intent.EXTRA_TEXT, Route.shareTextFa(routeDateFa(s),
+                    fmtDist(s.distanceM / 1000.0, 2), s.steps, routeMinutes(s)));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i, "اشتراک عکس مسیر"));
+        } catch (Exception e) {
+            toast("ساخت عکس مسیر نشد");
+        }
+    }
+
+    /** Save the route image to the gallery. Android 10+ needs no
+     *  permission (MediaStore scoped storage); older phones ask once. */
+    private void saveRouteImageToGallery(Route.Session s) {
+        if (Build.VERSION.SDK_INT < 29
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED) {
+            pendingGalleryRoute = s;
+            requestPermissions(new String[]{
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_GALLERY);
+            return;
+        }
+        try {
+            java.util.List<Route.Point> pts = db.routePoints(s.id);
+            if (pts.size() < 2) { toast("این مسیر نقطه کافی ندارد"); return; }
+            android.graphics.Bitmap bmp = renderRouteImage(s, pts);
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                    Route.shareImageName(s.id));
+            v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            Uri collection = android.provider.MediaStore.Images.Media
+                    .EXTERNAL_CONTENT_URI;
+            if (Build.VERSION.SDK_INT >= 29) {
+                v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                        "Pictures/Pedometer");
+                v.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+            }
+            Uri uri = getContentResolver().insert(collection, v);
+            if (uri == null) { toast("ذخیره در گالری نشد"); return; }
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                if (os == null || !bmp.compress(
+                        android.graphics.Bitmap.CompressFormat.PNG, 100, os)) {
+                    getContentResolver().delete(uri, null, null);
+                    toast("ذخیره در گالری نشد");
+                    return;
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                v.clear();
+                v.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0);
+                getContentResolver().update(uri, v, null, null);
+            }
+            toast("عکس مسیر در گالری ذخیره شد ✅");
+        } catch (Exception e) {
+            toast("ذخیره در گالری نشد");
+        }
+    }
+
     private void shareGpx(long routeId) {
         try {
             java.util.List<Route.Point> pts = db.routePoints(routeId);
@@ -1105,9 +1277,9 @@ public class MainActivity extends Activity {
             i.setType("application/gpx+xml");
             i.putExtra(Intent.EXTRA_STREAM, SimpleFileProvider.uriFor(name));
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, "اشتراک فایل GPX مسیر"));
+            startActivity(Intent.createChooser(i, "اشتراک فایل مسیر"));
         } catch (Exception e) {
-            toast("ساخت فایل GPX نشد");
+            toast("ساخت فایل مسیر نشد");
         }
     }
 
@@ -2063,7 +2235,7 @@ public class MainActivity extends Activity {
         LinearLayout card = card();
         card.addView(tv("💾 پشتیبان‌گیری", 18, TEAL_DARK, true));
         card.addView(tv("آمار روی گوشی ذخیره است. فقط وقتی دکمه پشتیبان را بزنی فایل ساخته می‌شود. "
-                + "مسیرهای GPS داخل پشتیبان نمی‌روند (حریم خصوصی)؛ برای هر مسیر خروجی GPX جدا هست.",
+                + "مسیرهای GPS داخل پشتیبان نمی‌روند (حریم خصوصی)؛ هر مسیر از تاریخچه با دکمه «اشتراک» جدا بیرون می‌رود.",
                 12, MUTED, false));
 
         Button export = bigButton("⬇️ ساخت فایل پشتیبان (JSON)", TEAL);

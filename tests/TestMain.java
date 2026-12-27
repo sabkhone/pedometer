@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.30", UpdateChecker.CURRENT_VERSION.equals("0.1.30"));
+        check("current version 0.1.31", UpdateChecker.CURRENT_VERSION.equals("0.1.31"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.30", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.31", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.31", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.32", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -956,6 +956,39 @@ public class TestMain {
                     Route.guidanceFa(s).length() > 10
                             && !Route.guidanceFa(s).matches(".*[A-Za-z]{4,}.*")
                             || s == Route.MapState.GPS_OFF); // GPS is a known term
+
+        // --- v0.1.31: route share («اشتراک» replaces GPX button) ---
+        Route.ShareOption[] sopts = Route.shareOptions();
+        check("share options order image/gallery/gpx",
+                sopts.length == 3
+                        && sopts[0] == Route.ShareOption.IMAGE
+                        && sopts[1] == Route.ShareOption.GALLERY
+                        && sopts[2] == Route.ShareOption.GPX_FILE);
+        check("share labels plain fa",
+                sopts[0].labelFa.contains("اشتراک عکس مسیر")
+                        && sopts[1].labelFa.contains("ذخیره عکس در گالری")
+                        && sopts[2].labelFa.contains("فایل مسیر"));
+        check("duration minutes", Route.durationFa(45).equals("۴۵ دقیقه"));
+        check("duration floor 1", Route.durationFa(0).equals("۱ دقیقه"));
+        check("duration exact hour", Route.durationFa(60).equals("۱ ساعت"));
+        check("duration hour+min",
+                Route.durationFa(125).equals("۲ ساعت و ۵ دقیقه"));
+        String[] slines = Route.shareStatLines("۲۰۲۶/۱۲/۲۸ ۰۱:۳۰",
+                "۲٫۵۰ کیلومتر", 3200, 45);
+        check("share stat lines full", slines.length == 4
+                && slines[0].contains("۲۰۲۶/۱۲/۲۸")
+                && slines[1].contains("۲٫۵۰ کیلومتر")
+                && slines[2].contains("۳٬۲۰۰ قدم")
+                && slines[3].contains("۴۵ دقیقه"));
+        check("share stat lines omit unknown steps",
+                Route.shareStatLines("امروز", "۱ کیلومتر", 0, 10).length == 3);
+        String stext = Route.shareTextFa("امروز", "۲٫۵۰ کیلومتر", 3200, 45);
+        check("share text fa with credit",
+                stext.contains("مسیر پیاده‌روی من")
+                        && stext.contains("۳٬۲۰۰ قدم")
+                        && stext.contains("sabkhone"));
+        check("share image name ascii png",
+                Route.shareImageName(7).equals("pedometer-route-7.png"));
 
         // --- v0.1.22: diagnostics report (گزارش آزمایش) ---
         List<String> ring = new ArrayList<>();
