@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.26", UpdateChecker.CURRENT_VERSION.equals("0.1.26"));
+        check("current version 0.1.27", UpdateChecker.CURRENT_VERSION.equals("0.1.27"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -256,6 +256,40 @@ public class TestMain {
                 WidgetSync.progressPermille(25000, 10000) == 1000);
         check("widget progress permille zero steps",
                 WidgetSync.progressPermille(0, 10000) == 0);
+        // v0.1.27 large widget: weekday letters (Jalali week, Saturday
+        // first), ring fraction, stat formatting
+        check("weekday epoch thursday index 5",
+                WidgetSync.weekdayIndex(0) == 5
+                        && WidgetSync.WEEKDAY_LETTERS[5].equals("پ"));
+        check("weekday 2026-12-27 sunday",
+                WidgetSync.weekdayIndex(Stats.epochDay(2026, 12, 27)) == 1
+                        && WidgetSync.WEEKDAY_LETTERS[1].equals("ی"));
+        check("weekday saturday first letter",
+                WidgetSync.weekdayIndex(Stats.epochDay(2026, 12, 26)) == 0
+                        && WidgetSync.WEEKDAY_LETTERS[0].equals("ش"));
+        check("weekday friday last letter",
+                WidgetSync.weekdayIndex(Stats.epochDay(2027, 1, 1)) == 6
+                        && WidgetSync.WEEKDAY_LETTERS[6].equals("ج"));
+        check("weekday letters all seven",
+                WidgetSync.WEEKDAY_LETTERS.length == 7
+                        && String.join("", WidgetSync.WEEKDAY_LETTERS)
+                                .equals("شیدسچپج"));
+        check("weekday pre-epoch floor mod",
+                WidgetSync.weekdayIndex(-1) == 4);
+        near("ring fraction half", WidgetSync.ringFraction(5000, 10000), 0.5, 0.001);
+        near("ring fraction clamped past goal",
+                WidgetSync.ringFraction(25000, 10000), 1.0, 0.001);
+        near("ring fraction zero", WidgetSync.ringFraction(0, 10000), 0.0, 0.001);
+        check("widget distance km fa",
+                WidgetSync.distanceFa(7.26, false).equals("۷٫۲۶ کیلومتر"));
+        check("widget distance mile fa",
+                WidgetSync.distanceFa(1.609344, true).equals("۱٫۰۰ مایل"));
+        check("widget calories fa",
+                WidgetSync.caloriesFa(564.4).equals("۵۶۴ کالری"));
+        check("widget active minutes fa",
+                WidgetSync.activeMinutesFa(10000).equals("۱۰۰ دقیقه"));
+        check("widget active minutes zero",
+                WidgetSync.activeMinutesFa(0).equals("۰ دقیقه"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -294,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.26", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.27", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -361,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.27", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.28", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));

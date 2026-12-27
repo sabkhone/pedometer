@@ -5,9 +5,9 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 
-/** Large home-screen widget: minimal card, today's steps,
- *  thin progress bar to goal, remaining steps, quiet reset.
- *  Rendering lives in WidgetCard (no bitmaps; DB-authoritative). */
+/** Large home-screen widget: wide white card, ring + steps,
+ *  weekday row, distance/calories/active-minutes, refresh + reset.
+ *  Rendering lives in WidgetCard (DB-authoritative). */
 public class PedometerWidgetLarge extends AppWidgetProvider {
     @Override public void onUpdate(Context ctx, AppWidgetManager wm, int[] ids) {
         for (int id : ids) WidgetCard.update(ctx, wm, id, true);

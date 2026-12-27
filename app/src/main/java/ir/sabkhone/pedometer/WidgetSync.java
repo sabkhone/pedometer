@@ -40,6 +40,35 @@ public final class WidgetSync {
         return Math.max(0, THROTTLE_MS - (nowMs - lastMs));
     }
 
+    // --- large widget (v0.1.27, user's reference photo) ---
+    /** Persian weekday initials, Jalali week starting Saturday:
+     *  شنبه یکشنبه دوشنبه سه‌شنبه چهارشنبه پنجشنبه جمعه. */
+    public static final String[] WEEKDAY_LETTERS =
+            {"ش", "ی", "د", "س", "چ", "پ", "ج"};
+
+    /** Index into WEEKDAY_LETTERS for an epoch day (1970-01-01 = Thursday
+     *  = index 5). Floor-mod so pre-epoch days also work. */
+    public static int weekdayIndex(long epochDay) {
+        return (int) Math.floorMod(epochDay + 5, 7);
+    }
+
+    /** Ring fill toward goal, 0..1 (clamped past goal). */
+    public static double ringFraction(long steps, int goal) {
+        return Features.goalFraction(steps, goal);
+    }
+
+    /** Large-widget stat values, Persian digits, same estimates as app. */
+    public static String distanceFa(double km, boolean mile) {
+        return mile ? Fa.num(Plan.kmToMile(km), 2) + " مایل"
+                : Fa.num(km, 2) + " کیلومتر";
+    }
+    public static String caloriesFa(double kcal) {
+        return Fa.num(kcal, 0) + " کالری";
+    }
+    public static String activeMinutesFa(long steps) {
+        return Fa.num(Features.activeMinutes(steps), 0) + " دقیقه";
+    }
+
     /** Thin progress bar position, 0..1000 (permille of goal). */
     public static int progressPermille(long steps, int goal) {
         return (int) Math.round(Features.goalFraction(steps, goal) * 1000);

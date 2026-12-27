@@ -1,43 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Minimal widget card (v0.1.25): clean white/black card, big number,
-     thin progress bar. No bitmaps. Placeholder is «…», never a fake 0:
-     if an update is ever dropped the widget must not claim zero steps.
+<!-- Small widget (v0.1.27, user's reference photo): compact clean white
+     rounded card (dark variant on dark theme), small «قدم‌ها» label on
+     top, big step number, thin progress bar at the bottom toward goal.
+     No reset here — it fought compactness; tapping the card opens the
+     app where reset lives. No bitmaps. Placeholder «…», never fake 0.
      Only RemoteViews-supported views (no plain <View>). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:paddingLeft="18dp" android:paddingRight="18dp"
-    android:paddingTop="14dp" android:paddingBottom="10dp"
+    android:layoutDirection="rtl"
+    android:paddingLeft="14dp" android:paddingRight="14dp"
+    android:paddingTop="10dp" android:paddingBottom="10dp"
     android:background="@drawable/widget_card_light">
     <TextView android:id="@+id/widget_label"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="🚶 قدم امروز" android:textSize="13sp"
+        android:text="🚶 قدم‌ها" android:textSize="12sp"
         android:textColor="#5A6D5F" />
     <TextView android:id="@+id/widget_steps"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="…" android:textSize="40sp"
+        android:text="…" android:textSize="36sp"
         android:textStyle="bold" android:includeFontPadding="false"
         android:textColor="#22392A" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical" />
     <ProgressBar android:id="@+id/widget_progress"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="4dp"
-        android:layout_marginTop="8dp"
         android:max="1000" android:progress="0"
         android:progressDrawable="@drawable/widget_progress" />
     <TextView android:id="@+id/widget_remaining"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="6dp" android:text="…"
-        android:textSize="12sp" android:textColor="#5A6D5F" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:orientation="vertical" />
-    <TextView android:id="@+id/widget_reset"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="end"
-        android:paddingLeft="10dp" android:paddingRight="10dp"
-        android:paddingTop="2dp" android:paddingBottom="2dp"
-        android:background="@drawable/widget_reset_bg_light"
-        android:text="🔄 صفر کردن" android:textSize="11sp"
-        android:textColor="#5A6D5F" />
+        android:layout_marginTop="5dp" android:text="…"
+        android:textSize="11sp" android:textColor="#5A6D5F" />
 </LinearLayout>
