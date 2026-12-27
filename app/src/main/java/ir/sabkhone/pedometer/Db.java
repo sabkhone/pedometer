@@ -253,6 +253,39 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** The in-progress route (endMs=0), newest first, or -1. The live
+     *  map reads this so a recording route is visible before it ends. */
+    public synchronized long activeRouteId() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id FROM routes WHERE endMs=0 ORDER BY startMs DESC LIMIT 1",
+                null);
+        try { return c.moveToNext() ? c.getLong(0) : -1; }
+        finally { c.close(); }
+    }
+
+    /** Routes left unfinished by a process kill mid-recording would stay
+     *  invisible forever (routes() filters endMs>0). Finish the ones
+     *  with enough points (distance real, steps unknown = 0), delete
+     *  the rest. Called before a new route starts. Returns how many
+     *  were recovered into history. */
+    public synchronized int recoverStaleRoutes(long nowMs) {
+        java.util.List<Long> stale = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id FROM routes WHERE endMs=0", null);
+        try { while (c.moveToNext()) stale.add(c.getLong(0)); }
+        finally { c.close(); }
+        int recovered = 0;
+        for (long id : stale) {
+            java.util.List<Route.Point> pts = routePoints(id);
+            if (pts.size() >= 2) {
+                finishRoute(id, pts.get(pts.size() - 1).tsMs, 0,
+                        Route.distanceM(pts));
+                recovered++;
+            } else deleteRoute(id);
+        }
+        return recovered;
+    }
+
     public java.util.List<Route.Point> routePoints(long routeId) {
         java.util.List<Route.Point> out = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(

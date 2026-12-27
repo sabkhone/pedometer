@@ -43,6 +43,11 @@ public class StepService extends Service implements SensorEventListener {
     public static final String ACTION_CHECK_BATTERY = "ir.sabkhone.pedometer.CHECK_BATTERY";
     /** Wake from idle soft-pause (periodic check / motion trigger). */
     public static final String ACTION_IDLE_WAKE = "ir.sabkhone.pedometer.IDLE_WAKE";
+    /** Route toggle flipped in settings: start/stop GPS route NOW if
+     *  counting is already running (v0.1.30 — before this, enabling the
+     *  map mid-count recorded nothing until the next counting start,
+     *  which auto-start made "never" from the user's point of view). */
+    public static final String ACTION_ROUTE_SYNC = "ir.sabkhone.pedometer.ROUTE_SYNC";
     public static final String EXTRA_WAKE_REASON = "wake_reason";
     public static final int WAKE_PERIODIC = 1, WAKE_MOTION = 2,
             WAKE_STEP_DETECTOR = 3;
@@ -102,6 +107,9 @@ public class StepService extends Service implements SensorEventListener {
     private Route.Point lastRoutePoint;
     private long routeStartSteps;
     public static volatile boolean routeRecordingActive = false;
+    /** Live route for the map UI: DB id + accepted point count. */
+    public static volatile long activeRouteId = -1;
+    public static volatile int routePointCount = 0;
 
     public static boolean manualPause(Context ctx) {
         return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
@@ -149,6 +157,30 @@ public class StepService extends Service implements SensorEventListener {
     public static boolean routeEnabled(Context ctx) {
         return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getBoolean("route_recording", false);
+    }
+
+    /** Location services on at all (GPS or network provider)? */
+    public static boolean gpsOn(Context ctx) {
+        try {
+            LocationManager lm = (LocationManager)
+                    ctx.getSystemService(LOCATION_SERVICE);
+            return lm != null
+                    && (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+        } catch (Exception e) { return false; }
+    }
+
+    /** Ask the running service to apply the route toggle immediately.
+     *  Safe when the service is dead: it starts, syncs, and stops
+     *  itself again if it is not counting. */
+    public static void syncRoute(Context ctx) {
+        try {
+            Intent i = new Intent(ctx, StepService.class)
+                    .setAction(ACTION_ROUTE_SYNC);
+            if (Build.VERSION.SDK_INT >= 26 && running)
+                ctx.startForegroundService(i);
+            else ctx.startService(i);
+        } catch (Exception ignored) { /* next counting start applies it */ }
     }
 
     public static boolean hasLocationPermission(Context ctx) {
@@ -287,7 +319,22 @@ public class StepService extends Service implements SensorEventListener {
                 lastStepAtMs = System.currentTimeMillis();
                 prefs().edit().putBoolean("running", true).apply();
                 scheduleAutoPauseCheck();
+                maybeStartRoute();
             }
+            return START_STICKY;
+        }
+        if (ACTION_ROUTE_SYNC.equals(action)) {
+            if (!routeEnabled(this)) {
+                if (routeRecordingActive) {
+                    stopRouteRecording();
+                    Diagnostics.log(this, "ثبت مسیر با خاموش کردن تنظیمش متوقف شد");
+                }
+            } else if (running) {
+                maybeStartRoute();
+            }
+            if (!running && !idlePaused
+                    && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
+                stopSelf();
             return START_STICKY;
         }
         if (ACTION_RESET.equals(action)) {
@@ -312,6 +359,7 @@ public class StepService extends Service implements SensorEventListener {
         lastStepAtMs = System.currentTimeMillis();
                     prefs().edit().putBoolean("running", true).apply();
                     scheduleAutoPauseCheck();
+                    maybeStartRoute();
                 } else stopSelf();
             }
             return START_STICKY;
@@ -344,8 +392,7 @@ public class StepService extends Service implements SensorEventListener {
             // App opened / start tapped during idle soft-pause: resume
             // with the live baseline (steps meanwhile stay countable).
             prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
-            resumeFromIdle(0, false);
-            if (wantRoute) startRouteRecording();
+            resumeFromIdle(0, false); // restarts the route itself
             return START_STICKY;
         }
         if (!running && sensor != null) {
@@ -504,8 +551,8 @@ public class StepService extends Service implements SensorEventListener {
         running = true;
         lastStepAtMs = System.currentTimeMillis();
         prefs().edit().putBoolean("running", true).apply();
-        startForegroundCompat(false); // no GPS route auto-restart after saver
         scheduleAutoPauseCheck();
+        maybeStartRoute(); // route resumes with counting (v0.1.30)
         Diagnostics.log(this, "حالت ذخیره باتری خاموش شد؛ شمارش ادامه پیدا کرد");
         toastFa("حالت ذخیره باتری خاموش شد؛ شمارش قدم ادامه دارد 👟");
         updateWidgets();
@@ -634,8 +681,8 @@ public class StepService extends Service implements SensorEventListener {
             } catch (Exception ignored) {}
         }
         acquireWakeLockIfNeeded();
-        startForegroundCompat(false);
         scheduleAutoPauseCheck();
+        maybeStartRoute(); // idle pause ended the route; resume starts a new one
         long idleMin = Diagnostics.minutesSince(idlePausedAtMs,
                 System.currentTimeMillis());
         idlePausedAtMs = 0;
@@ -741,16 +788,40 @@ public class StepService extends Service implements SensorEventListener {
         handler.postDelayed(autoPauseCheck, 30000);
     }
 
+    /** Start the GPS route if every gate is open; otherwise log why
+     *  not, so a diagnostics report answers "map on but no map". */
+    private void maybeStartRoute() {
+        if (routeRecordingActive) { startForegroundCompat(true); return; }
+        if (!routeEnabled(this)) { startForegroundCompat(false); return; }
+        if (!hasLocationPermission(this)) {
+            Diagnostics.log(this, "ثبت مسیر روشن است ولی اجازه موقعیت نیست؛ "
+                    + "مسیر ثبت نمی‌شود");
+            startForegroundCompat(false);
+            return;
+        }
+        if (!gpsOn(this)) {
+            Diagnostics.log(this, "ثبت مسیر روشن است ولی GPS گوشی خاموش است؛ "
+                    + "مسیر ثبت نمی‌شود");
+            startForegroundCompat(false);
+            return;
+        }
+        startForegroundCompat(true); // location FGS type before GPS use
+        startRouteRecording();
+    }
+
     private void startRouteRecording() {
+        if (routeRecordingActive || routeId > 0) return;
         try {
             locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
             if (locationManager == null) return;
-            String provider = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
-                    ? LocationManager.GPS_PROVIDER
-                    : locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
-                    ? LocationManager.NETWORK_PROVIDER : null;
-            if (provider == null) return; // GPS off: counting continues, no route
+            int recovered = Db.get(this).recoverStaleRoutes(
+                    System.currentTimeMillis());
+            if (recovered > 0)
+                Diagnostics.log(this, "مسیر ناتمام قبلی به تاریخچه برگشت ("
+                        + recovered + " مسیر)");
             routeId = Db.get(this).startRoute(System.currentTimeMillis());
+            activeRouteId = routeId;
+            routePointCount = 0;
             lastRoutePoint = null;
             routeStartSteps = todaySteps;
             locationListener = new LocationListener() {
@@ -759,17 +830,59 @@ public class StepService extends Service implements SensorEventListener {
                             loc.getTime(), loc.hasAccuracy() ? loc.getAccuracy() : 999);
                     if (routeId > 0 && Route.accept(lastRoutePoint, pt)) {
                         Db.get(StepService.this).addRoutePoint(routeId, pt);
+                        if (lastRoutePoint == null)
+                            Diagnostics.log(StepService.this,
+                                    "اولین نقطه مسیر رسید؛ مسیر روی نقشه می‌آید");
                         lastRoutePoint = pt;
+                        routePointCount++;
                     }
                 }
                 @Override public void onStatusChanged(String p, int s, Bundle b) {}
                 @Override public void onProviderEnabled(String p) {}
-                @Override public void onProviderDisabled(String p) {}
+                @Override public void onProviderDisabled(String p) {
+                    Diagnostics.log(StepService.this,
+                            "موقعیت‌یاب گوشی خاموش شد؛ ثبت مسیر منتظر می‌ماند");
+                }
             };
-            locationManager.requestLocationUpdates(provider, 5000, 5, locationListener);
+            // Both providers: GPS alone indoors may never fix, and the
+            // user then sees an empty map with no explanation.
+            boolean any = false;
+            for (String provider : new String[]{LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER}) {
+                try {
+                    if (locationManager.isProviderEnabled(provider)) {
+                        locationManager.requestLocationUpdates(
+                                provider, 5000, 5, locationListener);
+                        any = true;
+                    }
+                } catch (Exception ignored) { /* other provider may work */ }
+            }
+            if (!any) { // GPS turned off between check and register
+                Db.get(this).deleteRoute(routeId);
+                routeId = -1; activeRouteId = -1;
+                locationListener = null;
+                Diagnostics.log(this, "ثبت مسیر شروع نشد؛ GPS گوشی خاموش است");
+                return;
+            }
             routeRecordingActive = true;
+            Diagnostics.log(this, "ثبت مسیر روی نقشه شروع شد");
+            // Seed with a fresh last-known fix so the live map shows
+            // the current position immediately instead of blank.
+            for (String provider : new String[]{LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER}) {
+                try {
+                    Location last = locationManager.getLastKnownLocation(provider);
+                    if (last != null
+                            && System.currentTimeMillis() - last.getTime() < 120000) {
+                        locationListener.onLocationChanged(last);
+                        if (routePointCount > 0) break;
+                    }
+                } catch (Exception ignored) {}
+            }
         } catch (Exception e) {
             routeRecordingActive = false; // never block step counting
+            Diagnostics.log(this, "ثبت مسیر شروع نشد ("
+                    + e.getClass().getSimpleName() + ")");
         }
     }
 
@@ -779,15 +892,22 @@ public class StepService extends Service implements SensorEventListener {
         }
         locationListener = null;
         routeRecordingActive = false;
+        activeRouteId = -1;
         if (routeId > 0) {
             java.util.List<Route.Point> pts = Db.get(this).routePoints(routeId);
             if (pts.size() >= 2) {
                 Db.get(this).finishRoute(routeId, System.currentTimeMillis(),
                         Math.max(0, todaySteps - routeStartSteps), Route.distanceM(pts));
+                Diagnostics.log(this, "مسیر ذخیره شد: " + pts.size()
+                        + " نقطه، " + Math.round(Route.distanceM(pts)) + " متر؛ "
+                        + "از تاریخچه روی نقشه دیده می‌شود");
             } else {
                 Db.get(this).deleteRoute(routeId); // too short to be a route
+                Diagnostics.log(this, "مسیر ذخیره نشد؛ فقط " + pts.size()
+                        + " نقطه رسید (GPS ضعیف یا مسیر خیلی کوتاه بود)");
             }
             routeId = -1;
+            routePointCount = 0;
         }
     }
 

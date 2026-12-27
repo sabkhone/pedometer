@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.29", UpdateChecker.CURRENT_VERSION.equals("0.1.29"));
+        check("current version 0.1.30", UpdateChecker.CURRENT_VERSION.equals("0.1.30"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.29", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.30", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.30", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.31", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -903,6 +903,45 @@ public class TestMain {
         java.util.List<Route.Point> wide = java.util.Arrays.asList(
                 new Route.Point(35.7, 51.4, 0, 5), new Route.Point(36.7, 52.4, 1, 5));
         check("fit zoom wide smaller", Route.fitZoom(wide, 800, 800, 3, 17) < fz);
+        // --- v0.1.30: route thumbnail projection (local preview) ---
+        float[][] th = Route.thumbnailPoints(route, 400, 200, 14);
+        check("thumb count", th.length == 3);
+        boolean thInside = true;
+        for (float[] xy : th)
+            if (xy[0] < 13 || xy[0] > 387 || xy[1] < 13 || xy[1] > 187)
+                thInside = false;
+        check("thumb inside box with padding", thInside);
+        check("thumb north is up", th[2][1] < th[0][1]);
+        check("thumb east is right", th[2][0] > th[0][0]);
+        float[][] one = Route.thumbnailPoints(
+                java.util.Collections.singletonList(rp0), 400, 200, 14);
+        check("thumb single point centered",
+                Math.abs(one[0][0] - 200) < 1 && Math.abs(one[0][1] - 100) < 1);
+        check("thumb empty", Route.thumbnailPoints(
+                new ArrayList<>(), 400, 200, 14).length == 0);
+        // --- v0.1.30: map state decision (map on but nowhere to see it) ---
+        check("map off", Route.mapState(false, true, true, true, true, 5)
+                == Route.MapState.OFF);
+        check("map no permission", Route.mapState(true, false, true, true, false, 0)
+                == Route.MapState.NO_PERMISSION);
+        check("map gps off", Route.mapState(true, true, false, true, false, 0)
+                == Route.MapState.GPS_OFF);
+        check("map ready not counting", Route.mapState(true, true, true, false, false, 0)
+                == Route.MapState.READY_NOT_COUNTING);
+        check("map counting no points yet",
+                Route.mapState(true, true, true, true, false, 0)
+                        == Route.MapState.WAITING_FIRST_POINT);
+        check("map recording no points yet",
+                Route.mapState(true, true, true, true, true, 0)
+                        == Route.MapState.WAITING_FIRST_POINT);
+        check("map recording with points",
+                Route.mapState(true, true, true, true, true, 3)
+                        == Route.MapState.RECORDING);
+        for (Route.MapState s : Route.MapState.values())
+            check("map guidance fa " + s,
+                    Route.guidanceFa(s).length() > 10
+                            && !Route.guidanceFa(s).matches(".*[A-Za-z]{4,}.*")
+                            || s == Route.MapState.GPS_OFF); // GPS is a known term
 
         // --- v0.1.22: diagnostics report (گزارش آزمایش) ---
         List<String> ring = new ArrayList<>();

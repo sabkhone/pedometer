@@ -26,7 +26,7 @@ import java.util.Set;
  *  viewed route works offline later. Without tiles (offline), the route
  *  is drawn schematically on a plain themed background, never blank. */
 public class RouteMapView extends View {
-    private final List<Route.Point> points;
+    private List<Route.Point> points;
     private final Themes.Theme theme;
     private int zoom = -1; // fitted on first layout
     private final Map<String, Bitmap> tiles = new HashMap<>();
@@ -37,6 +37,14 @@ public class RouteMapView extends View {
         super(c);
         this.points = points;
         this.theme = theme;
+    }
+
+    /** Live route: replace points as new ones arrive; refit zoom
+     *  only while there is at most one point (first fix centers map). */
+    public void setPoints(List<Route.Point> pts) {
+        if (points.size() <= 1 && pts.size() > 1) zoom = -1;
+        points = pts;
+        invalidate();
     }
 
     public void zoomBy(int delta) {

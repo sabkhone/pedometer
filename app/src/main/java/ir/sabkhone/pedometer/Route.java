@@ -24,6 +24,49 @@ public final class Route {
         public int pointCount;
     }
 
+    /** What the map UI should show (v0.1.30). Enabling the toggle used
+     *  to show nothing anywhere until a finished route existed in the
+     *  history tab — the owner turned the map on and saw no map. Every
+     *  state now has plain Persian guidance and a next action. */
+    public enum MapState {
+        OFF, NO_PERMISSION, GPS_OFF, READY_NOT_COUNTING,
+        WAITING_FIRST_POINT, RECORDING
+    }
+
+    public static MapState mapState(boolean enabled, boolean permission,
+            boolean gpsOn, boolean counting, boolean recording, int points) {
+        if (!enabled) return MapState.OFF;
+        if (!permission) return MapState.NO_PERMISSION;
+        if (!gpsOn) return MapState.GPS_OFF;
+        if (recording && points > 0) return MapState.RECORDING;
+        if (recording || counting) return MapState.WAITING_FIRST_POINT;
+        return MapState.READY_NOT_COUNTING;
+    }
+
+    public static String guidanceFa(MapState s) {
+        switch (s) {
+            case OFF:
+                return "ثبت مسیر خاموش است؛ از تنظیمات «ثبت مسیر روی نقشه» را روشن کن "
+                        + "تا مسیر پیاده‌روی‌ات روی نقشه بیاید.";
+            case NO_PERMISSION:
+                return "ثبت مسیر روشن است، ولی اجازه موقعیت داده نشده؛ تا اجازه ندهی "
+                        + "نقشه‌ای ثبت نمی‌شود. دکمه زیر را بزن و اجازه بده.";
+            case GPS_OFF:
+                return "ثبت مسیر روشن است، ولی موقعیت‌یاب (GPS) گوشی خاموش است؛ "
+                        + "از تنظیمات گوشی روشنش کن تا مسیر روی نقشه بیاید. "
+                        + "شمارش قدم بدون آن هم ادامه دارد.";
+            case READY_NOT_COUNTING:
+                return "ثبت مسیر روشن است ✅ شمارش را شروع کن و در فضای باز راه برو "
+                        + "تا مسیرت همین‌جا روی نقشه بیاید.";
+            case WAITING_FIRST_POINT:
+                return "ثبت مسیر روشن است و دارد ثبت می‌کند ✅ در فضای باز راه برو؛ "
+                        + "اولین نقطه موقعیت که برسد مسیرت روی نقشه می‌آید. "
+                        + "داخل ساختمان GPS ضعیف است و ممکن است طول بکشد.";
+            default:
+                return "مسیرت دارد روی نقشه ثبت می‌شود ✅";
+        }
+    }
+
     public static final double MAX_ACCURACY_M = 50.0;
     public static final double MIN_MOVE_M = 3.0;
     public static final double MAX_SPEED_MS = 12.0; // ~43 km/h sanity cap
@@ -88,6 +131,41 @@ public final class Route {
         }
         sb.append("</trkseg></trk></gpx>\n");
         return sb.toString();
+    }
+
+    /** Project route points into a w x h thumbnail box (pure, tested):
+     *  longitude scaled by cos(latitude) so the shape is not stretched,
+     *  aspect preserved, centered, pad px margin. One point = center.
+     *  Drawn locally on canvas — no tiles, no network (v0.1.30). */
+    public static float[][] thumbnailPoints(List<Point> points,
+            int w, int h, int pad) {
+        float[][] out = new float[points.size()][2];
+        if (points.isEmpty() || w <= 0 || h <= 0) return out;
+        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+        for (Point p : points) {
+            minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+            minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
+        }
+        if (maxLat == minLat && maxLon == minLon) {
+            for (int i = 0; i < points.size(); i++) {
+                out[i][0] = w / 2f; out[i][1] = h / 2f;
+            }
+            return out;
+        }
+        double cosLat = Math.max(0.2,
+                Math.cos(Math.toRadians((minLat + maxLat) / 2)));
+        double spanX = Math.max(1e-9, (maxLon - minLon) * cosLat);
+        double spanY = Math.max(1e-9, maxLat - minLat);
+        double scale = Math.min((w - 2.0 * pad) / spanX,
+                (h - 2.0 * pad) / spanY);
+        double drawnW = spanX * scale, drawnH = spanY * scale;
+        double offX = (w - drawnW) / 2, offY = (h - drawnH) / 2;
+        for (int i = 0; i < points.size(); i++) {
+            Point p = points.get(i);
+            out[i][0] = (float) (offX + (p.lon - minLon) * cosLat * scale);
+            out[i][1] = (float) (offY + (maxLat - p.lat) * scale);
+        }
+        return out;
     }
 
     // --- Web-Mercator / OSM tile math ---

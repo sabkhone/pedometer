@@ -459,6 +459,7 @@ public class MainActivity extends Activity {
                         + " اگر گاهی نمی‌شمرد، «اجازه اجرای پس‌زمینه» در تنظیمات را فعال کن.",
                 13, TEAL_DARK, false));
         content.addView(modeCard);
+        try { addHomeMapCard(); } catch (Exception ignored) {}
 
         Button toggle = bigButton(StepService.running ? "⏸ توقف شمارش"
                         : StepService.idlePaused(this) ? "▶ ادامه شمارش" : "▶ شروع شمارش",
@@ -680,7 +681,9 @@ public class MainActivity extends Activity {
         } else if (req == REQ_ROUTE_PERM) {
             boolean granted = grants.length > 0
                     && grants[0] == PackageManager.PERMISSION_GRANTED;
-            toast(granted ? "اجازه موقعیت داده شد؛ ثبت مسیر فعال شد ✅"
+            if (granted) StepService.syncRoute(this);
+            toast(granted ? "اجازه موقعیت داده شد؛ ثبت مسیر فعال شد ✅ "
+                            + "نقشه زنده در صفحه خانه است"
                     : "اجازه موقعیت داده نشد؛ ثبت مسیر فعال نمی‌شود تا اجازه بدهی");
             if (tab == 4) rerenderPreservingScroll();
         } else if (req == REQ_PERM_ROW) {
@@ -887,11 +890,26 @@ public class MainActivity extends Activity {
         LinearLayout rc = card();
         rc.addView(tv("🗺️ مسیرهای ذخیره‌شده", 18, TEAL_DARK, true));
         java.util.List<Route.Session> routes = db.routes();
+        if (StepService.routeEnabled(this)) {
+            rc.addView(tv(Route.guidanceFa(mapState()), 13, TEAL_DARK, true));
+            Button live = bigButton("🗺️ دیدن نقشه مسیر زنده", TEAL);
+            live.setOnClickListener(v -> showLiveRouteMap());
+            rc.addView(live);
+            if (!StepService.running
+                    && mapState() == Route.MapState.READY_NOT_COUNTING) {
+                Button start = bigButton("▶ شروع شمارش و ثبت مسیر", CORAL);
+                start.setOnClickListener(v -> requestPermissionsThenStart());
+                rc.addView(start);
+            }
+        }
         if (routes.isEmpty()) {
-            rc.addView(tv(StepService.routeEnabled(this)
-                    ? "هنوز مسیری ثبت نشده؛ شمارش را در فضای باز شروع کن تا مسیرت ذخیره شود."
-                    : "ثبت مسیر خاموش است؛ از تنظیمات «ثبت مسیر روی نقشه» را روشن کن "
-                            + "تا مسیر پیاده‌روی‌ات ذخیره شود.", 13, MUTED, false));
+            if (!StepService.routeEnabled(this))
+                rc.addView(tv(Route.guidanceFa(Route.MapState.OFF),
+                        13, MUTED, false));
+            else
+                rc.addView(tv("مسیر تمام‌شده‌ای هنوز نیست؛ مسیر در حال ثبت را "
+                        + "از دکمه نقشه زنده ببین و وقتی شمارش را متوقف کنی "
+                        + "اینجا ذخیره می‌شود.", 13, MUTED, false));
             return rc;
         }
         java.text.SimpleDateFormat fmt =
@@ -904,6 +922,16 @@ public class MainActivity extends Activity {
             open.setTextSize(13);
             final long routeId = s.id;
             open.setOnClickListener(v -> showRouteMap(routeId));
+            // local mini preview of the route shape (no tiles/network);
+            // tapping it opens the full map, same as the button
+            RouteThumbView thumb = new RouteThumbView(this,
+                    db.routePoints(routeId), theme);
+            thumb.setContentDescription("پیش‌نمایش مسیر؛ برای نقشه کامل بزن");
+            thumb.setOnClickListener(v -> showRouteMap(routeId));
+            LinearLayout.LayoutParams thLp =
+                    new LinearLayout.LayoutParams(-1, dp(110));
+            thLp.setMargins(0, dp(8), 0, dp(2));
+            rc.addView(thumb, thLp);
             rc.addView(open);
             Button gpx = bigButton("📤 خروجی GPX", ORANGE);
             gpx.setTextSize(13);
@@ -925,6 +953,104 @@ public class MainActivity extends Activity {
         rc.addView(tv("مسیرها فقط روی همین گوشی‌اند و داخل فایل پشتیبان JSON نمی‌روند؛ "
                 + "خروجی GPX تنها راه بیرون بردنشان است.", 11, MUTED, false));
         return rc;
+    }
+
+    /** Current map state from live facts (pure decision in Route). */
+    private Route.MapState mapState() {
+        long active = StepService.activeRouteId > 0
+                ? StepService.activeRouteId : db.activeRouteId();
+        int pts = active > 0 ? db.routePoints(active).size() : 0;
+        return Route.mapState(StepService.routeEnabled(this),
+                StepService.hasLocationPermission(this),
+                StepService.gpsOn(this),
+                StepService.running,
+                StepService.routeRecordingActive, pts);
+    }
+
+    /** Home map card (v0.1.30): when route recording is on, the map is
+     *  one tap from home with plain guidance — before this, enabling
+     *  the toggle showed nothing anywhere and the owner reasonably
+     *  concluded the map did not exist. */
+    private void addHomeMapCard() {
+        if (!StepService.routeEnabled(this)) return;
+        Route.MapState state = mapState();
+        LinearLayout mapCard = card();
+        mapCard.addView(tv("🗺️ نقشه مسیر", 18, TEAL_DARK, true));
+        mapCard.addView(tv(Route.guidanceFa(state), 13, MUTED, false));
+        Button open = bigButton("🗺️ دیدن نقشه مسیر زنده", TEAL);
+        open.setOnClickListener(v -> showLiveRouteMap());
+        mapCard.addView(open);
+        mapCard.addView(caption("مسیر فقط روی همین گوشی ثبت می‌شود و جایی "
+                + "فرستاده نمی‌شود؛ مسیرهای تمام‌شده در تب تاریخچه‌اند."));
+        content.addView(mapCard);
+    }
+
+    /** Live/current route map: points so far, refreshed while open.
+     *  No points yet = map area + plain explanation, never blank. */
+    private void showLiveRouteMap() {
+        Route.MapState state = mapState();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView guide = tv(Route.guidanceFa(state), 13, TEAL_DARK, true);
+        box.addView(guide);
+        long active = StepService.activeRouteId > 0
+                ? StepService.activeRouteId : db.activeRouteId();
+        java.util.List<Route.Point> pts = active > 0
+                ? db.routePoints(active) : new java.util.ArrayList<>();
+        RouteMapView map = new RouteMapView(this, pts, theme);
+        box.addView(map, new LinearLayout.LayoutParams(-1, dp(380)));
+        TextView info = tv("", 12, MUTED, false);
+        box.addView(info);
+        Button zin = bigButton("➕ بزرگ‌تر", TEAL);
+        zin.setOnClickListener(v -> map.zoomBy(1));
+        Button zout = bigButton("➖ کوچک‌تر", ORANGE);
+        zout.setOnClickListener(v -> map.zoomBy(-1));
+        box.addView(pairRow(zin, zout));
+        if (state == Route.MapState.NO_PERMISSION) {
+            Button perm = bigButton("📍 اجازه موقعیت بده", CORAL);
+            perm.setOnClickListener(v -> requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_ROUTE_PERM));
+            box.addView(perm);
+        } else if (state == Route.MapState.GPS_OFF) {
+            Button gps = bigButton("📍 روشن کردن GPS در تنظیمات گوشی", CORAL);
+            gps.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                } catch (Exception e) {
+                    toast("تنظیمات موقعیت گوشی باز نشد؛ از تنظیمات گوشی GPS را روشن کن");
+                }
+            });
+            box.addView(gps);
+        } else if (state == Route.MapState.READY_NOT_COUNTING) {
+            Button start = bigButton("▶ شروع شمارش و ثبت مسیر", CORAL);
+            start.setOnClickListener(v -> requestPermissionsThenStart());
+            box.addView(start);
+        }
+        box.addView(caption("نقشه از OpenStreetMap گرفته و روی گوشی ذخیره "
+                + "می‌شود تا آفلاین هم دیده شود؛ بدون اینترنت مسیر شماتیک "
+                + "کشیده می‌شود. نقطه سبز شروع و قرمز آخرین جای توست."));
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            long a = StepService.activeRouteId > 0
+                    ? StepService.activeRouteId : db.activeRouteId();
+            java.util.List<Route.Point> now = a > 0
+                    ? db.routePoints(a) : new java.util.ArrayList<>();
+            map.setPoints(now);
+            guide.setText(Route.guidanceFa(mapState()));
+            info.setText(now.isEmpty()
+                    ? "هنوز نقطه‌ای نرسیده؛ در فضای باز راه برو."
+                    : "نقطه‌های ثبت‌شده: " + Fa.num(now.size())
+                            + " • مسافت GPS: "
+                            + fmtDist(Route.distanceM(now) / 1000.0, 2));
+            ui.postDelayed(refresh[0], 5000);
+        };
+        refresh[0].run();
+        new AlertDialog.Builder(this).setTitle("🗺️ نقشه مسیر زنده")
+                .setView(box).setPositiveButton("بستن", null)
+                .setOnDismissListener(d -> ui.removeCallbacks(refresh[0]))
+                .show();
     }
 
     private void showRouteMap(long routeId) {
@@ -1488,19 +1614,31 @@ public class MainActivity extends Activity {
                         Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_ROUTE_PERM);
             }
+            StepService.syncRoute(this); // applies NOW if counting runs
             toast(!next ? "ثبت مسیر غیرفعال شد"
                     : needPerm ? "ثبت مسیر فعال شد، ولی اجازه موقعیت داده نشده؛ "
                             + "تا اجازه ندهی مسیر ثبت نمی‌شود"
-                    : "ثبت مسیر فعال شد ✅ از شروع شمارش بعدی مسیر ذخیره می‌شود");
+                    : StepService.running
+                            ? "ثبت مسیر فعال شد ✅ همین حالا دارد ثبت می‌کند؛ "
+                                    + "نقشه‌اش در صفحه خانه است"
+                            : "ثبت مسیر فعال شد ✅ شمارش را شروع کن و راه برو "
+                                    + "تا مسیرت روی نقشه بیاید");
             rerenderPreservingScroll();
         });
         routeCard.addView(routeToggle);
         routeCard.addView(caption(routeOn
-                ? "روشن است: از شروع شمارش بعدی، مسیرت فقط روی گوشی ذخیره می‌شود. "
-                        + "خاموشش کنی دیگر موقعیتی ثبت نمی‌شود؛ مسیرهای قبلی سر جایشان "
-                        + "می‌مانند تا خودت از تاریخچه حذفشان کنی."
+                ? "روشن است: اگر شمارش در حال انجام باشد همین حالا ثبت می‌شود و "
+                        + "نقشه زنده‌اش در صفحه خانه و تاریخچه است. خاموشش کنی ثبت "
+                        + "همان لحظه می‌ایستد؛ مسیرهای قبلی سر جایشان می‌مانند تا "
+                        + "خودت از تاریخچه حذفشان کنی."
                 : "روشنش کنی اول اجازه موقعیت خواسته می‌شود و فقط هنگام شمارش، مسیرت "
                         + "روی گوشی ذخیره می‌شود؛ آپلود نمی‌شود و داخل پشتیبان هم نمی‌رود."));
+        if (routeOn) {
+            routeCard.addView(tv(Route.guidanceFa(mapState()), 13, TEAL_DARK, true));
+            Button liveMap = bigButton("🗺️ دیدن نقشه مسیر زنده", TEAL);
+            liveMap.setOnClickListener(v -> showLiveRouteMap());
+            routeCard.addView(liveMap);
+        }
         if (routeOn && !StepService.hasLocationPermission(this))
             routeCard.addView(tv("⚠️ اجازه موقعیت داده نشده؛ مسیر ثبت نمی‌شود تا اجازه بدهی.",
                     12, CORAL, true));
@@ -2469,17 +2607,27 @@ public class MainActivity extends Activity {
 
     /** Two buttons side by side, stacked vertically at large system font
      *  so neither label truncates (v0.1.17). */
+    /** Two buttons, EXACTLY the same size (v0.1.30, owner request for
+     *  GPX/delete): equal weight side by side, or equal full-width
+     *  stacked at large font scale; fixed equal height and single-line
+     *  auto-fit text so a longer label can never grow one button. */
     private LinearLayout pairRow(Button a, Button b) {
         LinearLayout row = new LinearLayout(this);
         boolean stack = Features.stackButtons(fontScale());
         row.setOrientation(stack ? LinearLayout.VERTICAL
                 : LinearLayout.HORIZONTAL);
+        for (Button btn : new Button[]{a, b}) {
+            btn.setSingleLine(true);
+            btn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            btn.setMinHeight(dp(60));
+            autoFit(btn, 10, 16);
+        }
         LinearLayout.LayoutParams pa = stack
-                ? new LinearLayout.LayoutParams(-1, -2)
-                : new LinearLayout.LayoutParams(0, -2, 1);
+                ? new LinearLayout.LayoutParams(-1, dp(60))
+                : new LinearLayout.LayoutParams(0, dp(60), 1);
         LinearLayout.LayoutParams pb = stack
-                ? new LinearLayout.LayoutParams(-1, -2)
-                : new LinearLayout.LayoutParams(0, -2, 1);
+                ? new LinearLayout.LayoutParams(-1, dp(60))
+                : new LinearLayout.LayoutParams(0, dp(60), 1);
         pa.setMargins(dp(4), dp(4), dp(4), dp(4));
         pb.setMargins(dp(4), dp(4), dp(4), dp(4));
         row.addView(a, pa);
