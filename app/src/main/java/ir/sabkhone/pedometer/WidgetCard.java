@@ -69,9 +69,9 @@ final class WidgetCard {
         rv.setTextColor(R.id.widget_label, theme.muted);
         rv.setTextColor(R.id.widget_remaining, theme.muted);
         rv.setTextViewText(R.id.widget_steps, Fa.num(steps));
-        rv.setTextViewText(R.id.widget_remaining, large
-                ? Features.remainingFa(steps, goal)
-                : Features.remainingShortFa(steps, goal));
+        rv.setTextViewText(R.id.widget_remaining,
+                Features.widgetRemainingFa(StepService.idlePaused(ctx),
+                        large, steps, goal));
 
         if (!large) {
             rv.setTextViewText(R.id.widget_label, "🚶 قدم‌ها");

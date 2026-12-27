@@ -319,6 +319,42 @@ public final class Features {
         return minutes > 0 && lastStepAtMs > 0 && nowMs - lastStepAtMs >= minutes * 60000L;
     }
 
+    // --- professional idle state (v0.1.39): removing the idle stop in
+    // v0.1.35 made the app feel unprofessional to the owner, so the
+    // 5-minute idle state is back as UX — but the engine never sleeps:
+    // foreground service + step-counter + step-detector witness stay
+    // registered, so resume credits instantly and no step is lost.
+    public static final int IDLE_MINUTES = 5;
+
+    /** Enter idle only while actively counting, toggle on, no steps
+     *  for IDLE_MINUTES, and no deliberate pause in play. */
+    public static boolean idleDue(boolean toggleOn, boolean running,
+                                  boolean manualPause, boolean pausedBySaver,
+                                  long lastStepAtMs, long nowMs) {
+        return toggleOn && running && !manualPause && !pausedBySaver
+                && autoPauseDue(lastStepAtMs, nowMs, IDLE_MINUTES);
+    }
+
+    /** Home/notification idle line with duration (minutes >= 0). */
+    public static String idleStatusFa(long idleMinutes) {
+        String base = "⏸️ موقت ایستاده؛ با راه رفتن خودش ادامه می‌دهد";
+        if (idleMinutes < 0) return base;
+        if (idleMinutes < 1) return base + " (تازه ایستاده)";
+        if (idleMinutes < 60)
+            return base + " (" + Fa.num(idleMinutes) + " دقیقه است)";
+        return base + " (" + Fa.num(idleMinutes / 60) + " ساعت و "
+                + Fa.num(idleMinutes % 60) + " دقیقه است)";
+    }
+
+    /** Widget remaining line: idle indicator replaces remaining-to-goal
+     *  while idle-paused, so the widget state matches the app. */
+    public static String widgetRemainingFa(boolean idlePaused, boolean large,
+                                           long steps, int goal) {
+        if (idlePaused) return "⏸️ موقت ایستاده";
+        return large ? remainingFa(steps, goal)
+                : remainingShortFa(steps, goal);
+    }
+
     /** Standard BLE HR measurement: flags byte, then 8- or 16-bit bpm. */
     public static int parseHeartRate(byte[] v) {
         if (v == null || v.length < 2) return -1;

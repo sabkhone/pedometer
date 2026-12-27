@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.38", UpdateChecker.CURRENT_VERSION.equals("0.1.38"));
+        check("current version 0.1.39", UpdateChecker.CURRENT_VERSION.equals("0.1.39"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.38", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.39", UpdateChecker.CURRENT_VERSION));
         // v0.1.36: several updates pending -> offer latest directly,
         // never one by one; stale cache never offered
         StringBuilder relListJson = new StringBuilder("[");
@@ -447,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.39", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.40", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -763,13 +763,23 @@ public class TestMain {
                     crashSvc.contains("stopCounting(true,"));
             check("destroy keeps recovery armed",
                     crashSvc.contains("stopCounting(manualPause(this))"));
-            // v0.1.35: idle auto-stop removed entirely — nothing may
-            // enter idle pause; legacy resume path stays for migration
-            check("no idle auto-stop entry point",
-                    !crashSvc.contains("pauseForIdle")
-                            && !crashSvc.contains("scheduleAutoPauseCheck"));
-            check("legacy idle resume kept for migration",
-                    crashSvc.contains("resumeFromIdle"));
+            // v0.1.39: professional idle state restored, engine awake:
+            // entry exists, witness resumes from idle, no listener is
+            // unregistered on idle entry, toggle defaults on
+            check("idle entry point restored",
+                    crashSvc.contains("pauseForIdle()")
+                            && crashSvc.contains("scheduleIdleCheck()"));
+            check("witness resumes from idle",
+                    crashSvc.contains("if (idlePaused) {")
+                            && crashSvc.contains("RESUME_MOVEMENT"));
+            int idleAt = crashSvc.indexOf("private void pauseForIdle()");
+            int idleEnd = crashSvc.indexOf("armIdleWakeNets();", idleAt);
+            check("idle entry unregisters nothing",
+                    idleAt >= 0 && idleEnd > idleAt
+                            && !crashSvc.substring(idleAt, idleEnd)
+                                    .contains("unregisterListener"));
+            check("idle toggle defaults on",
+                    crashSvc.contains("getBoolean(PREF_AUTO_PAUSE, true)"));
         } catch (Exception e) {
             check("sensor path persists then guards side effects", false);
         }
@@ -851,6 +861,49 @@ public class TestMain {
         check("idle recovered steps counted", idle.onValue(today, 1025) == 15);
         check("idle no double count", idle.onValue(today, 1025) == 0);
         check("idle continues after resume", idle.onValue(today, 1030) == 5);
+        // --- v0.1.39: professional idle state, engine never sleeps ---
+        long t0 = 1_000_000L;
+        check("idle due after 5 min no steps",
+                Features.idleDue(true, true, false, false, t0, t0 + 5 * 60000L));
+        check("idle not due before 5 min",
+                !Features.idleDue(true, true, false, false, t0, t0 + 4 * 60000L));
+        check("idle toggle off never due",
+                !Features.idleDue(false, true, false, false, t0, t0 + 60 * 60000L));
+        check("idle not due when not running",
+                !Features.idleDue(true, false, false, false, t0, t0 + 60 * 60000L));
+        check("idle not due manual pause",
+                !Features.idleDue(true, true, true, false, t0, t0 + 60 * 60000L));
+        check("idle not due saver pause",
+                !Features.idleDue(true, true, false, true, t0, t0 + 60 * 60000L));
+        check("idle status wording + duration",
+                Features.idleStatusFa(12).contains("⏸️ موقت ایستاده")
+                        && Features.idleStatusFa(12).contains("۱۲ دقیقه"));
+        check("idle status hours",
+                Features.idleStatusFa(75).contains("۱ ساعت و ۱۵ دقیقه"));
+        check("widget shows idle indicator",
+                Features.widgetRemainingFa(true, false, 32, 10000)
+                        .equals("⏸️ موقت ایستاده"));
+        check("widget normal remaining when counting",
+                Features.widgetRemainingFa(false, false, 32, 10000)
+                        .contains("تا هدف"));
+        // Jupiter scenario: count to 32, idle, raw frozen at 248,
+        // detector steps resume + credit, raw jump reconciles once
+        CounterSession jup = new CounterSession();
+        jup.begin(today, -1, today, false);
+        jup.onValue(today, 216);
+        long jupToday = jup.onValue(today, 248);
+        check("jupiter counted to 32", jupToday == 32);
+        jup.idlePause();
+        long jupCredit = 0;
+        for (int i = 0; i < 20; i++) jupCredit += jup.onWitnessStep();
+        check("idle detector steps credited while raw frozen",
+                jupCredit == 20 && jup.fallbackActive());
+        jupToday += jupCredit;
+        check("idle frozen-raw total 52", jupToday == 52);
+        check("raw jump after idle pays back, no double",
+                jup.onValue(today, 268) == 0 && !jup.fallbackActive());
+        check("raw excess after idle counts",
+                jup.onValue(today, 275) == 7);
         // v0.1.26 regression: 31 -> idle pause -> +20 during pause ->
         // app-open start in between -> resume event credits exactly once
         CounterSession seq = new CounterSession();

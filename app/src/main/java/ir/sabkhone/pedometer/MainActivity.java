@@ -431,7 +431,9 @@ public class MainActivity extends Activity {
                 : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو"
                 : StepService.running ? "هنوز قدمی ثبت نشده؛ راه برو تا شمرده شود 👟"
                 : StepService.idlePaused(this)
-                        ? "شمارش موقت ایستاده؛ راه برو خودش ادامه می‌دهد 👟"
+                        ? Features.idleStatusFa(Diagnostics.minutesSince(
+                                StepService.idleSinceMs(this),
+                                System.currentTimeMillis())) + " 👟"
                 : StepService.manualPause(this)
                         ? "شمارش را خودت متوقف کرده‌ای؛ برای ادامه «شروع شمارش» را بزن"
                         : "هنوز قدمی ثبت نشده؛ شروع شمارش را بزن 👟", 15, TEAL_DARK, true);
@@ -468,6 +470,24 @@ public class MainActivity extends Activity {
                         + " اگر گاهی نمی‌شمرد، «اجازه اجرای پس‌زمینه» در تنظیمات را فعال کن.",
                 13, TEAL_DARK, false));
         content.addView(modeCard);
+        // professional counting-status card (v0.1.39): idle state is
+        // visible with its duration, manual/saver states stay distinct
+        LinearLayout statusCard = card();
+        boolean saverPaused = getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(StepService.PREF_PAUSED_BY_SAVER, false);
+        statusCard.addView(tv(StepService.running
+                ? "🟢 در حال شمارش — قدم‌هایت همین حالا شمرده می‌شوند"
+                : StepService.idlePaused(this)
+                ? Features.idleStatusFa(Diagnostics.minutesSince(
+                        StepService.idleSinceMs(this),
+                        System.currentTimeMillis()))
+                : saverPaused
+                ? "🔋 به‌خاطر حالت ذخیره باتری متوقف شده؛ با خاموش شدنش "
+                        + "خودش ادامه می‌دهد"
+                : StepService.manualPause(this)
+                ? "⏹️ شمارش را خودت متوقف کرده‌ای؛ تا شروع نکنی شروع نمی‌شود"
+                : "⚪ شمارش متوقف است", 14, TEAL_DARK, true));
+        content.addView(statusCard);
         try { addHomeMapCard(); } catch (Exception ignored) {}
 
         Button toggle = bigButton(StepService.running ? "⏸ توقف شمارش"
@@ -2149,10 +2169,18 @@ public class MainActivity extends Activity {
                     QuoteReceiver.schedule(this);
                 }, "ساعت ۸ صبح روی گوشی یک جمله انگیزشی فارسی می‌آید؛ جمله‌ها داخل "
                         + "خود برنامه‌اند و اینترنتی لازم نیست."));
-        nCard.addView(caption("ℹ️ شمارش با بی‌قدمی متوقف نمی‌شود؛ تا وقتی خودت "
-                + "متوقفش نکنی (یا حالت ذخیره باتری روشن شود) روشن می‌ماند تا "
-                + "هیچ قدمی بعد از استراحت گم نشود. سنسور قدم‌شمار گوشی "
-                + "باتری ناچیزی مصرف می‌کند."));
+        nCard.addView(toggleButton("توقف موقت بعد از ۵ دقیقه بی‌قدمی",
+                StepService.autoPauseEnabled(this), on -> {
+                    prefs.edit().putBoolean(StepService.PREF_AUTO_PAUSE, on).apply();
+                    startService(new Intent(this, StepService.class)
+                            .setAction(StepService.ACTION_AUTO_PAUSE_SYNC));
+                }, "اگر ۵ دقیقه قدم نزنی شمارش موقت می‌ایستد و در برنامه، "
+                        + "اعلان و ویجت می‌نویسد «موقت ایستاده»؛ با راه رفتن "
+                        + "خودش ادامه می‌دهد و قدم‌های همان مدت هم شمرده "
+                        + "می‌شوند، چون سنسورها با مصرف کم بیدار می‌مانند. "
+                        + "ثبت مسیر GPS در توقف موقت تمام می‌شود و با ادامه "
+                        + "مسیر تازه‌ای شروع می‌شود. خاموشش کنی شمارش همیشه "
+                        + "روشن می‌ماند."));
         nCard.addView(toggleButton("توقف شمارش در حالت ذخیره باتری",
                 StepService.batteryPauseEnabled(this), on -> {
                     prefs.edit().putBoolean(StepService.PREF_BATTERY_PAUSE, on).apply();

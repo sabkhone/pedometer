@@ -48,6 +48,8 @@ public class StepService extends Service implements SensorEventListener {
      *  map mid-count recorded nothing until the next counting start,
      *  which auto-start made "never" from the user's point of view). */
     public static final String ACTION_ROUTE_SYNC = "ir.sabkhone.pedometer.ROUTE_SYNC";
+    /** Idle-state toggle flipped in settings: apply immediately. */
+    public static final String ACTION_AUTO_PAUSE_SYNC = "ir.sabkhone.pedometer.AUTO_PAUSE_SYNC";
     public static final String EXTRA_WAKE_REASON = "wake_reason";
     public static final int WAKE_PERIODIC = 1, WAKE_MOTION = 2,
             WAKE_STEP_DETECTOR = 3;
@@ -68,6 +70,9 @@ public class StepService extends Service implements SensorEventListener {
     public static final String PREF_PAUSED_BY_SAVER = "paused_by_saver";
     public static final String PREF_PAUSED_BY_IDLE = "paused_by_idle";
     public static final String PREF_BATTERY_PAUSE = "battery_pause";
+    /** Professional idle state toggle (v0.1.39), default on. */
+    public static final String PREF_AUTO_PAUSE = "auto_pause";
+    private static final String PREF_IDLE_SINCE = "idle_since_ms";
     // raw hardware value at idle-pause + its day: idle steps are credited
     // exactly once from the cumulative delta, and logged when they land
     private static final String PREF_IDLE_RAW = "idle_pause_raw";
@@ -102,6 +107,26 @@ public class StepService extends Service implements SensorEventListener {
     // sensor reading to learn the delta; toast only if it lands > 0
     private int pendingResumeCause = 0;
     private long idlePausedAtMs = 0;
+    // professional idle state (v0.1.39): periodic due-check while
+    // counting; entering idle never unregisters any listener
+    private final Runnable idleCheck = new Runnable() {
+        @Override public void run() {
+            if (!running || idlePaused) return;
+            if (Features.idleDue(autoPauseEnabled(StepService.this),
+                    running, manualPause(StepService.this),
+                    prefs().getBoolean(PREF_PAUSED_BY_SAVER, false),
+                    lastStepAtMs, System.currentTimeMillis())) {
+                pauseForIdle();
+                return;
+            }
+            handler.postDelayed(this, 30000);
+        }
+    };
+
+    private void scheduleIdleCheck() {
+        handler.removeCallbacks(idleCheck);
+        if (running && !idlePaused) handler.postDelayed(idleCheck, 30000);
+    }
     private long lastRawValue = -1;
     private long lastRealStepAtMs = 0;
     private long lastWidgetOkLogMs = 0;
@@ -172,6 +197,18 @@ public class StepService extends Service implements SensorEventListener {
     public static boolean idlePaused(Context ctx) {
         return idlePaused || ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
                 .getBoolean(PREF_PAUSED_BY_IDLE, false);
+    }
+
+    public static boolean autoPauseEnabled(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(PREF_AUTO_PAUSE, true);
+    }
+
+    /** When the current idle state began (0 = not idle), for the
+     *  home status duration. */
+    public static long idleSinceMs(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getLong(PREF_IDLE_SINCE, 0);
     }
 
     public static boolean batteryPauseEnabled(Context ctx) {
@@ -305,9 +342,6 @@ public class StepService extends Service implements SensorEventListener {
         usingStepSensor = step != null;
         sensor = usingStepSensor ? step : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         detector.setSensitivity(savedSensitivity(this));
-        // v0.1.35 migration: idle auto-stop removed; forget its toggle
-        getSharedPreferences("pedometer", MODE_PRIVATE).edit()
-                .remove("auto_pause").apply();
         currentDay = Stats.todayEpochDay();
         noteVersionIfChanged(this);
         todaySteps = todayStepsAuthoritative(this);
@@ -388,6 +422,20 @@ public class StepService extends Service implements SensorEventListener {
                 prefs().edit().putBoolean("running", true).apply();
                         maybeStartRoute();
             }
+            return START_STICKY;
+        }
+        if (ACTION_AUTO_PAUSE_SYNC.equals(action)) {
+            if (!autoPauseEnabled(this) && idlePaused
+                    && session.isCounting() && sensor != null) {
+                // toggle turned off while idle: counting continues now,
+                // silently unless the first reading credits steps
+                resumeFromIdle(0, Diagnostics.RESUME_MANUAL);
+            } else if (running) {
+                scheduleIdleCheck();
+            }
+            if (!running && !idlePaused
+                    && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
+                stopSelf();
             return START_STICKY;
         }
         if (ACTION_ROUTE_SYNC.equals(action)) {
@@ -539,16 +587,19 @@ public class StepService extends Service implements SensorEventListener {
         }
         acquireWakeLockIfNeeded();
         registerWitness();
+        lastStepAtMs = System.currentTimeMillis();
+        scheduleIdleCheck();
         updateWidgets(); // counting start/resume: widget matches now
         lastWidgetMs = 0; // first step after start refreshes at once
     }
 
     /** Witness for a frozen hardware counter (v0.1.35), step-sensor
      *  mode only: TYPE_STEP_DETECTOR if present, else the accelerometer
-     *  with the user's sensitivity. Registered while counting; ignored
-     *  while idle-paused (the idle wake nets resume first) and never
-     *  credits during manual/saver pause (listener unregistered there
-     *  and CounterSession.pause clears witness state). */
+     *  with the user's sensitivity. Registered while counting AND
+     *  while idle-paused (v0.1.39): it is the low-power wake path —
+     *  first detector steps resume counting instantly even when the
+     *  raw counter is frozen. Never credits during manual/saver pause
+     *  (listener unregistered there, CounterSession.pause clears). */
     private void registerWitness() {
         unregisterWitness();
         if (!usingStepSensor || sm == null) return;
@@ -597,9 +648,15 @@ public class StepService extends Service implements SensorEventListener {
      *  guarded, exactly like the main sensor path. */
     private void onWitnessStep() {
         try {
-            if (!running || idlePaused || manualPause(this)
+            if ((!running && !idlePaused) || manualPause(this)
                     || prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
                 return;
+            if (idlePaused) {
+                // first detector step after idle: resume now; this very
+                // step then flows through the witness credit below, and
+                // the toast waits for the credited count (v0.1.33)
+                resumeFromIdle(0, Diagnostics.RESUME_MOVEMENT);
+            }
             boolean wasActive = session.fallbackActive();
             long credit = session.onWitnessStep();
             if (credit <= 0) return;
@@ -713,6 +770,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void pauseForSaver() {
+        handler.removeCallbacks(idleCheck);
         pendingResumeCause = 0;
         cancelIdleWakeNets();
         clearIdleRaw(); // deliberate stop: idle steps never resurrect
@@ -727,6 +785,7 @@ public class StepService extends Service implements SensorEventListener {
         idlePaused = false;
         prefs().edit().putBoolean("running", false)
                 .putBoolean(PREF_PAUSED_BY_IDLE, false)
+                .remove(PREF_IDLE_SINCE)
                 .putBoolean(PREF_PAUSED_BY_SAVER, true).apply();
         startForegroundCompat(false); // stays alive to hear saver turn off
         Diagnostics.log(this, "شمارش به‌خاطر حالت ذخیره باتری متوقف شد"
@@ -777,7 +836,87 @@ public class StepService extends Service implements SensorEventListener {
         lastWidgetMs = 0; // first step after reset refreshes at once
     }
 
-    /** Legacy idle soft-pause resume (migration only, v0.1.35): the
+    /** Enter the professional idle state (v0.1.39): after 5 minutes
+     *  without a step the UI/notification/widget say «موقت ایستاده؛ با
+     *  راه رفتن خودش ادامه می‌دهد» and the GPS route ends — but the
+     *  counting engine never sleeps. Foreground service, step-counter
+     *  listener and step-detector witness all stay registered, so the
+     *  first detector steps resume instantly and credit through the
+     *  frozen-raw fallback/reconciliation exactly once. (v0.1.35
+     *  removed idle entirely after steps were lost on the Jupiter;
+     *  the owner then said the app no longer felt professional. The
+     *  loss came from listener re-registration + a frozen raw value,
+     *  both now covered — idle is a state, not a shutdown.) */
+    private void pauseForIdle() {
+        if (!running || idlePaused) return;
+        handler.removeCallbacks(idleCheck);
+        stopRouteRecording(); // route ends here; a new one starts on resume
+        session.idlePause();
+        if (usingStepSensor) {
+            // persist raw at pause + recoverable baseline: if the
+            // process dies while idle, restart/periodic check recovers
+            // steps walked meanwhile, credited exactly once
+            prefs().edit()
+                    .putFloat(PREF_IDLE_RAW, session.baseline())
+                    .putLong(PREF_IDLE_RAW_DAY, Stats.todayEpochDay())
+                    .apply();
+            if (session.baseline() >= 0) {
+                try { Db.get(this).saveCounterState(session.baseline(),
+                        Stats.todayEpochDay(), true); }
+                catch (Throwable ignored) {}
+            }
+        }
+        idlePausedAtMs = System.currentTimeMillis();
+        running = false;
+        idlePaused = true;
+        prefs().edit().putBoolean("running", false)
+                .putBoolean(PREF_PAUSED_BY_IDLE, true)
+                .putLong(PREF_IDLE_SINCE, idlePausedAtMs).apply();
+        startForegroundCompat(false); // stays alive to hear movement
+        Diagnostics.log(this, "شمارش بعد از ۵ دقیقه بی‌قدمی موقت ایستاد؛"
+                + " با راه رفتن خودش ادامه می‌دهد — قدم امروز: "
+                + todaySteps);
+        Diagnostics.log(this, Diagnostics.idleHeartbeatFa(usingStepSensor,
+                lastRawValue, todaySteps,
+                Diagnostics.minutesSince(lastRealStepAtMs,
+                        System.currentTimeMillis()),
+                awaitingFirstReading));
+        armIdleWakeNets();
+        NotificationManager nm = (NotificationManager)
+                getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(1, buildNotification());
+        updateWidgets();
+    }
+
+    /** Safety nets while idle (v0.1.28, restored v0.1.39): periodic
+     *  alarm surviving process death + significant-motion trigger.
+     *  The witness listener is the primary instant-resume path; these
+     *  only cover a killed process / dead listener. */
+    private void armIdleWakeNets() {
+        IdleWakeReceiver.schedule(this);
+        if (sm == null || motionTrigger != null) return;
+        try {
+            Sensor motion = sm.getDefaultSensor(
+                    Sensor.TYPE_SIGNIFICANT_MOTION);
+            if (motion == null) return;
+            motionTrigger = new TriggerEventListener() {
+                @Override public void onTrigger(TriggerEvent e) {
+                    if (!idlePaused || manualPause(StepService.this))
+                        return;
+                    Diagnostics.log(StepService.this,
+                            "با حرکت گوشی بیدار شد");
+                    resumeFromIdle(0, Diagnostics.RESUME_TRIGGER);
+                }
+            };
+            boolean ok = sm.requestTriggerSensor(motionTrigger, motion);
+            Diagnostics.log(this, ok
+                    ? "بیدارباش حرکتی فعال شد"
+                    : "بیدارباش حرکتی فعال نشد؛ تشخیص قدم و بررسی دوره‌ای هست");
+            if (!ok) motionTrigger = null;
+        } catch (Throwable ignored) { motionTrigger = null; }
+    }
+
+    /** Idle soft-pause resume: the
      *  5-minute idle auto-stop was removed entirely — on the owner's
      *  Jupiter counting reached 44, idle-stopped, and never rose
      *  again after walking. Counting now stays on (foreground service
@@ -820,7 +959,9 @@ public class StepService extends Service implements SensorEventListener {
             } catch (Exception ignored) {}
         }
         acquireWakeLockIfNeeded();
-        registerWitness();
+        if (witnessListener == null) registerWitness(); // no re-register gap
+        prefs().edit().remove(PREF_IDLE_SINCE).apply();
+        scheduleIdleCheck();
         maybeStartRoute(); // idle pause ended the route; resume starts a new one
         long idleMin = Diagnostics.minutesSince(idlePausedAtMs,
                 System.currentTimeMillis());
@@ -836,7 +977,8 @@ public class StepService extends Service implements SensorEventListener {
                 cause, recoveredSteps, deltaKnown, idleMin));
         if (Diagnostics.shouldToastResume(cause, recoveredSteps, deltaKnown))
             toastFa(Diagnostics.resumeFa(recoveredSteps));
-        else if (!deltaKnown)
+        else if (!deltaKnown || recoveredSteps <= 0)
+            // credit may still land via witness/raw; toast then, with count
             pendingResumeCause = cause;
         updateWidgets();
     }
@@ -992,6 +1134,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void stopCounting(boolean deliberate, String reasonFa) {
+        handler.removeCallbacks(idleCheck);
         if (deliberate) {
             pendingResumeCause = 0;
             cancelIdleWakeNets(); clearIdleRaw();
@@ -1010,7 +1153,8 @@ public class StepService extends Service implements SensorEventListener {
         running = false;
         if (deliberate) {
             idlePaused = false;
-            prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
+            prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false)
+                    .remove(PREF_IDLE_SINCE).apply();
         }
         prefs().edit().putBoolean("running", false).apply();
         if (reasonFa != null && wasRunning)
@@ -1306,8 +1450,9 @@ public class StepService extends Service implements SensorEventListener {
                 .setContentText(saverPaused
                         ? "به‌خاطر حالت ذخیره باتری شمارش متوقف شد"
                         : idlePaused
-                        ? "شمارش موقت ایستاده؛ راه برو خودش ادامه می‌دهد — امروز: "
-                                + Fa.num(todaySteps) + " قدم"
+                        ? Features.idleStatusFa(Diagnostics.minutesSince(
+                                idleSinceMs(this), System.currentTimeMillis()))
+                                + " — امروز: " + Fa.num(todaySteps) + " قدم"
                         : "امروز: " + Fa.num(todaySteps) + " قدم")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setContentIntent(pi)
