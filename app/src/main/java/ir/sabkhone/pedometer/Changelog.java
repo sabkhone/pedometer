@@ -45,6 +45,67 @@ public final class Changelog {
         }
     }
 
+    /** Pure presentation selection. Post-update what's-new (onlyLatest)
+     *  shows exactly one entry: the installed version's release when it is
+     *  in the list, otherwise the newest single release — never a stack
+     *  with the previous version underneath. Full changelog keeps all. */
+    public static List<Entry> selectForDisplay(List<Entry> entries,
+                                               String currentVersion,
+                                               boolean onlyLatest) {
+        List<Entry> out = new ArrayList<>();
+        if (entries == null || entries.isEmpty()) return out;
+        if (!onlyLatest) { out.addAll(entries); return out; }
+        String current = normalizeVersion(currentVersion);
+        Entry newest = null;
+        for (Entry e : entries) {
+            if (e == null) continue;
+            if (!current.isEmpty() && current.equals(normalizeVersion(e.tag))) {
+                out.add(e);
+                return out;
+            }
+            if (newest == null || compareVersions(e.tag, newest.tag) > 0)
+                newest = e;
+        }
+        if (newest != null) out.add(newest);
+        return out;
+    }
+
+    /** True when the list already contains the installed version's notes,
+     *  so a cached copy can be shown without waiting for the network. */
+    public static boolean hasVersion(List<Entry> entries, String version) {
+        String wanted = normalizeVersion(version);
+        if (entries == null || wanted.isEmpty()) return false;
+        for (Entry e : entries)
+            if (e != null && wanted.equals(normalizeVersion(e.tag))) return true;
+        return false;
+    }
+
+    static String normalizeVersion(String v) {
+        if (v == null) return "";
+        String s = v.trim().toLowerCase();
+        if (s.startsWith("v")) s = s.substring(1);
+        int dash = s.indexOf('-');
+        if (dash >= 0) s = s.substring(0, dash);
+        return s;
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] pa = normalizeVersion(a).split("\\.");
+        String[] pb = normalizeVersion(b).split("\\.");
+        int n = Math.max(pa.length, pb.length);
+        for (int i = 0; i < n; i++) {
+            int x = i < pa.length ? parsePart(pa[i]) : 0;
+            int y = i < pb.length ? parsePart(pb[i]) : 0;
+            if (x != y) return Integer.compare(x, y);
+        }
+        return 0;
+    }
+
+    private static int parsePart(String s) {
+        try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
     public static String releasesUrl(String owner, String repo) {
         return "https://api.github.com/repos/" + owner + "/" + repo
                 + "/releases?per_page=30";

@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.23", UpdateChecker.CURRENT_VERSION.equals("0.1.23"));
+        check("current version 0.1.24", UpdateChecker.CURRENT_VERSION.equals("0.1.24"));
         // v0.1.20: widget bitmap budget (RemoteViews parcels to launcher)
         check("widget bitmap bytes math", WidgetBudget.bitmapBytes(100, 50) == 20000L);
         check("widget bitmaps within budget", WidgetBudget.bitmapsWithinBudget());
@@ -276,7 +276,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.23", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.24", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -313,13 +313,37 @@ public class TestMain {
                 !Changelog.shouldShowWhatsNew("0.1.16", "0.1.16", true));
         check("whatsnew older seen shows",
                 Changelog.shouldShowWhatsNew("0.1.14", "0.1.16", true));
+        // v0.1.24: post-update what's-new shows ONLY the installed
+        // version (previous version was appearing underneath)
+        java.util.List<Changelog.Entry> sel =
+                Changelog.selectForDisplay(cl, "0.1.13", true);
+        check("whatsnew selects installed version only",
+                sel.size() == 1 && sel.get(0).tag.equals("v0.1.13"));
+        sel = Changelog.selectForDisplay(cl, "0.1.14", true);
+        check("whatsnew newest installed single",
+                sel.size() == 1 && sel.get(0).tag.equals("v0.1.14"));
+        sel = Changelog.selectForDisplay(cl, "0.1.15", true);
+        check("whatsnew fallback newest single when exact absent",
+                sel.size() == 1 && sel.get(0).tag.equals("v0.1.14"));
+        sel = Changelog.selectForDisplay(cl, "v0.1.13", true);
+        check("whatsnew tag with v prefix matches",
+                sel.size() == 1 && sel.get(0).tag.equals("v0.1.13"));
+        check("full changelog keeps all versions",
+                Changelog.selectForDisplay(cl, "0.1.14", false).size() == 2);
+        check("changelog hasVersion exact",
+                Changelog.hasVersion(cl, "0.1.13")
+                        && !Changelog.hasVersion(cl, "0.1.15")
+                        && !Changelog.hasVersion(cl, null));
+        check("whatsnew selection empty list",
+                Changelog.selectForDisplay(
+                        java.util.Collections.emptyList(), "0.1.14", true).isEmpty());
         check("changelog empty json", Changelog.parseReleases("[]").isEmpty());
         check("changelog null json", Changelog.parseReleases(null).isEmpty());
         check("changelog url", Changelog.releasesUrl("sabkhone", "pedometer")
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.24", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.25", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));

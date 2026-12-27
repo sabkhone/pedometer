@@ -2183,8 +2183,17 @@ public class MainActivity extends Activity {
     private void showChangelog(boolean onlyLatest) {
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
         String cached = prefs.getString("changelog_cache", null);
-        if (cached != null && !cached.isEmpty())
-            presentChangelog(cached, true, onlyLatest);
+        boolean hasCache = cached != null && !cached.isEmpty();
+        // One dialog per invocation, never a stack: cached copy first,
+        // fresh copy replaces it (dismissing the old) instead of opening
+        // a second dialog underneath/over it. Post-update what's-new
+        // waits for fresh data unless the cache already holds the
+        // installed version, so the previous version's notes are never
+        // shown under the new one.
+        final AlertDialog[] shown = new AlertDialog[1];
+        if (hasCache && (!onlyLatest || Changelog.hasVersion(
+                Changelog.parseReleases(cached), UpdateChecker.CURRENT_VERSION)))
+            shown[0] = presentChangelog(cached, true, onlyLatest);
         else if (!onlyLatest)
             toast("در حال گرفتن تغییرات نسخه‌ها…");
         new Thread(() -> {
@@ -2204,19 +2213,35 @@ public class MainActivity extends Activity {
                 if (Changelog.parseReleases(json).isEmpty()) throw new Exception("empty");
                 prefs.edit().putString("changelog_cache", json).apply();
                 if (cached == null || !cached.equals(json))
-                    ui.post(() -> presentChangelog(json, false, onlyLatest));
+                    ui.post(() -> {
+                        if (shown[0] != null && shown[0].isShowing())
+                            shown[0].dismiss();
+                        shown[0] = presentChangelog(json, false, onlyLatest);
+                    });
             } catch (Exception e) {
-                if (cached == null || cached.isEmpty())
-                    ui.post(() -> { if (!onlyLatest) toast(
-                            "تغییرات نسخه‌ها گرفته نشد؛ اینترنت را بررسی کن و دوباره بزن"); });
+                ui.post(() -> {
+                    if (shown[0] != null) return; // cached copy already up
+                    if (hasCache) {
+                        // Offline: fall back to the single newest cached
+                        // entry for what's-new, full list in settings.
+                        shown[0] = presentChangelog(cached, true, onlyLatest);
+                    } else if (!onlyLatest) {
+                        toast("تغییرات نسخه‌ها گرفته نشد؛ اینترنت را بررسی کن و دوباره بزن");
+                    }
+                });
             }
         }).start();
     }
 
-    private void presentChangelog(String json, boolean fromCache, boolean onlyLatest) {
-        java.util.List<Changelog.Entry> entries = Changelog.parseReleases(json);
-        if (entries.isEmpty()) { if (!onlyLatest) toast("تغییراتی برای نمایش نیست"); return; }
-        if (onlyLatest) entries = entries.subList(0, 1);
+    private AlertDialog presentChangelog(String json, boolean fromCache,
+                                         boolean onlyLatest) {
+        java.util.List<Changelog.Entry> entries = Changelog.selectForDisplay(
+                Changelog.parseReleases(json),
+                UpdateChecker.CURRENT_VERSION, onlyLatest);
+        if (entries.isEmpty()) {
+            if (!onlyLatest) toast("تغییراتی برای نمایش نیست");
+            return null;
+        }
         ScrollView sv = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2236,7 +2261,7 @@ public class MainActivity extends Activity {
                     13, TEAL_DARK, false));
         }
         sv.addView(box);
-        new AlertDialog.Builder(this)
+        return new AlertDialog.Builder(this)
                 .setTitle(onlyLatest ? "🆕 در این نسخه چه خبر است؟" : "🆕 تغییرات نسخه‌ها")
                 .setView(sv)
                 .setPositiveButton("باشه", null)
