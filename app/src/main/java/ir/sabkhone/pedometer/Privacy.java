@@ -91,7 +91,9 @@ public final class Privacy {
          + "CSV، GPX، عکس اشتراک) بیرون از برنامه‌اند و پاک کردنشان با خودت است."},
         {"عکس‌ها و سازنده",
          "عکس‌های برنامه واقعی و با مجوز آزاد Pexels هستند (Alin Serban، "
-         + "MART PRODUCTION و Kamil Szerlag) و اسمشان در بخش به‌روزرسانی آمده است. "
+         + "MART PRODUCTION، Kamil Szerlag، Lukas Blazek، Frans van Heerden، "
+         + "Annushka Ahuja، Dario Fernandez Ruz و Maël BALLAND) و اسمشان در بخش "
+         + "به‌روزرسانی آمده است. "
          + "سازنده: sabkhone — github.com/sabkhone"},
     };
 

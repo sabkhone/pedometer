@@ -23,7 +23,7 @@
   انتخاب دستی در تنظیمات همیشه بر آن مقدم است و با تغییر جنسیت عوض نمی‌شود.
   از ۰٫۱٫۵ رنگ‌ها با اسکیل رنگ (کنتراست WCAG) اصلاح شدند: متن‌های کوچک هر پنج پوسته
   دست‌کم نسبت ۴٫۵ و متن روی هدر/دکمه‌ها خوانا هستند؛ هویت رنگی پوسته‌ها همان قبلی است.
-- **عکس‌های واقعی با مجوز آزاد (از ۰٫۱٫۵):** سه عکس واقعیِ متفاوت از دوربین، با
+- **عکس‌های واقعی با مجوز آزاد (از ۰٫۱٫۵، هر صفحه عکس خودش از ۰٫۱٫۸):** عکس‌های واقعیِ متفاوت از دوربین، با
   [مجوز آزاد Pexels](https://www.pexels.com/license/) (استفاده در برنامه و بازنشر
   آزاد است؛ «بدون کپی‌رایت» نیست، مجوز آزاد دارد):
   - صفحه ورود: دو نفر در حال دویدن در مسیر جنگلی هنگام طلوع — عکس
@@ -32,9 +32,24 @@
   - بنر خانه: کفش و پاهای دونده روی مسیر پارک — عکس
     [MART PRODUCTION](https://www.pexels.com/photo/a-person-in-white-rubber-shoes-running-7880214/)
     (`assets/photo-banner.jpg`)
-  - بالای صفحه: مسیر جنگلی و نور طلوع، بدون هیچ آدمی — عکس
+  - بالای خانه: مسیر جنگلی و نور طلوع، بدون هیچ آدمی — عکس
     [Kamil Szerlag](https://www.pexels.com/photo/bright-sunshine-illuminating-path-between-woods-at-sunrise-4413480/)
     (`assets/photo-header.jpg`)
+  - بالای گزارش: نمودارهای رنگی روی کاغذ — عکس
+    [Lukas Blazek](https://www.pexels.com/photo/graph-and-line-chart-printed-paper-590045/)
+    (`assets/photo-reports.jpg`)
+  - بالای تاریخچه: رد پاها روی شن — عکس
+    [Frans van Heerden](https://www.pexels.com/photo/footprints-on-sand-1905588/)
+    (`assets/photo-history.jpg`)
+  - بالای پروفایل: سیب سرخ با متر اندازه‌گیری — عکس
+    [Annushka Ahuja](https://www.pexels.com/photo/measuring-tape-wrapped-around-red-apple-7991936/)
+    (`assets/photo-profile.jpg`)
+  - بالای تنظیمات: ساعت هوشمند روی مچ و لمس صفحه‌اش — عکس
+    [Dario Fernandez Ruz](https://www.pexels.com/photo/a-person-wearing-a-black-smart-watch-9130516/)
+    (`assets/photo-settings.jpg`)
+  - بنر نقشه مسیر: تابلوی چوبی مسیر در مه — عکس
+    [Maël BALLAND](https://www.pexels.com/photo/old-wooden-signpost-in-fog-10807696/)
+    (`assets/photo-route.jpg`)
 - **امکانات کامل (از ۰٫۱٫۳):** منوی پنج‌بخشی (خانه، گزارش، تاریخچه، پروفایل، تنظیمات)،
   هدف روزانه قابل تنظیم با اعلان رسیدن، تقویم تاریخچه، بهترین روز/زنجیره/مجموع‌ها،
   زمان فعال و سرعت و BMI تخمینی، نمودار ساعتی امروز، توقف خودکار، شروع بعد از روشن
@@ -173,7 +188,7 @@ Connect گوشی را باز می‌کند و اجازه‌هایش در بخش 
 سازنده: sabkhone — https://github.com/sabkhone
 
 ## نصب و تست
-1. فایل `pedometer-0.1.7-debug.apk` را نصب کن (اندروید ۷ به بالا).
+1. فایل `pedometer-0.1.8-debug.apk` را نصب کن (اندروید ۷ به بالا).
 2. مشخصاتت را وارد و ذخیره کن.
 3. «شروع شمارش» را بزن و راه برو؛ روی ژوپیتر حالت شتاب‌سنج فعال می‌شود.
 4. ویجت را از فهرست ویجت‌های گوشی به صفحه اصلی اضافه کن.

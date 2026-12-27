@@ -232,9 +232,15 @@ public class MainActivity extends Activity {
         float hr = dp(28);
         g.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
         header.setBackground(g);
-        PhotoView headerPhoto = new PhotoView(this, "photo-header.jpg");
+        // each page gets its own real photo matching its topic (no heads)
+        String[] headerAssets = {"photo-header.jpg", "photo-reports.jpg",
+                "photo-history.jpg", "photo-profile.jpg", "photo-settings.jpg"};
+        float[][] headerFocus = {{0.35f, 0.5f}, {0.30f, 0.5f}, {0.5f, 0.62f},
+                {0.72f, 0.5f}, {0.5f, 0.32f}};
+        PhotoView headerPhoto = new PhotoView(this, headerAssets[tab]);
         headerPhoto.cornerRadius = dp(20);
-        headerPhoto.focusX = 0.35f; // forest sunrise, no person/head
+        headerPhoto.focusX = headerFocus[tab][0];
+        headerPhoto.focusY = headerFocus[tab][1];
         header.addView(headerPhoto, new LinearLayout.LayoutParams(dp(64), dp(76)));
         LinearLayout headerText = new LinearLayout(this);
         headerText.setOrientation(LinearLayout.VERTICAL);
@@ -640,6 +646,10 @@ public class MainActivity extends Activity {
         if (pts.size() < 2) { toast("این مسیر نقطه کافی ندارد"); return; }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        PhotoView routePhoto = new PhotoView(this, "photo-route.jpg");
+        routePhoto.cornerRadius = dp(16);
+        routePhoto.focusY = 0.38f; // wooden trail signpost in fog
+        box.addView(routePhoto, new LinearLayout.LayoutParams(-1, dp(90)));
         RouteMapView map = new RouteMapView(this, pts, theme);
         box.addView(map, new LinearLayout.LayoutParams(-1, dp(420)));
         LinearLayout zoomRow = new LinearLayout(this);
@@ -1476,7 +1486,8 @@ public class MainActivity extends Activity {
         uCard.addView(caption("صفحه sabkhone در GitHub در مرورگر باز می‌شود؛ از برنامه "
                 + "چیزی فرستاده نمی‌شود."));
         uCard.addView(tv("عکس‌های واقعی با مجوز آزاد (Pexels): Alin Serban، "
-                + "MART PRODUCTION و Kamil Szerlag", 11, MUTED, false));
+                + "MART PRODUCTION، Kamil Szerlag، Lukas Blazek، Frans van Heerden، "
+                + "Annushka Ahuja، Dario Fernandez Ruz و Maël BALLAND", 11, MUTED, false));
         content.addView(uCard);
     }
 

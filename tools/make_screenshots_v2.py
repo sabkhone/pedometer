@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screenshot mockups for pedometer v0.1.7 with three distinct real free-license photos (UI renders, not phone photos)."""
+"""Screenshot mockups for pedometer v0.1.8 with per-page real free-license photos (UI renders, not phone photos)."""
 import os, math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -29,7 +29,7 @@ def athlete(d,cx,ground,s,ink=(46,42,51),soft=(74,68,83),shirt=(255,122,147),sho
     d.ellipse([head[0]-14.5*s,head[1]-14.5*s,head[0]+14.5*s,head[1]+14.5*s],fill=ink)
     d.line([(head[0]+3*s,head[1]-11*s),(head[0]+27*s,head[1]-7*s)],fill=shirt,width=int(5.5*s))
 PHOTOS = {n: Image.open(f"{BASE}/app/src/main/assets/photo-{n}.jpg").convert("RGB")
-          for n in ("splash", "banner", "header")}
+          for n in ("splash","banner","header","reports","history","profile","settings","route")}
 def photo_cover(W,H,focus_y=0.5,name="splash",focus_x=0.5):
     ph=PHOTOS[name]
     scale=max(W/ph.width,H/ph.height)
@@ -80,10 +80,10 @@ THEMES={
  "ocean":dict(bg=(238,246,250),card=(255,255,255),text=(23,56,74),muted=(83,108,124),pri=(0,116,175),sec=(0,151,169),acc=(0,156,133),soft=(234,245,251),hfrom=(21,101,166),hto=(0,125,140)),
  "night":dict(bg=(20,26,36),card=(31,40,54),text=(237,242,247),muted=(159,176,195),pri=(124,158,255),sec=(183,156,237),acc=(62,214,181),soft=(42,55,80),hfrom=(36,49,77),hto=(59,46,94)),
 }
-def header(img,t,title,sub):
+def header(img,t,title,sub,photo="header",fx=0.35,fy=0.5):
     W=img.width; d=ImageDraw.Draw(img)
     for y in range(190): d.line([(0,y),(W,y)],fill=lerp(t["hfrom"],t["hto"],y/190))
-    photo_rounded(img,[30,34,118,160],22,0.5,"header",0.35)
+    photo_rounded(img,[30,34,118,160],22,fy,photo,fx)
     d=ImageDraw.Draw(img)
     text(d,(W-36,74),title,44,(255,255,255),True,"rm")
     text(d,(W-36,132),sub,26,(255,255,255),False,"rm")
@@ -132,7 +132,7 @@ def home(path,theme="ocean"):
     text(d,(270,940),"ℹ️ قدم‌ها فقط روی همین گوشی ذخیره می‌شوند",19,t["muted"])
     nav(d,t,0); img.save(path)
 def reports(path):
-    t=THEMES["pastel"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"گزارش","قدم و ضربان قلب کنار هم")
+    t=THEMES["pastel"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"گزارش","قدم و ضربان قلب کنار هم","reports",0.30)
     for i,l in enumerate(["روزانه","هفتگی","ماهانه"]):
         x=435-i*160; d.rounded_rectangle([x-72,216,x+72,276],30,fill=t["pri"] if i==0 else t["soft"])
         text(d,(x,246),l,27,(255,255,255) if i==0 else t["pri"],True)
@@ -153,7 +153,7 @@ def reports(path):
         text(d,(x,794),v,31,t["pri"],True); text(d,(x,832),l,21,t["muted"])
     nav(d,t,1); img.save(path)
 def settings(path):
-    t=THEMES["night"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"تنظیمات","حریم خصوصی، پوسته و دسترسی‌ها")
+    t=THEMES["night"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"تنظیمات","حریم خصوصی، پوسته و دسترسی‌ها","settings",0.5,0.32)
     card(d,t,[36,216,504,640])
     text(d,(470,258),"🔒 سیاست حریم خصوصی",31,t["text"],True,"rm")
     for i,line in enumerate(["قدم‌ها و مشخصاتت فقط روی همین گوشی","ذخیره می‌شود؛ حساب و سرور و تبلیغ","و ردیابی نداریم."]):
@@ -169,7 +169,7 @@ def settings(path):
     text(d,(270,922),"ℹ️ فقط رنگ برنامه عوض می‌شود",18,t["muted"])
     nav(d,t,4); img.save(path)
 def history(path):
-    t=THEMES["pastel"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"تاریخچه","تقویم، رکورد و زنجیره هدف")
+    t=THEMES["pastel"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"تاریخچه","تقویم، رکورد و زنجیره هدف","history",0.5,0.62)
     card(d,t,[36,216,504,680])
     text(d,(270,262),"دسامبر ۲۰۲۶",32,t["text"],True)
     import random; random.seed(7)
@@ -191,10 +191,11 @@ def history(path):
 
 def route_map(path):
     # synthetic sample route only — never a real location
-    t=THEMES["ocean"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"نقشه مسیر","مسیرهای ذخیره‌شده روی گوشی")
+    t=THEMES["ocean"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"نقشه مسیر","مسیرهای ذخیره‌شده روی گوشی","route",0.5,0.38)
     card(d,t,[36,216,504,820])
-    d.rounded_rectangle([56,236,484,700],24,fill=(233,240,226))
-    pts=[(110,640),(160,560),(150,470),(220,420),(300,440),(340,350),(420,320)]
+    photo_rounded(img,[56,232,484,322],20,0.38,"route",0.5); d=ImageDraw.Draw(img)
+    d.rounded_rectangle([56,336,484,700],24,fill=(233,240,226))
+    pts=[(110,660),(160,590),(150,510),(220,465),(300,485),(340,405),(420,375)]
     d.line(pts,fill=(255,255,255),width=15,joint="curve")
     d.line(pts,fill=t["pri"],width=9,joint="curve")
     for (x,y),col in [(pts[0],(46,158,91)),(pts[-1],(214,69,80))]:

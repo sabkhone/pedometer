@@ -16,9 +16,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** Real camera photographs with a free license (Pexels License,
- *  https://www.pexels.com/license/), bundled as three distinct assets:
- *  photo-splash.jpg (Alin Serban), photo-banner.jpg (MART PRODUCTION),
- *  photo-header.jpg (Kamil Szerlag — forest path, no person).
+ *  https://www.pexels.com/license/), bundled as distinct assets, one per
+ *  page, none showing a head: photo-splash.jpg (Alin Serban),
+ *  photo-banner.jpg (MART PRODUCTION), photo-header.jpg (Kamil Szerlag —
+ *  forest path), photo-reports.jpg (Lukas Blazek — charts),
+ *  photo-history.jpg (Frans van Heerden — footprints in sand),
+ *  photo-profile.jpg (Annushka Ahuja — apple + measuring tape),
+ *  photo-settings.jpg (Dario Fernandez Ruz — smartwatch),
+ *  photo-route.jpg (Maël BALLAND — trail signpost).
  *  Cover-cropped to fill around a focus point, optional gradient overlay
  *  for text readability, optional rounded corners. */
 public class PhotoView extends View {
