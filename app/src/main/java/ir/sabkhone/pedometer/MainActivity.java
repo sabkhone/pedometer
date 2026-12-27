@@ -3,7 +3,9 @@ package ir.sabkhone.pedometer;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -113,6 +115,36 @@ public class MainActivity extends Activity {
         applyThemeColors();
     }
 
+    /** UI state carried across recreate() for a font-size change (same
+     *  process, so statics survive): tab, open settings section, scroll. */
+    private static int restoreTab = -1;
+    private static String restoreSection = null;
+    private static int restoreScrollY = 0;
+    private static boolean suppressSplashOnce = false;
+
+    /** The app runs at its OWN font scale, not the phone's (Pouria,
+     *  2026-12-28: large system font broke the layout). Default معمولی
+     *  (1.0) whatever the phone is set to; بزرگ/خیلی بزرگ are chosen
+     *  inside the app. Applied here so every view, dialog and toast
+     *  created from this activity inherits it. */
+    @Override protected void attachBaseContext(Context base) {
+        String id = base.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getString(FontSize.PREF_KEY, FontSize.DEFAULT_ID);
+        Configuration cfg = new Configuration(base.getResources().getConfiguration());
+        cfg.fontScale = FontSize.scaleFor(id);
+        super.attachBaseContext(base.createConfigurationContext(cfg));
+    }
+
+    /** Recreate with the new font scale, landing back on the same tab,
+     *  same open settings section, same scroll position, no splash. */
+    private void recreatePreservingUi() {
+        restoreTab = tab;
+        restoreSection = openSettingsSection;
+        restoreScrollY = scrollView == null ? 0 : scrollView.getScrollY();
+        suppressSplashOnce = true;
+        recreate();
+    }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         db = Db.get(this);
@@ -128,12 +160,33 @@ public class MainActivity extends Activity {
         // renders a tab and every tab dereferences profile (v0.1.9 crash:
         // buildShell ran first, showHome hit profile.calories() on null).
         if (profile == null) { profile = Profile.defaults(); tab = 3; }
+        if (restoreTab >= 0) {
+            tab = restoreTab;
+            openSettingsSection = restoreSection;
+            restoreTab = -1; restoreSection = null;
+        }
         buildShell();
+        if (restoreScrollY > 0 && scrollView != null) {
+            final int y = restoreScrollY;
+            restoreScrollY = 0;
+            scrollView.post(() -> scrollView.scrollTo(0, y));
+        }
+        // Toast queued before a font-size recreate (a toast shown right
+        // before recreate can be swallowed with the old window).
+        SharedPreferences prefs0 = getSharedPreferences("pedometer", MODE_PRIVATE);
+        String pendingToast = prefs0.getString("pending_toast", null);
+        if (pendingToast != null) {
+            prefs0.edit().remove("pending_toast").apply();
+            toast(pendingToast);
+        }
         handleOAuthRedirect(getIntent());
         maybeAutoStartCounting();
         checkUpdateSilently();
-        maybeShowWhatsNewOnce();
-        try { showSplash(); } catch (Exception ignored) { /* splash is decorative */ }
+        if (!suppressSplashOnce) {
+            maybeShowWhatsNewOnce();
+            try { showSplash(); } catch (Exception ignored) { /* splash is decorative */ }
+        }
+        suppressSplashOnce = false;
         if (getIntent() != null
                 && getIntent().getBooleanExtra(EXTRA_CONFIRM_RESET, false))
             confirmResetToday();
@@ -1265,9 +1318,13 @@ public class MainActivity extends Activity {
         applyThemeColors();
         PedometerWidget.refreshAll(this);
         PedometerWidgetLarge.refreshAll(this);
-        toast("همه داده‌ها حذف شد ✅");
+        // Prefs were cleared, so text size is back to معمولی too; recreate
+        // so the running activity actually drops the old font scale.
+        getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                .putString("pending_toast", "همه داده‌ها حذف شد ✅").apply();
         tab = 3; // profile, like a fresh start
-        buildShell();
+        openSettingsSection = null;
+        recreatePreservingUi();
     }
 
     private static void deleteRecursive(File f) {
@@ -1324,7 +1381,7 @@ public class MainActivity extends Activity {
         content.addView(tv("⚙️ تنظیمات — هر بخش را بزن تا باز شود؛ فقط همان بخش باز می‌ماند.",
                 14, TEAL_DARK, true));
         LinearLayout privacyBody = settingsSection("🔒 حریم خصوصی و حذف داده‌ها");
-        LinearLayout themeBody = settingsSection("🎨 پوسته و واحدها");
+        LinearLayout themeBody = settingsSection("🎨 پوسته، نوشته و واحدها");
         LinearLayout goalBody = settingsSection("🎯 هدف و حساسیت قدم");
         LinearLayout routeBody = settingsSection("🗺️ ثبت مسیر روی نقشه");
         LinearLayout notifBody = settingsSection("🔔 اعلان‌ها و توقف‌های خودکار");
@@ -1357,6 +1414,45 @@ public class MainActivity extends Activity {
         tCard.addView(caption("فقط رنگ برنامه و ویجت‌ها عوض می‌شود و انتخابت روی گوشی "
                 + "ذخیره می‌شود؛ هیچ داده‌ای جابه‌جا نمی‌شود."));
         themeBody.addView(tCard);
+
+        // --- in-app text size (app setting wins over phone font size) ---
+        LinearLayout fCard = card();
+        fCard.addView(tv("🔤 اندازه نوشته‌های برنامه", 18, TEAL_DARK, true));
+        String curFontId = getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getString(FontSize.PREF_KEY, FontSize.DEFAULT_ID);
+        fCard.addView(tv("اندازه فعلی: " + FontSize.labelFa(curFontId)
+                + " — با زدن هر اندازه همان لحظه عوض می‌شود.", 12, MUTED, false));
+        LinearLayout fontRow = new LinearLayout(this);
+        fontRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (FontSize.Option o : FontSize.ALL) {
+            Button b = segButton(o.nameFa, o.id.equals(FontSize.byId(curFontId).id));
+            b.setOnClickListener(v -> {
+                String now = getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .getString(FontSize.PREF_KEY, FontSize.DEFAULT_ID);
+                if (o.id.equals(FontSize.byId(now).id)) {
+                    toast("اندازه نوشته‌ها همین حالا «" + o.nameFa + "» است");
+                    return;
+                }
+                getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                        .putString(FontSize.PREF_KEY, o.id)
+                        .putString("pending_toast",
+                                "اندازه نوشته‌ها: «" + o.nameFa + "» شد ✅")
+                        .apply();
+                PedometerWidget.refreshAll(this);
+                PedometerWidgetLarge.refreshAll(this);
+                recreatePreservingUi();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(3), dp(4), dp(3), dp(4));
+            fontRow.addView(b, lp);
+        }
+        fCard.addView(fontRow);
+        fCard.addView(caption("نوشته‌های قدم‌شمار با همین تنظیم می‌آیند و به اندازه "
+                + "فونت گوشی کاری ندارند؛ اگر فونت گوشی‌ات بزرگ است و صفحه به‌هم "
+                + "می‌ریخت، روی «معمولی» بماند. اگر برای دیدن نوشته‌ها به متن "
+                + "بزرگ‌تر نیاز داری، «بزرگ» یا «خیلی بزرگ» را همین‌جا انتخاب کن؛ "
+                + "ویجت‌ها هم با همین اندازه می‌آیند."));
+        themeBody.addView(fCard);
 
         // --- GPS route recording (opt-in, local-only) ---
         LinearLayout routeCard = card();

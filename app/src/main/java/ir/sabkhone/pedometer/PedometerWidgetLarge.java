@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.util.TypedValue;
 import android.widget.RemoteViews;
 
 /** Large home-screen widget: steps, remaining to goal, progress, calories, distance. */
@@ -55,6 +56,19 @@ public class PedometerWidgetLarge extends AppWidgetProvider {
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         rv.setOnClickPendingIntent(R.id.widget_large_reset, PendingIntent.getActivity(ctx, 7, reset,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        // Text sizes in dp scaled by the in-app font-size setting, so
+        // the widget follows the app choice, not the phone font size.
+        String fontId = prefs.getString(FontSize.PREF_KEY, FontSize.DEFAULT_ID);
+        rv.setTextViewTextSize(R.id.widget_large_title, TypedValue.COMPLEX_UNIT_DIP,
+                FontSize.widgetTextDp(14f, fontId));
+        rv.setTextViewTextSize(R.id.widget_large_steps, TypedValue.COMPLEX_UNIT_DIP,
+                FontSize.widgetTextDp(38f, fontId));
+        rv.setTextViewTextSize(R.id.widget_large_remaining, TypedValue.COMPLEX_UNIT_DIP,
+                FontSize.widgetTextDp(14f, fontId));
+        rv.setTextViewTextSize(R.id.widget_large_detail, TypedValue.COMPLEX_UNIT_DIP,
+                FontSize.widgetTextDp(13f, fontId));
+        rv.setTextViewTextSize(R.id.widget_large_reset, TypedValue.COMPLEX_UNIT_DIP,
+                FontSize.widgetTextDp(11f, fontId));
         wm.updateAppWidget(id, rv);
     }
 }

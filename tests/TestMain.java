@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.18", UpdateChecker.CURRENT_VERSION.equals("0.1.18"));
+        check("current version 0.1.19", UpdateChecker.CURRENT_VERSION.equals("0.1.19"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -242,7 +242,29 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.18", UpdateChecker.CURRENT_VERSION));
+        // v0.1.19: in-app text size replaces the phone font scale
+        check("font default is normal", FontSize.DEFAULT_ID.equals("normal"));
+        near("font normal scale 1.0", FontSize.scaleFor("normal"), 1.0, 0.001);
+        near("font small scale", FontSize.scaleFor("small"), 0.9, 0.001);
+        near("font large scale", FontSize.scaleFor("large"), 1.15, 0.001);
+        near("font xlarge scale", FontSize.scaleFor("xlarge"), 1.3, 0.001);
+        check("font null id -> normal", FontSize.byId(null).id.equals("normal"));
+        check("font bogus id -> normal", FontSize.byId("bogus").id.equals("normal"));
+        near("font bogus scale is 1.0 not phone scale",
+                FontSize.scaleFor("bogus"), 1.0, 0.001);
+        check("font valid ids", FontSize.isValidId("small") && FontSize.isValidId("xlarge")
+                && !FontSize.isValidId(null) && !FontSize.isValidId("huge"));
+        check("font labels fa", FontSize.labelFa("large").equals("بزرگ")
+                && FontSize.labelFa(null).equals("معمولی"));
+        check("font options ordered small to xlarge",
+                FontSize.ALL[0].scale < FontSize.ALL[1].scale
+                        && FontSize.ALL[1].scale < FontSize.ALL[2].scale
+                        && FontSize.ALL[2].scale < FontSize.ALL[3].scale);
+        near("widget dp normal keeps base", FontSize.widgetTextDp(34f, "normal"), 34, 0.01);
+        near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
+        near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
+        near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.19", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -285,7 +307,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.19", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.20", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
