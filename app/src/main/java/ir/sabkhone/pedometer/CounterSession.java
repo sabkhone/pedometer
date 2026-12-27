@@ -16,10 +16,19 @@ package ir.sabkhone.pedometer;
  *  auto-stop (v0.1.23) is a soft pause: the baseline stays valid and
  *  steps walked during it are counted when movement resumes. */
 public final class CounterSession {
-    /** Witness steps (step-detector / accelerometer) needed while the
-     *  hardware counter value does not move before the frozen-counter
-     *  fallback starts crediting them (v0.1.35). */
-    public static final int FROZEN_WITNESS_THRESHOLD = 10;
+    /** Accelerometer-witness steps needed before crediting (v0.1.41):
+     *  a small confirmation against shake false positives. Hardware
+     *  step-detector events need no confirmation — each one is a real
+     *  step and credits immediately (the old 10-step threshold
+     *  swallowed 8 detector events on the owner's Jupiter while today
+     *  stayed at 51, raw frozen at 328). */
+    public static final int ACCEL_WITNESS_THRESHOLD = 3;
+
+    /** A raw-counter step credited just before its detector event
+     *  arrives must not be credited again by that event; match them
+     *  only within this window (batch raw jumps are not matched —
+     *  detector events for past steps never arrive). */
+    public static final long RAW_MATCH_WINDOW_MS = 2000;
 
     private float baseline = -1;   // last hardware counter value seen
     private long day = -1;         // epoch day the baseline belongs to
@@ -35,9 +44,11 @@ public final class CounterSession {
     // value later jumps, max-logic reconciles: raw delta first pays
     // back fallback-credited steps, only the excess is new — so a
     // step is never counted twice, whichever source reports it.
-    private long witnessPending = 0;   // witness steps not yet credited
+    private long witnessPending = 0;   // accel witness steps not yet credited
     private long fallbackCredited = 0; // credited, not yet matched by raw
     private boolean fallbackActive = false;
+    private long matchableRawAhead = 0; // raw steps awaiting detector match
+    private long lastRawCreditMs = 0;
 
     /** Begin counting. If recover is true and a persisted baseline from
      *  the same day exists, the first reading's delta includes steps
@@ -56,6 +67,8 @@ public final class CounterSession {
         witnessPending = 0;
         fallbackCredited = 0;
         fallbackActive = false;
+        matchableRawAhead = 0;
+        lastRawCreditMs = 0;
     }
 
     /** Idle auto-stop soft pause: session and baseline stay alive so
@@ -79,6 +92,7 @@ public final class CounterSession {
     public void reset(long today) {
         day = today;
         witnessPending = 0;
+        matchableRawAhead = 0;
     }
 
     public boolean isCounting() { return counting; }
@@ -89,18 +103,34 @@ public final class CounterSession {
     public long witnessPending() { return witnessPending; }
     public long fallbackCredited() { return fallbackCredited; }
 
-    /** One witness step (step-detector event, or one accelerometer-
-     *  detected step) while the hardware counter is the main source.
-     *  Returns steps to add to today: 0 until FROZEN_WITNESS_THRESHOLD
-     *  witness steps arrive with no raw movement (normal counting —
-     *  the raw delta credits them and drains the pending count), then
-     *  the whole pending batch, then 1 per witness step while the
-     *  counter stays frozen. Never credits while paused. */
-    public long onWitnessStep() {
+    /** One hardware step-detector event: credits immediately (v0.1.41).
+     *  Kept for callers/tests that do not track event time. */
+    public long onWitnessStep() { return onWitnessStep(true, 0); }
+
+    /** One witness step while the hardware counter is the main source.
+     *  Hardware step-detector events credit 1:1 at once — if the raw
+     *  counter later jumps, reconcile() pays the debt back instead of
+     *  double-counting; if the raw step landed just before its
+     *  detector event, the event matches it and credits nothing.
+     *  Accelerometer witness steps keep a small confirmation
+     *  (ACCEL_WITNESS_THRESHOLD) against shake false positives, and a
+     *  raw delta drains their pending count. Never credits paused. */
+    public long onWitnessStep(boolean hardwareDetector, long nowMs) {
         if (!counting) return 0;
+        if (matchableRawAhead > 0) {
+            boolean inWindow = nowMs <= 0 || lastRawCreditMs <= 0
+                    || nowMs - lastRawCreditMs <= RAW_MATCH_WINDOW_MS;
+            if (inWindow) { matchableRawAhead--; return 0; }
+            matchableRawAhead = 0; // stale: this is a new step
+        }
+        if (hardwareDetector) {
+            fallbackActive = true;
+            fallbackCredited++;
+            return 1;
+        }
         witnessPending++;
         if (!fallbackActive
-                && witnessPending < FROZEN_WITNESS_THRESHOLD) return 0;
+                && witnessPending < ACCEL_WITNESS_THRESHOLD) return 0;
         fallbackActive = true;
         long credit = witnessPending;
         witnessPending = 0;
@@ -110,13 +140,22 @@ public final class CounterSession {
 
     /** Reconcile a raw delta against witness state: the delta first
      *  matches pending witness steps and pays back fallback-credited
-     *  steps; only the excess is newly counted. */
-    private long reconcile(long rawDelta) {
+     *  steps; only the excess is newly counted. A small excess may
+     *  still be matched by detector events arriving right after it;
+     *  a batch jump clears matching (past detector events are gone). */
+    private long reconcile(long rawDelta, long nowMs) {
         if (rawDelta <= 0) return 0;
         witnessPending = Math.max(0, witnessPending - rawDelta);
         long credit = Math.max(0, rawDelta - fallbackCredited);
         fallbackCredited = Math.max(0, fallbackCredited - rawDelta);
         if (fallbackCredited == 0) fallbackActive = false;
+        if (credit > 0 && rawDelta <= ACCEL_WITNESS_THRESHOLD) {
+            matchableRawAhead = Math.min(ACCEL_WITNESS_THRESHOLD,
+                    matchableRawAhead + credit);
+            if (nowMs > 0) lastRawCreditMs = nowMs;
+        } else if (rawDelta > ACCEL_WITNESS_THRESHOLD) {
+            matchableRawAhead = 0;
+        }
         return credit;
     }
 
@@ -127,6 +166,10 @@ public final class CounterSession {
      *  belt-and-braces). A lower value means the phone rebooted: the
      *  counter restarted from zero, so just re-baseline. */
     public long onValue(long today, float value) {
+        return onValue(today, value, 0);
+    }
+
+    public long onValue(long today, float value, long nowMs) {
         if (!counting) return 0;
         if (today != day) {
             long delta = (baseline >= 0 && value > baseline)
@@ -134,8 +177,9 @@ public final class CounterSession {
             day = today;
             baseline = value;
             recovered = false;
-            long credit = reconcile(delta);
+            long credit = reconcile(delta, nowMs);
             witnessPending = 0; // witness steps belonged to the old day
+            matchableRawAhead = 0;
             return credit;
         }
         if (baseline < 0) { baseline = value; return 0; }
@@ -148,6 +192,6 @@ public final class CounterSession {
         long delta = Math.round(value - baseline);
         baseline = value;
         recovered = false;
-        return reconcile(delta);
+        return reconcile(delta, nowMs);
     }
 }

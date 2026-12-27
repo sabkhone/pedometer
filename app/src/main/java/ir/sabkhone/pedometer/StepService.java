@@ -625,7 +625,7 @@ public class StepService extends Service implements SensorEventListener {
             if (det != null) {
                 SensorEventListener l = new SensorEventListener() {
                     @Override public void onSensorChanged(SensorEvent e) {
-                        onWitnessStep();
+                        onWitnessStep(true); // hardware: credit at once
                     }
                     @Override public void onAccuracyChanged(Sensor s, int a) {}
                 };
@@ -647,7 +647,7 @@ public class StepService extends Service implements SensorEventListener {
                         @Override public void onSensorChanged(SensorEvent e) {
                             long t = e.timestamp / 1_000_000L;
                             if (witnessDetector.onSample(t, e.values[0],
-                                    e.values[1], e.values[2])) onWitnessStep();
+                                    e.values[1], e.values[2])) onWitnessStep(false);
                         }
                         @Override public void onAccuracyChanged(Sensor s, int a) {}
                     };
@@ -740,7 +740,7 @@ public class StepService extends Service implements SensorEventListener {
     /** One witness step: CounterSession decides whether the raw
      *  counter looks frozen and credits; persist first, side effects
      *  guarded, exactly like the main sensor path. */
-    private void onWitnessStep() {
+    private void onWitnessStep(boolean hardwareDetector) {
         try {
             Diagnostics.noteDetectorEvent(this, witnessSourceFa);
             briefWakeLock(); // finish crediting before the CPU sleeps
@@ -753,9 +753,16 @@ public class StepService extends Service implements SensorEventListener {
                 // the toast waits for the credited count (v0.1.33)
                 resumeFromIdle(0, Diagnostics.RESUME_MOVEMENT);
             }
-            boolean wasActive = session.fallbackActive();
-            long credit = session.onWitnessStep();
-            if (credit <= 0) return;
+            long debtBefore = session.fallbackCredited();
+            long credit = session.onWitnessStep(hardwareDetector,
+                    System.currentTimeMillis());
+            if (credit <= 0) {
+                Diagnostics.noteWitnessState(this,
+                        session.witnessPending(), session.fallbackCredited());
+                return;
+            }
+            Diagnostics.noteWitnessCredit(this, credit,
+                    session.witnessPending(), session.fallbackCredited());
             long day = Stats.todayEpochDay();
             if (day != currentDay) {
                 currentDay = day;
@@ -774,8 +781,9 @@ public class StepService extends Service implements SensorEventListener {
             }
             lastStepAtMs = System.currentTimeMillis();
             lastRealStepAtMs = lastStepAtMs;
-            if (!wasActive)
-                Diagnostics.log(this, Diagnostics.frozenFallbackFa(credit)
+            if (debtBefore < 3 && session.fallbackCredited() >= 3)
+                Diagnostics.log(this, Diagnostics.frozenFallbackFa(
+                        session.fallbackCredited())
                         + " — قدم امروز: " + todaySteps);
             settlePendingResume(credit);
             try { prefs().edit().putLong("last_step_at", lastStepAtMs).apply(); }
@@ -1311,7 +1319,9 @@ public class StepService extends Service implements SensorEventListener {
         float rawValue = usingStepSensor ? e.values[0] : -1;
         if (usingStepSensor) {
             float before = session.baseline();
-            delta = session.onValue(day, e.values[0]);
+            delta = session.onValue(day, e.values[0], System.currentTimeMillis());
+            Diagnostics.noteWitnessState(this, session.witnessPending(),
+                    session.fallbackCredited());
             if (delta == 0 && session.baseline() != before) {
                 // first reading / reboot re-baseline: persist it so a
                 // kill right after start still recovers correctly

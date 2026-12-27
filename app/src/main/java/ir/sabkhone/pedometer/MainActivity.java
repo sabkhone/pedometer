@@ -2372,6 +2372,11 @@ public class MainActivity extends Activity {
                 + "پس‌زمینه می‌بندند و شمارش قدم قطع می‌شود. این اجازه را بدهی، "
                 + "قدم‌شمار با صفحه خاموش هم می‌شمارد؛ مصرف باتری‌اش کم است و "
                 + "هر وقت خواستی از تنظیمات گوشی پسش بگیر."));
+        // hibernating phones (v0.1.41): lock in recents + unrestricted
+        permCard.addView(tv("🔒 اگر گوشی‌ات برنامه را می‌خواباند", 15,
+                TEAL_DARK, true));
+        permCard.addView(tv(Diagnostics.keepAliveGuidanceFa(), 13, MUTED,
+                false));
         permCard.addView(tv("شروع بعد از روشن شدن گوشی و اینترنت (فقط برای آپدیت/جمله) "
                 + "اجازه جداگانه‌ای از تو نمی‌خواهند؛ روشن/خاموششان از بخش اعلان‌هاست. "
                 + "موقعیت مکانی فقط با روشن کردن «ثبت مسیر» و هنگام شمارش استفاده می‌شود "
@@ -2545,6 +2550,27 @@ public class MainActivity extends Activity {
             }
         });
         dCard.addView(diagShare);
+        dCard.addView(tv("🔒 اگر گوشی‌ات برنامه را می‌خواباند", 15,
+                TEAL_DARK, true));
+        dCard.addView(tv(Diagnostics.keepAliveGuidanceFa(), 13, MUTED,
+                false));
+        Button batterySettings = bigButton("🔋 تنظیم باتری برنامه", TEAL);
+        batterySettings.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception e2) {
+                    toast("صفحه تنظیمات باتری باز نشد؛ از تنظیمات گوشی، باتری، "
+                            + "قدم‌شمار را روی «بدون محدودیت» بگذار");
+                }
+            }
+        });
+        dCard.addView(batterySettings);
         dCard.addView(caption("این گزارش فقط روی گوشی توست و تا خودت نفرستی"
                 + " جایی نمی‌رود؛ مشخصات بدنی، مسیر و حساب گوگل داخلش نیست،"
                 + " فقط وضعیت شمارش و رویدادهای اخیرش است."));

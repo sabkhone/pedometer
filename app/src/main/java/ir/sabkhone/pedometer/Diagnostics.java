@@ -244,10 +244,36 @@ public final class Diagnostics {
         return Fa.num(min / 60) + " ساعت و " + Fa.num(min % 60) + " دقیقه پیش";
     }
 
+    /** Plain guidance for phones that hibernate apps (v0.1.41): lock
+     *  the app in recents + battery unrestricted — on the owner's
+     *  Jupiter locking fixed another app's widget instantly. */
+    public static String keepAliveGuidanceFa() {
+        return "اگر گوشی‌ات برنامه‌ها را می‌خواباند و شمارش قطع می‌شود،"
+                + " این دو کار کمک می‌کند:\n"
+                + "۱) دکمه برنامه‌های اخیر را بزن، روی کارت قدم‌شمار"
+                + " نگه دار و «قفل» یا 🔒 را بزن تا بسته نشود.\n"
+                + "۲) در تنظیمات گوشی، بخش باتری، قدم‌شمار را روی"
+                + " «بدون محدودیت» بگذار (دکمه پایین همان صفحه را باز"
+                + " می‌کند).";
+    }
+
     /** Health lines for the report/status header (pure, tested). */
     public static String healthFa(long detectorEventsToday, long detectorLastMs,
                                   String detectorSourceFa, long serviceRestarts,
                                   long lastRaw, long rawChangedMs, long nowMs) {
+        return healthFa(detectorEventsToday, detectorLastMs, detectorSourceFa,
+                serviceRestarts, lastRaw, rawChangedMs, nowMs, -1, 0, 0);
+    }
+
+    /** As above, plus witness crediting state (v0.1.41): detector
+     *  events vs actually credited vs still pending vs reconciliation
+     *  debt owed by the raw counter — the 8-events-0-credited gap on
+     *  the owner's Jupiter must be visible at a glance. */
+    public static String healthFa(long detectorEventsToday, long detectorLastMs,
+                                  String detectorSourceFa, long serviceRestarts,
+                                  long lastRaw, long rawChangedMs, long nowMs,
+                                  long detectorCreditedToday,
+                                  long witnessPending, long reconcileDebt) {
         StringBuilder sb = new StringBuilder();
         sb.append("تشخیص قدم امروز: ").append(Fa.num(detectorEventsToday))
                 .append(" رویداد");
@@ -256,6 +282,13 @@ public final class Diagnostics {
         sb.append("، آخرین رویداد: ").append(clockFa(detectorLastMs));
         String ago = agoFa(detectorLastMs, nowMs);
         if (!ago.isEmpty()) sb.append(" (").append(ago).append(')');
+        if (detectorCreditedToday >= 0)
+            sb.append("\nاز تشخیص قدم شمرده شد: ")
+                    .append(Fa.num(detectorCreditedToday))
+                    .append(" قدم، هنوز شمرده نشده (در انتظار تأیید): ")
+                    .append(Fa.num(witnessPending))
+                    .append("، منتظر عدد سنسور (بدهی آشتی): ")
+                    .append(Fa.num(reconcileDebt));
         sb.append("\nدفعات شروع دوباره سرویس شمارش: ")
                 .append(Fa.num(serviceRestarts));
         sb.append("\nعدد خام سنسور قدم‌شمار: ");
@@ -313,6 +346,33 @@ public final class Diagnostics {
         } catch (Throwable t) { return 0; }
     }
 
+    /** Witness credit landed (v0.1.41): cumulative credited today
+     *  plus the live pending/debt snapshot for the health header. */
+    public static void noteWitnessCredit(Context ctx, long credit,
+                                         long pending, long debt) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            long today = Stats.todayEpochDay();
+            long total = p.getLong("health_witness_day", -1) == today
+                    ? p.getLong("health_witness_credited", 0) + credit
+                    : credit;
+            p.edit().putLong("health_witness_day", today)
+                    .putLong("health_witness_credited", total)
+                    .putLong("health_witness_pending", pending)
+                    .putLong("health_witness_debt", debt).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** Pending/debt snapshot without a credit (raw reconcile, or an
+     *  event matched to an already-counted raw step). */
+    public static void noteWitnessState(Context ctx, long pending, long debt) {
+        try {
+            prefs(ctx).edit()
+                    .putLong("health_witness_pending", pending)
+                    .putLong("health_witness_debt", debt).apply();
+        } catch (Throwable ignored) {}
+    }
+
     public static long detectorLastMs(Context ctx) {
         try { return prefs(ctx).getLong("health_detector_last_ms", 0); }
         catch (Throwable t) { return 0; }
@@ -343,12 +403,17 @@ public final class Diagnostics {
     public static String healthSectionFa(Context ctx) {
         try {
             SharedPreferences p = prefs(ctx);
+            long credited = p.getLong("health_witness_day", -1)
+                    == Stats.todayEpochDay()
+                    ? p.getLong("health_witness_credited", 0) : 0;
             return healthFa(detectorEventsToday(ctx), detectorLastMs(ctx),
                     p.getString("health_detector_source", ""),
                     p.getLong("health_service_restarts", 0),
                     p.getLong("health_raw_value", -1),
                     p.getLong("health_raw_changed_ms", 0),
-                    System.currentTimeMillis());
+                    System.currentTimeMillis(), credited,
+                    p.getLong("health_witness_pending", 0),
+                    p.getLong("health_witness_debt", 0));
         } catch (Throwable t) { return ""; }
     }
 

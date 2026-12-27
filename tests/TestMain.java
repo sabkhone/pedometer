@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.40", UpdateChecker.CURRENT_VERSION.equals("0.1.40"));
+        check("current version 0.1.41", UpdateChecker.CURRENT_VERSION.equals("0.1.41"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.40", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.41", UpdateChecker.CURRENT_VERSION));
         // v0.1.36: several updates pending -> offer latest directly,
         // never one by one; stale cache never offered
         StringBuilder relListJson = new StringBuilder("[");
@@ -447,7 +447,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.41", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.42", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -658,10 +658,10 @@ public class TestMain {
                 frz.onValue(day0, 248) == 0);
         long frzTotal = 0;
         for (int i = 0; i < 9; i++) frzTotal += frz.onWitnessStep();
-        check("frozen: 9 witness steps not yet credited", frzTotal == 0
-                && !frz.fallbackActive());
-        frzTotal += frz.onWitnessStep(); // 10th: fallback activates
-        check("frozen: 10th witness step credits batch of 10",
+        check("frozen: hardware detector credits immediately (v0.1.41)",
+                frzTotal == 9 && frz.fallbackActive());
+        frzTotal += frz.onWitnessStep();
+        check("frozen: 10 detector steps credited 10",
                 frzTotal == 10 && frz.fallbackActive());
         for (int i = 0; i < 10; i++) frzTotal += frz.onWitnessStep();
         check("frozen: witness keeps crediting while raw stuck",
@@ -1009,6 +1009,81 @@ public class TestMain {
         } catch (Exception e) {
             check("v0.1.40 source guards readable", false);
         }
+        // --- v0.1.41: detector events credit immediately (Jupiter:
+        // today 51, raw 328 frozen, 8 detector events, still 51 —
+        // the 10-step threshold swallowed them)
+        CounterSession imm = new CounterSession();
+        imm.begin(today, -1, today, false);
+        long immToday = imm.onValue(today, 277) + imm.onValue(today, 328);
+        check("immediate scenario counted to 51", immToday == 51);
+        long immCredit = 0;
+        for (int i = 0; i < 8; i++)
+            immCredit += imm.onWitnessStep(true, 1_000_000L + i * 500L);
+        check("8 detector events frozen raw credit +8 at once",
+                immCredit == 8 && imm.fallbackCredited() == 8
+                        && imm.witnessPending() == 0);
+        immToday += immCredit;
+        check("immediate total 59", immToday == 59);
+        check("raw jump 8 after immediate credit: no double",
+                imm.onValue(today, 336, 1_010_000L) == 0
+                        && imm.fallbackCredited() == 0);
+        check("raw excess after payback counts",
+                imm.onValue(today, 340, 1_011_000L) == 4);
+        // interleaved normal counting, detector first then raw
+        CounterSession in1 = new CounterSession();
+        in1.begin(today, -1, today, false);
+        in1.onValue(today, 1000, 0);
+        long in1Total = 0;
+        for (int i = 1; i <= 50; i++) {
+            in1Total += in1.onWitnessStep(true, i * 500L);
+            in1Total += in1.onValue(today, 1000 + i, i * 500L + 100);
+        }
+        check("interleaved detector-first counts 50 once",
+                in1Total == 50 && in1.fallbackCredited() == 0);
+        // interleaved normal counting, raw first then detector event
+        CounterSession in2 = new CounterSession();
+        in2.begin(today, -1, today, false);
+        in2.onValue(today, 1000, 0);
+        long in2Total = 0;
+        for (int i = 1; i <= 50; i++) {
+            in2Total += in2.onValue(today, 1000 + i, i * 500L);
+            in2Total += in2.onWitnessStep(true, i * 500L + 100);
+        }
+        check("interleaved raw-first counts 50 once", in2Total == 50);
+        // stale raw match expires: batch jump, later detector is new
+        CounterSession in3 = new CounterSession();
+        in3.begin(today, -1, today, false);
+        in3.onValue(today, 1000, 0);
+        check("batch raw jump credits 20",
+                in3.onValue(today, 1020, 1000) == 20);
+        check("detector after batch is a new step",
+                in3.onWitnessStep(true, 60_000) == 1);
+        // accelerometer witness: small confirmation, then immediate
+        CounterSession acc = new CounterSession();
+        acc.begin(today, -1, today, false);
+        acc.onValue(today, 328, 0);
+        check("accel witness 2 steps pending",
+                acc.onWitnessStep(false, 1000) == 0
+                        && acc.onWitnessStep(false, 1500) == 0
+                        && acc.witnessPending() == 2);
+        check("accel witness 3rd credits batch of 3",
+                acc.onWitnessStep(false, 2000) == 3
+                        && acc.witnessPending() == 0);
+        check("accel witness then credits each step",
+                acc.onWitnessStep(false, 2500) == 1);
+        check("accel raw jump pays back, no double",
+                acc.onValue(today, 332, 3000) == 0);
+        // health header: credited / pending / debt visible
+        String health41 = Diagnostics.healthFa(8, nowMs, "تشخیص قدم گوشی",
+                1, 328, nowMs - 14 * 60000L, nowMs, 8, 0, 8);
+        check("health shows detector credited/pending/debt",
+                health41.contains("از تشخیص قدم شمرده شد: ۸")
+                        && health41.contains("در انتظار تأیید): ۰")
+                        && health41.contains("بدهی آشتی): ۸"));
+        check("keep-alive guidance lock + battery",
+                Diagnostics.keepAliveGuidanceFa().contains("قفل")
+                        && Diagnostics.keepAliveGuidanceFa()
+                                .contains("بدون محدودیت"));
         // v0.1.26 regression: 31 -> idle pause -> +20 during pause ->
         // app-open start in between -> resume event credits exactly once
         CounterSession seq = new CounterSession();
