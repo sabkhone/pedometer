@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screenshot mockups for pedometer v0.1.4 with the real sunrise photo (UI renders, not phone photos)."""
+"""Screenshot mockups for pedometer v0.1.5 with three distinct real free-license photos (UI renders, not phone photos)."""
 import os, math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -28,15 +28,17 @@ def athlete(d,cx,ground,s,ink=(46,42,51),soft=(74,68,83),shirt=(255,122,147),sho
     d.line([(hip[0]-27*s,ground-6*s),(hip[0]-6*s,ground-6*s)],fill=shoe,width=int(9*s))
     d.ellipse([head[0]-14.5*s,head[1]-14.5*s,head[0]+14.5*s,head[1]+14.5*s],fill=ink)
     d.line([(head[0]+3*s,head[1]-11*s),(head[0]+27*s,head[1]-7*s)],fill=shirt,width=int(5.5*s))
-PHOTO = Image.open(f"{BASE}/app/src/main/assets/sunrise-walk.jpg").convert("RGB")
-def photo_cover(W,H,focus_y=0.5):
-    scale=max(W/PHOTO.width,H/PHOTO.height)
-    im=PHOTO.resize((int(PHOTO.width*scale)+1,int(PHOTO.height*scale)+1),Image.LANCZOS)
-    x=(im.width-W)//2; y=int((im.height-H)*focus_y)
+PHOTOS = {n: Image.open(f"{BASE}/app/src/main/assets/photo-{n}.jpg").convert("RGB")
+          for n in ("splash", "banner", "header")}
+def photo_cover(W,H,focus_y=0.5,name="splash",focus_x=0.5):
+    ph=PHOTOS[name]
+    scale=max(W/ph.width,H/ph.height)
+    im=ph.resize((int(ph.width*scale)+1,int(ph.height*scale)+1),Image.LANCZOS)
+    x=int((im.width-W)*focus_x); y=int((im.height-H)*focus_y)
     return im.crop((x,y,x+W,y+H))
-def photo_rounded(img,box,radius,focus_y=0.5):
+def photo_rounded(img,box,radius,focus_y=0.5,name="header",focus_x=0.5):
     w,h=box[2]-box[0],box[3]-box[1]
-    ph=photo_cover(w,h,focus_y)
+    ph=photo_cover(w,h,focus_y,name,focus_x)
     mask=Image.new("L",(w,h),0); ImageDraw.Draw(mask).rounded_rectangle([0,0,w,h],radius,fill=255)
     img.paste(ph,(box[0],box[1]),mask)
 def scene(W=540,H=1080,dark=False):
@@ -72,15 +74,16 @@ def scene_drawn_unused(W=540,H=1080,dark=False):
     athlete(d,W*0.545,H*0.90,H*0.0019)
     return img
 
+# final v0.1.5 theme values (Themes.java, WCAG-audited)
 THEMES={
- "pastel":dict(bg=(255,247,240),card=(255,255,255),text=(74,44,58),muted=(154,123,140),pri=(255,122,147),sec=(255,158,87),acc=(47,191,165),soft=(255,227,232)),
- "ocean":dict(bg=(238,246,250),card=(255,255,255),text=(23,56,74),muted=(104,135,154),pri=(30,136,199),sec=(56,182,201),acc=(47,191,165),soft=(221,239,248)),
- "night":dict(bg=(20,26,36),card=(31,40,54),text=(237,242,247),muted=(159,176,195),pri=(124,158,255),sec=(183,156,237),acc=(62,214,181),soft=(42,55,80)),
+ "pastel":dict(bg=(255,247,240),card=(255,255,255),text=(74,44,58),muted=(125,96,112),pri=(185,58,88),sec=(198,106,26),acc=(0,156,133),soft=(255,227,232),hfrom=(185,58,88),hto=(168,85,0)),
+ "ocean":dict(bg=(238,246,250),card=(255,255,255),text=(23,56,74),muted=(83,108,124),pri=(0,116,175),sec=(0,151,169),acc=(0,156,133),soft=(234,245,251),hfrom=(21,101,166),hto=(0,125,140)),
+ "night":dict(bg=(20,26,36),card=(31,40,54),text=(237,242,247),muted=(159,176,195),pri=(124,158,255),sec=(183,156,237),acc=(62,214,181),soft=(42,55,80),hfrom=(36,49,77),hto=(59,46,94)),
 }
 def header(img,t,title,sub):
     W=img.width; d=ImageDraw.Draw(img)
-    for y in range(190): d.line([(0,y),(W,y)],fill=lerp(t["pri"],t["sec"],y/190))
-    photo_rounded(img,[30,34,118,160],22,0.45)
+    for y in range(190): d.line([(0,y),(W,y)],fill=lerp(t["hfrom"],t["hto"],y/190))
+    photo_rounded(img,[30,34,118,160],22,0.5,"header",0.35)
     d=ImageDraw.Draw(img)
     text(d,(W-36,74),title,44,(255,255,255),True,"rm")
     text(d,(W-36,132),sub,26,(255,255,255),False,"rm")
@@ -112,7 +115,7 @@ def splash(path):
 def home(path,theme="ocean"):
     t=THEMES[theme]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"قدم‌شمار","قدم‌هایت را بشمار، کالری بسوزان")
     card(d,t,[36,216,504,700])
-    photo_rounded(img,[56,232,484,408],24,0.55)
+    photo_rounded(img,[56,232,484,408],24,0.45,"banner")
     d=ImageDraw.Draw(img)
     text(d,(270,438),"نصف راه را رفتی، ادامه بده",27,t["text"],True)
     cx,cy,r=270,580,88
@@ -178,10 +181,27 @@ def history(path):
     button(d,t,[60,838,480,916],"خروجی CSV تاریخچه",t["acc"],28)
     nav(d,t,2); img.save(path)
 
+def route_map(path):
+    # synthetic sample route only — never a real location
+    t=THEMES["ocean"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"نقشه مسیر","مسیرهای ذخیره‌شده روی گوشی")
+    card(d,t,[36,216,504,820])
+    d.rounded_rectangle([56,236,484,700],24,fill=(233,240,226))
+    pts=[(110,640),(160,560),(150,470),(220,420),(300,440),(340,350),(420,320)]
+    d.line(pts,fill=(255,255,255),width=15,joint="curve")
+    d.line(pts,fill=t["pri"],width=9,joint="curve")
+    for (x,y),col in [(pts[0],(46,158,91)),(pts[-1],(214,69,80))]:
+        d.ellipse([x-16,y-16,x+16,y+16],fill=(255,255,255))
+        d.ellipse([x-11,y-11,x+11,y+11],fill=col)
+    text(d,(270,748),"مسافت GPS: ۳٫۲ کیلومتر • مدت: ۴۵ دقیقه",26,t["text"],True)
+    text(d,(270,790),"© OpenStreetMap contributors",20,t["muted"])
+    button(d,t,[60,846,480,924],"خروجی GPX",t["sec"])
+    nav(d,t,2); img.save(path)
+
 os.makedirs(f"{BASE}/screenshots",exist_ok=True)
 splash(f"{BASE}/screenshots/splash.png")
 home(f"{BASE}/screenshots/home.png","ocean")
 reports(f"{BASE}/screenshots/reports.png")
 settings(f"{BASE}/screenshots/settings.png")
 history(f"{BASE}/screenshots/history.png")
+route_map(f"{BASE}/screenshots/route.png")
 print("screenshots v2 done")

@@ -13,7 +13,8 @@ public class BootReceiver extends BroadcastReceiver {
                 .getBoolean("start_on_boot", false);
         if (!enabled) return;
         try {
-            Intent i = new Intent(ctx, StepService.class).setAction(StepService.ACTION_START);
+            Intent i = new Intent(ctx, StepService.class).setAction(StepService.ACTION_START)
+                    .putExtra(StepService.EXTRA_FROM_BOOT, true); // no GPS route from boot
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
             else ctx.startService(i);
         } catch (Exception ignored) {

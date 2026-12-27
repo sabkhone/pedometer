@@ -18,6 +18,12 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
 
 /** Foreground step-counting service.
  *  Uses TYPE_STEP_COUNTER when the phone has it; otherwise falls back to
@@ -28,6 +34,7 @@ public class StepService extends Service implements SensorEventListener {
     public static final String ACTION_PAUSE = "ir.sabkhone.pedometer.PAUSE";
     public static final String ACTION_SENSITIVITY = "ir.sabkhone.pedometer.SENSITIVITY";
     public static final String EXTRA_LEVEL = "level";
+    public static final String EXTRA_FROM_BOOT = "from_boot";
     private static final String PREF_SENSITIVITY = "sensitivity";
     public static volatile boolean running = false;
     public static volatile boolean usingStepSensor = false;
@@ -40,6 +47,26 @@ public class StepService extends Service implements SensorEventListener {
     private long currentDay = -1;
     private long lastStepAtMs = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    // GPS route recording (opt-in pref "route_recording", default off)
+    private LocationManager locationManager;
+    private LocationListener locationListener;
+    private long routeId = -1;
+    private Route.Point lastRoutePoint;
+    private long routeStartSteps;
+    public static volatile boolean routeRecordingActive = false;
+
+    public static boolean routeEnabled(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean("route_recording", false);
+    }
+
+    public static boolean hasLocationPermission(Context ctx) {
+        return Build.VERSION.SDK_INT < 23
+                || ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                        == PackageManager.PERMISSION_GRANTED
+                || ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                        == PackageManager.PERMISSION_GRANTED;
+    }
     private Runnable autoPauseCheck;
 
     public static int savedGoal(Context ctx) {
@@ -86,7 +113,19 @@ public class StepService extends Service implements SensorEventListener {
             stopSelf();
             return START_NOT_STICKY;
         }
-        startForeground(1, buildNotification());
+        // FGS type: location only when opted in AND permission granted
+        // (Android 14 requires the permission before a location FGS start);
+        // otherwise health only, and counting works without any route.
+        boolean wantRoute = routeEnabled(this) && hasLocationPermission(this)
+                && !(intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false));
+        if (Build.VERSION.SDK_INT >= 29) {
+            int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
+            if (wantRoute) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            try { startForeground(1, buildNotification(), type); }
+            catch (Exception e) { startForeground(1, buildNotification()); }
+        } else {
+            startForeground(1, buildNotification());
+        }
         if (!running && sensor != null) {
             detector.setSensitivity(savedSensitivity(this));
             detector.reset();
@@ -95,6 +134,7 @@ public class StepService extends Service implements SensorEventListener {
             running = true;
             lastStepAtMs = System.currentTimeMillis();
             prefs().edit().putBoolean("running", true).apply();
+            if (wantRoute) startRouteRecording();
             scheduleAutoPauseCheck();
         }
         return START_STICKY;
@@ -117,7 +157,58 @@ public class StepService extends Service implements SensorEventListener {
         handler.postDelayed(autoPauseCheck, 30000);
     }
 
+    private void startRouteRecording() {
+        try {
+            locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
+            if (locationManager == null) return;
+            String provider = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    ? LocationManager.GPS_PROVIDER
+                    : locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                    ? LocationManager.NETWORK_PROVIDER : null;
+            if (provider == null) return; // GPS off: counting continues, no route
+            routeId = Db.get(this).startRoute(System.currentTimeMillis());
+            lastRoutePoint = null;
+            routeStartSteps = todaySteps;
+            locationListener = new LocationListener() {
+                @Override public void onLocationChanged(Location loc) {
+                    Route.Point pt = new Route.Point(loc.getLatitude(), loc.getLongitude(),
+                            loc.getTime(), loc.hasAccuracy() ? loc.getAccuracy() : 999);
+                    if (routeId > 0 && Route.accept(lastRoutePoint, pt)) {
+                        Db.get(StepService.this).addRoutePoint(routeId, pt);
+                        lastRoutePoint = pt;
+                    }
+                }
+                @Override public void onStatusChanged(String p, int s, Bundle b) {}
+                @Override public void onProviderEnabled(String p) {}
+                @Override public void onProviderDisabled(String p) {}
+            };
+            locationManager.requestLocationUpdates(provider, 5000, 5, locationListener);
+            routeRecordingActive = true;
+        } catch (Exception e) {
+            routeRecordingActive = false; // never block step counting
+        }
+    }
+
+    private void stopRouteRecording() {
+        if (locationManager != null && locationListener != null) {
+            try { locationManager.removeUpdates(locationListener); } catch (Exception ignored) {}
+        }
+        locationListener = null;
+        routeRecordingActive = false;
+        if (routeId > 0) {
+            java.util.List<Route.Point> pts = Db.get(this).routePoints(routeId);
+            if (pts.size() >= 2) {
+                Db.get(this).finishRoute(routeId, System.currentTimeMillis(),
+                        Math.max(0, todaySteps - routeStartSteps), Route.distanceM(pts));
+            } else {
+                Db.get(this).deleteRoute(routeId); // too short to be a route
+            }
+            routeId = -1;
+        }
+    }
+
     private void stopCounting() {
+        stopRouteRecording();
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         if (sm != null) sm.unregisterListener(this);
         running = false;

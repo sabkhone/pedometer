@@ -20,15 +20,23 @@ public final class Db extends SQLiteOpenHelper {
         return instance;
     }
 
-    private Db(Context ctx) { super(ctx, "pedometer.db", null, 3); }
+    private Db(Context ctx) { super(ctx, "pedometer.db", null, 5); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE profile(id INTEGER PRIMARY KEY CHECK(id=1),"
-                + " male INTEGER, heightCm REAL, weightKg REAL, age INTEGER)");
+                + " male INTEGER, heightCm REAL, weightKg REAL, age INTEGER, targetWeightKg REAL DEFAULT 0)");
         db.execSQL("CREATE TABLE days(epochDay INTEGER PRIMARY KEY, steps INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS hours(epochDay INTEGER, hour INTEGER,"
                 + " steps INTEGER, PRIMARY KEY(epochDay, hour))");
         db.execSQL("CREATE TABLE IF NOT EXISTS heart(ts INTEGER, bpm INTEGER)");
+        createRouteTables(db);
+    }
+
+    private static void createRouteTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS routes(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + " startMs INTEGER, endMs INTEGER, steps INTEGER, distanceM REAL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS route_points(routeId INTEGER, lat REAL,"
+                + " lon REAL, ts INTEGER, accuracy REAL)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
@@ -36,6 +44,11 @@ public final class Db extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE IF NOT EXISTS hours(epochDay INTEGER, hour INTEGER,"
                 + " steps INTEGER, PRIMARY KEY(epochDay, hour))");
         db.execSQL("CREATE TABLE IF NOT EXISTS heart(ts INTEGER, bpm INTEGER)");
+        // v4: optional target weight; existing profile/steps are kept
+        try { db.execSQL("ALTER TABLE profile ADD COLUMN targetWeightKg REAL DEFAULT 0"); }
+        catch (Exception ignored) { /* column already there */ }
+        // v5: GPS routes (local only, never in JSON backup)
+        createRouteTables(db);
     }
 
     public synchronized void addHeartRate(int bpm) {
@@ -59,10 +72,13 @@ public final class Db extends SQLiteOpenHelper {
 
     public Profile loadProfile() {
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT male,heightCm,weightKg,age FROM profile WHERE id=1", null);
+                "SELECT male,heightCm,weightKg,age,targetWeightKg FROM profile WHERE id=1", null);
         try {
-            if (c.moveToFirst())
-                return new Profile(c.getInt(0) == 1, c.getDouble(1), c.getDouble(2), c.getInt(3));
+            if (c.moveToFirst()) {
+                Profile p = new Profile(c.getInt(0) == 1, c.getDouble(1), c.getDouble(2), c.getInt(3));
+                p.targetWeightKg = c.isNull(4) ? 0 : c.getDouble(4);
+                return p;
+            }
         } finally { c.close(); }
         return null;
     }
@@ -71,6 +87,7 @@ public final class Db extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("id", 1); v.put("male", p.male ? 1 : 0);
         v.put("heightCm", p.heightCm); v.put("weightKg", p.weightKg); v.put("age", p.age);
+        v.put("targetWeightKg", p.targetWeightKg);
         getWritableDatabase().insertWithOnConflict("profile", null, v,
                 SQLiteDatabase.CONFLICT_REPLACE);
     }
@@ -119,6 +136,64 @@ public final class Db extends SQLiteOpenHelper {
             while (c.moveToNext()) rows.add(new long[]{c.getLong(0), c.getLong(1)});
         } finally { c.close(); }
         return Stats.toMap(rows);
+    }
+
+    // --- GPS routes (local only; excluded from backup on purpose) ---
+    public synchronized long startRoute(long startMs) {
+        ContentValues v = new ContentValues();
+        v.put("startMs", startMs); v.put("endMs", 0); v.put("steps", 0); v.put("distanceM", 0);
+        return getWritableDatabase().insert("routes", null, v);
+    }
+
+    public synchronized void addRoutePoint(long routeId, Route.Point pt) {
+        ContentValues v = new ContentValues();
+        v.put("routeId", routeId); v.put("lat", pt.lat); v.put("lon", pt.lon);
+        v.put("ts", pt.tsMs); v.put("accuracy", pt.accuracyM);
+        getWritableDatabase().insert("route_points", null, v);
+    }
+
+    public synchronized void finishRoute(long routeId, long endMs, long steps, double distanceM) {
+        ContentValues v = new ContentValues();
+        v.put("endMs", endMs); v.put("steps", steps); v.put("distanceM", distanceM);
+        getWritableDatabase().update("routes", v, "id=?",
+                new String[]{String.valueOf(routeId)});
+    }
+
+    public java.util.List<Route.Session> routes() {
+        java.util.List<Route.Session> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT r.id,r.startMs,r.endMs,r.steps,r.distanceM,"
+                + "(SELECT COUNT(*) FROM route_points WHERE routeId=r.id) "
+                + "FROM routes r WHERE r.endMs>0 ORDER BY r.startMs DESC", null);
+        try {
+            while (c.moveToNext()) {
+                Route.Session s = new Route.Session();
+                s.id = c.getLong(0); s.startMs = c.getLong(1); s.endMs = c.getLong(2);
+                s.steps = c.getLong(3); s.distanceM = c.getDouble(4);
+                s.pointCount = c.getInt(5);
+                if (s.pointCount >= 2) out.add(s);
+            }
+        } finally { c.close(); }
+        return out;
+    }
+
+    public java.util.List<Route.Point> routePoints(long routeId) {
+        java.util.List<Route.Point> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT lat,lon,ts,accuracy FROM route_points WHERE routeId=? ORDER BY ts",
+                new String[]{String.valueOf(routeId)});
+        try {
+            while (c.moveToNext())
+                out.add(new Route.Point(c.getDouble(0), c.getDouble(1),
+                        c.getLong(2), c.getDouble(3)));
+        } finally { c.close(); }
+        return out;
+    }
+
+    public synchronized void deleteRoute(long routeId) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("route_points", "routeId=?", new String[]{String.valueOf(routeId)});
+        db.delete("routes", "id=?", new String[]{String.valueOf(routeId)});
     }
 
     public void replaceAll(Profile p, Map<Long, Long> days) {

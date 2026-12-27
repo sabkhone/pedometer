@@ -7,41 +7,50 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
 
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 
-/** Real-photograph-style sunrise walking image (AI-generated photorealistic
- *  image made for sabkhone, bundled as assets/sunrise-walk.jpg — not a
- *  drawing, not stock). Center-cropped to fill, optional gradient overlay
+/** Real camera photographs with a free license (Pexels License,
+ *  https://www.pexels.com/license/), bundled as three distinct assets:
+ *  photo-splash.jpg (Alin Serban), photo-banner.jpg (MART PRODUCTION),
+ *  photo-header.jpg (Kamil Szerlag — forest path, no person).
+ *  Cover-cropped to fill around a focus point, optional gradient overlay
  *  for text readability, optional rounded corners. */
 public class PhotoView extends View {
-    private static Bitmap cached;
+    private static final Map<String, Bitmap> CACHE = new HashMap<>();
+    private final String asset;
     boolean gradientOverlay = false;
     float cornerRadius = 0f;
+    /** Crop focus: 0 = left/top edge, 0.5 = center, 1 = right/bottom. */
+    float focusX = 0.5f, focusY = 0.5f;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
-    public PhotoView(Context c) { super(c); }
+    public PhotoView(Context c, String asset) { super(c); this.asset = asset; }
 
-    static Bitmap photo(Context c) {
-        if (cached == null) {
-            try (InputStream in = c.getAssets().open("sunrise-walk.jpg")) {
-                cached = BitmapFactory.decodeStream(in);
-            } catch (Exception e) { cached = null; }
+    static Bitmap photo(Context c, String asset) {
+        if (!CACHE.containsKey(asset)) {
+            Bitmap bmp = null;
+            try (InputStream in = c.getAssets().open(asset)) {
+                bmp = BitmapFactory.decodeStream(in);
+            } catch (Exception e) { bmp = null; }
+            CACHE.put(asset, bmp);
         }
-        return cached;
+        return CACHE.get(asset);
     }
 
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
-        Bitmap bmp = photo(getContext());
+        Bitmap bmp = photo(getContext(), asset);
         if (bmp == null) { cv.drawColor(Color.parseColor("#F2C894")); return; }
         float scale = Math.max((float) w / bmp.getWidth(), (float) h / bmp.getHeight());
         float dw = bmp.getWidth() * scale, dh = bmp.getHeight() * scale;
-        RectF dst = new RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f);
+        float left = (w - dw) * focusX, top = (h - dh) * focusY;
+        RectF dst = new RectF(left, top, left + dw, top + dh);
         if (cornerRadius > 0) {
             cv.save();
             android.graphics.Path clip = new android.graphics.Path();

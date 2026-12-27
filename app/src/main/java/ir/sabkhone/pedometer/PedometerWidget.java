@@ -40,7 +40,9 @@ public class PedometerWidget extends AppWidgetProvider {
         rv.setTextColor(R.id.widget_cal, theme.onHeader);
         rv.setTextViewText(R.id.widget_steps, Fa.num(steps) + " قدم");
         rv.setTextViewText(R.id.widget_cal,
-                Fa.num(p.calories(steps), 0) + " کالری • " + Fa.num(p.distanceKm(steps), 2) + " کیلومتر");
+                Fa.num(p.calories(steps), 0) + " کالری • " + (prefs.getBoolean("unit_distance_mile", false)
+                        ? Fa.num(Plan.kmToMile(p.distanceKm(steps)), 2) + " مایل"
+                        : Fa.num(p.distanceKm(steps), 2) + " کیلومتر"));
         Intent open = new Intent(ctx, MainActivity.class);
         rv.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(ctx, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));

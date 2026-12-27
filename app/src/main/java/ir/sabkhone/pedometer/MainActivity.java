@@ -65,6 +65,28 @@ public class MainActivity extends Activity {
         Palette.apply(theme);
     }
 
+    // --- display units (storage stays kg/km; prefs only switch display) ---
+    private boolean weightLb() {
+        return getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean("unit_weight_lb", false);
+    }
+    private boolean distanceMile() {
+        return getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean("unit_distance_mile", false);
+    }
+    private String weightUnitFa() { return weightLb() ? "پوند" : "کیلوگرم"; }
+    private String distUnitFa() { return distanceMile() ? "مایل" : "کیلومتر"; }
+    private String fmtWeight(double kg, int dec) {
+        return Fa.num(weightLb() ? Plan.kgToLb(kg) : kg, dec) + " " + weightUnitFa();
+    }
+    private String fmtDist(double km, int dec) {
+        return Fa.num(distanceMile() ? Plan.kmToMile(km) : km, dec) + " " + distUnitFa();
+    }
+    private String fmtSpeed(double kmh) {
+        return distanceMile() ? Fa.num(Plan.kmToMile(kmh), 1) + " mph"
+                : Fa.num(kmh, 1) + " km/h";
+    }
+
     private void loadTheme() {
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
         // Before 0.1.4 only the manual picker wrote theme_id, so an existing
@@ -125,7 +147,7 @@ public class MainActivity extends Activity {
         Quotes.Quote quote = Quotes.choose(cached, launches, epochDay);
 
         FrameLayout overlay = new FrameLayout(this);
-        PhotoView splashArt = new PhotoView(this);
+        PhotoView splashArt = new PhotoView(this, "photo-splash.jpg");
         splashArt.gradientOverlay = true;
         overlay.addView(splashArt,
                 new FrameLayout.LayoutParams(-1, -1));
@@ -210,8 +232,9 @@ public class MainActivity extends Activity {
         float hr = dp(28);
         g.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
         header.setBackground(g);
-        PhotoView headerPhoto = new PhotoView(this);
+        PhotoView headerPhoto = new PhotoView(this, "photo-header.jpg");
         headerPhoto.cornerRadius = dp(20);
+        headerPhoto.focusX = 0.35f; // forest sunrise, no person/head
         header.addView(headerPhoto, new LinearLayout.LayoutParams(dp(64), dp(76)));
         LinearLayout headerText = new LinearLayout(this);
         headerText.setOrientation(LinearLayout.VERTICAL);
@@ -273,8 +296,9 @@ public class MainActivity extends Activity {
 
         LinearLayout card = card();
         int goal = StepService.savedGoal(this);
-        PhotoView homePhoto = new PhotoView(this);
+        PhotoView homePhoto = new PhotoView(this, "photo-banner.jpg");
         homePhoto.cornerRadius = dp(24);
+        homePhoto.focusY = 0.45f; // running shoes on a park path
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, dp(170));
         mp.bottomMargin = dp(10);
         card.addView(homePhoto, mp);
@@ -298,7 +322,7 @@ public class MainActivity extends Activity {
         row.addView(statCard("🔥 کالری سوخته", Fa.num(profile.calories(steps), 0) + " کالری",
                         PINK_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(statCard("📏 مسافت", Fa.num(profile.distanceKm(steps), 2) + " کیلومتر",
+        row.addView(statCard("📏 مسافت", fmtDist(profile.distanceKm(steps), 2),
                         MINT_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row);
@@ -332,12 +356,23 @@ public class MainActivity extends Activity {
                         Fa.num(Features.activeMinutes(steps), 0) + " دقیقه", MINT_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         row2.addView(statCard("🚶 سرعت (تخمینی)",
-                        Fa.num(Features.speedKmh(steps, profile), 1) + " km/h", PINK_SOFT),
+                        fmtSpeed(Features.speedKmh(steps, profile)), PINK_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         row2.addView(statCard("🎯 هدف امروز",
                         Fa.num(Features.goalPercent(steps, goal)) + "٪", MINT_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row2);
+
+        // today's remaining plan (short line; full plan is in profile)
+        long remaining = Plan.remainingSteps(steps, goal);
+        LinearLayout planLine = card();
+        planLine.addView(tv(remaining > 0
+                ? "🎯 برنامه امروز: " + Fa.num(remaining) + " قدم دیگر تا هدف — حدود "
+                        + Fa.num(Plan.minutesForSteps(remaining), 0)
+                        + " دقیقه پیاده‌روی با سرعت متوسط (حدود ۱۰۰ قدم در دقیقه)، "
+                        + fmtDist(profile.distanceKm(remaining), 2)
+                : "🎯 هدف امروز کامل شده ✅ آفرین!", 14, TEAL_DARK, true));
+        content.addView(planLine);
 
         // water counter
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
@@ -364,7 +399,11 @@ public class MainActivity extends Activity {
         share.setOnClickListener(v -> shareToday(steps, goal));
         content.addView(share);
         content.addView(tv("آمار فقط روی همین گوشی ذخیره می‌شود؛ چیزی آپلود نمی‌شود مگر دکمه پشتیبان را بزنی. "
-                + "مسافت و سرعت از طول قدم تخمین زده می‌شوند (GPS نیست).", 12, MUTED, false));
+                + (StepService.routeEnabled(this)
+                        ? "مسافت و سرعت از طول قدم تخمین زده می‌شوند؛ مسیر GPS فقط وقتی "
+                                + "«ثبت مسیر» روشن باشد و شمارش در حال انجام باشد ثبت می‌شود."
+                        : "مسافت و سرعت از طول قدم تخمین زده می‌شوند (GPS نیست؛ ثبت مسیر "
+                                + "از تنظیمات قابل روشن کردن است)."), 12, MUTED, false));
     }
 
     private void requestPermissionsThenStart() {
@@ -397,7 +436,7 @@ public class MainActivity extends Activity {
     private void shareToday(long steps, int goal) {
         String text = "امروز " + Fa.num(steps) + " قدم راه رفتم 👟 ("
                 + Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف) • "
-                + Fa.num(profile.distanceKm(steps), 2) + " کیلومتر • "
+                + fmtDist(profile.distanceKm(steps), 2) + " • "
                 + Fa.num(profile.calories(steps), 0) + " کالری — قدم‌شمار sabkhone";
         try {
             android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(
@@ -421,7 +460,7 @@ public class MainActivity extends Activity {
             cv.drawText("قدم امروز", 450, 510, paint);
             paint.setTextSize(44);
             cv.drawText(Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف • "
-                    + Fa.num(profile.distanceKm(steps), 2) + " کیلومتر", 450, 640, paint);
+                    + fmtDist(profile.distanceKm(steps), 2), 450, 640, paint);
             cv.drawText(Fa.num(profile.calories(steps), 0) + " کالری سوخته", 450, 720, paint);
             paint.setTextSize(36);
             cv.drawText("نوشته‌شده توسط sabkhone", 450, 830, paint);
@@ -527,13 +566,106 @@ public class MainActivity extends Activity {
         LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL);
         r2.addView(statCard("👟 مجموع همه قدم‌ها", Fa.num(total)),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        r2.addView(statCard("📏 مجموع مسافت", Fa.num(profile.distanceKm(total), 1) + " km"),
+        r2.addView(statCard("📏 مجموع مسافت", fmtDist(profile.distanceKm(total), 1)),
                 new LinearLayout.LayoutParams(0, -2, 1));
         r2.addView(statCard("🔥 مجموع کالری", Fa.num(profile.calories(total), 0)),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(r2);
         content.addView(tv("میانگین روزهای فعال: "
                 + Fa.num(Features.activeDayAverage(days), 0) + " قدم در روز", 13, TEAL_DARK, false));
+        content.addView(routesCard());
+    }
+
+    /** Saved GPS routes list (local only). Tap = map, buttons = GPX/delete. */
+    private LinearLayout routesCard() {
+        LinearLayout rc = card();
+        rc.addView(tv("🗺️ مسیرهای ذخیره‌شده", 18, TEAL_DARK, true));
+        java.util.List<Route.Session> routes = db.routes();
+        if (routes.isEmpty()) {
+            rc.addView(tv(StepService.routeEnabled(this)
+                    ? "هنوز مسیری ثبت نشده؛ شمارش را در فضای باز شروع کن تا مسیرت ذخیره شود."
+                    : "ثبت مسیر خاموش است؛ از تنظیمات «ثبت مسیر روی نقشه» را روشن کن "
+                            + "تا مسیر پیاده‌روی‌ات ذخیره شود.", 13, MUTED, false));
+            return rc;
+        }
+        java.text.SimpleDateFormat fmt =
+                new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US);
+        for (Route.Session s : routes) {
+            long mins = Math.max(1, (s.endMs - s.startMs) / 60000);
+            Button open = bigButton("🗺️ " + Fa.digits(fmt.format(new java.util.Date(s.startMs)))
+                    + " • " + fmtDist(s.distanceM / 1000.0, 2)
+                    + " • " + Fa.num(mins) + " دقیقه • " + Fa.num(s.steps) + " قدم", TEAL);
+            open.setTextSize(13);
+            final long routeId = s.id;
+            open.setOnClickListener(v -> showRouteMap(routeId));
+            rc.addView(open);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            Button gpx = bigButton("📤 خروجی GPX", ORANGE);
+            gpx.setTextSize(13);
+            gpx.setOnClickListener(v -> shareGpx(routeId));
+            Button del = bigButton("🗑️ حذف مسیر", CORAL);
+            del.setTextSize(13);
+            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("حذف مسیر؟")
+                    .setMessage("این مسیر و همه نقطه‌هایش از گوشی حذف می‌شود و برگشتی ندارد.")
+                    .setPositiveButton("حذف کن", (d, w) -> {
+                        db.deleteRoute(routeId); toast("مسیر حذف شد"); showTab();
+                    })
+                    .setNegativeButton("نه", null).show());
+            row.addView(gpx, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(del, new LinearLayout.LayoutParams(0, -2, 1));
+            rc.addView(row);
+        }
+        rc.addView(tv("مسیرها فقط روی همین گوشی‌اند و داخل فایل پشتیبان JSON نمی‌روند؛ "
+                + "خروجی GPX تنها راه بیرون بردنشان است.", 11, MUTED, false));
+        return rc;
+    }
+
+    private void showRouteMap(long routeId) {
+        java.util.List<Route.Point> pts = db.routePoints(routeId);
+        if (pts.size() < 2) { toast("این مسیر نقطه کافی ندارد"); return; }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        RouteMapView map = new RouteMapView(this, pts, theme);
+        box.addView(map, new LinearLayout.LayoutParams(-1, dp(420)));
+        LinearLayout zoomRow = new LinearLayout(this);
+        zoomRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button zin = bigButton("➕ بزرگ‌تر", TEAL);
+        zin.setOnClickListener(v -> map.zoomBy(1));
+        Button zout = bigButton("➖ کوچک‌تر", ORANGE);
+        zout.setOnClickListener(v -> map.zoomBy(-1));
+        zoomRow.addView(zin, new LinearLayout.LayoutParams(0, -2, 1));
+        zoomRow.addView(zout, new LinearLayout.LayoutParams(0, -2, 1));
+        box.addView(zoomRow);
+        TextView info = tv("مسافت GPS: " + fmtDist(Route.distanceM(pts) / 1000.0, 2)
+                + " • مدت: " + Fa.num(Math.max(1, Route.durationMs(pts) / 60000)) + " دقیقه"
+                + "\nنقطه سبز شروع و نقطه قرمز پایان است. نقشه: © OpenStreetMap contributors"
+                + " (تایل‌ها روی گوشی ذخیره می‌شوند تا بعداً آفلاین هم دیده شوند؛ "
+                + "بدون اینترنت مسیر به‌صورت شماتیک کشیده می‌شود).", 12, MUTED, false);
+        box.addView(info);
+        new AlertDialog.Builder(this).setTitle("🗺️ نقشه مسیر")
+                .setView(box).setPositiveButton("بستن", null).show();
+    }
+
+    private void shareGpx(long routeId) {
+        try {
+            java.util.List<Route.Point> pts = db.routePoints(routeId);
+            File dir = new File(getCacheDir(), "shared"); dir.mkdirs();
+            String name = "pedometer-route-" + routeId + ".gpx";
+            File out = new File(dir, name);
+            try (FileOutputStream os = new FileOutputStream(out)) {
+                os.write(Route.toGpx("قدم‌شمار sabkhone", pts)
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("application/gpx+xml");
+            i.putExtra(Intent.EXTRA_STREAM, SimpleFileProvider.uriFor(name));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i, "اشتراک فایل GPX مسیر"));
+        } catch (Exception e) {
+            toast("ساخت فایل GPX نشد");
+        }
     }
 
     // ---------- reports ----------
@@ -548,7 +680,7 @@ public class MainActivity extends Activity {
             final int idx = i;
             Button b = new Button(this);
             b.setText(modes[i]); b.setTypeface(font); b.setAllCaps(false); b.setTextSize(13);
-            b.setTextColor(i == reportMode ? Color.WHITE : CORAL);
+            b.setTextColor(i == reportMode ? onColor(CORAL) : CORAL);
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(20));
             bg.setColor(i == reportMode ? CORAL : PINK_SOFT);
@@ -640,7 +772,9 @@ public class MainActivity extends Activity {
         row.addView(statCard("👟 قدم", Fa.num(totalSteps)), new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(statCard("🔥 کالری", Fa.num(profile.calories(totalSteps), 0)),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(statCard("📏 کیلومتر", Fa.num(profile.distanceKm(totalSteps), 1)),
+        row.addView(statCard("📏 مسافت (" + distUnitFa() + ")",
+                        Fa.num(distanceMile() ? Plan.kmToMile(profile.distanceKm(totalSteps))
+                                : profile.distanceKm(totalSteps), 1)),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row);
         content.addView(tv(summary, 13, TEAL_DARK, false));
@@ -690,16 +824,24 @@ public class MainActivity extends Activity {
         card.addView(genderRow);
 
         EditText height = input("قد (سانتی‌متر)", Fa.num(profile.heightCm, 0));
-        EditText weight = input("وزن (کیلوگرم)", Fa.num(profile.weightKg, 0));
+        EditText weight = input("وزن (" + weightUnitFa() + ")",
+                Fa.num(weightLb() ? Plan.kgToLb(profile.weightKg) : profile.weightKg, 1));
+        EditText target = input("وزن هدف (" + weightUnitFa() + ") — اختیاری، خالی یعنی بدون هدف",
+                profile.targetWeightKg > 0
+                        ? Fa.num(weightLb() ? Plan.kgToLb(profile.targetWeightKg)
+                                : profile.targetWeightKg, 1) : "");
         EditText age = input("سن", Fa.num(profile.age));
-        card.addView(height); card.addView(weight); card.addView(age);
+        card.addView(height); card.addView(weight); card.addView(target); card.addView(age);
 
         Button save = bigButton("💾 ذخیره مشخصات", CORAL);
         save.setOnClickListener(v -> {
+            double wIn = Fa.parse(weight.getText().toString(), 0);
+            double tIn = Fa.parse(target.getText().toString(), 0);
             Profile p = new Profile(male[0],
                     Fa.parse(height.getText().toString(), 0),
-                    Fa.parse(weight.getText().toString(), 0),
+                    weightLb() ? Plan.lbToKg(wIn) : wIn,
                     (int) Fa.parse(age.getText().toString(), 0));
+            p.targetWeightKg = tIn <= 0 ? 0 : (weightLb() ? Plan.lbToKg(tIn) : tIn);
             if (!p.isValid()) { toast("عددها را درست وارد کن (قد، وزن و سن)"); return; }
             profile = p;
             db.saveProfile(p);
@@ -719,14 +861,82 @@ public class MainActivity extends Activity {
         content.addView(card);
         LinearLayout bmiCard = card();
         double bmi = Features.bmi(profile);
+        double[] healthy = Plan.healthyRangeKg(profile.heightCm);
+        double excess = Plan.excessKg(profile);
         bmiCard.addView(tv("⚖️ شاخص توده بدنی (BMI): " + Fa.num(bmi, 1)
                 + " — " + Features.bmiLabelFa(bmi), 16, TEAL_DARK, true));
-        bmiCard.addView(tv("BMI فقط یک تخمین کلی از قد و وزن است و جای نظر پزشک را نمی‌گیرد.",
+        bmiCard.addView(tv("وزن فعلی: " + fmtWeight(profile.weightKg, 1)
+                + (profile.targetWeightKg > 0
+                        ? " • وزن هدف: " + fmtWeight(profile.targetWeightKg, 1) : ""),
+                14, TEAL_DARK, false));
+        bmiCard.addView(tv("محدوده وزن سالم برای قد تو (تقریبی): "
+                + fmtWeight(healthy[0], 1) + " تا " + fmtWeight(healthy[1], 1),
+                14, TEAL_DARK, false));
+        bmiCard.addView(tv(excess > 0
+                ? "اضافه‌وزن تقریبی نسبت به سقف محدوده سالم: حدود " + fmtWeight(excess, 1)
+                : excess < 0
+                ? "کمبود وزن تقریبی نسبت به کف محدوده سالم: حدود " + fmtWeight(-excess, 1)
+                : "وزنت داخل محدوده سالم است ✅", 14, CORAL, true));
+        bmiCard.addView(tv("BMI فقط یک تخمین کلی از قد و وزن است؛ عضله، سن، بارداری و "
+                + "شرایط سلامتی را حساب نمی‌کند و جای نظر پزشک را نمی‌گیرد.",
                 11, MUTED, false));
         content.addView(bmiCard);
+        content.addView(planCard());
         content.addView(tv("کالری تقریبی است: طول قدم از روی قد و جنسیت تخمین زده می‌شود و "
                 + "سوخت‌وساز راه رفتن حدود ۱٫۰۴ کالری به ازای هر کیلو وزن در هر کیلومتر حساب می‌شود. "
                 + "عدد واقعی به سرعت و زمین بستگی دارد.", 12, MUTED, false));
+    }
+
+    /** Suggested walking plan card (profile). Assumptions stated in text:
+     *  ~100 steps/min, ~7,700 kcal per kg; very approximate, no promise. */
+    private LinearLayout planCard() {
+        LinearLayout pc = card();
+        pc.addView(tv("🗓️ برنامه پیشنهادی پیاده‌روی", 18, TEAL_DARK, true));
+        long today = Stats.todayEpochDay();
+        long stepsToday = db.stepsOn(today);
+        int goal = StepService.savedGoal(this);
+        long remaining = Plan.remainingSteps(stepsToday, goal);
+        pc.addView(tv(remaining > 0
+                ? "امروز: " + Fa.num(remaining) + " قدم تا هدف روزانه مانده — حدود "
+                        + Fa.num(Plan.minutesForSteps(remaining), 0)
+                        + " دقیقه با سرعت متوسط (حدود ۱۰۰ قدم در دقیقه) و "
+                        + fmtDist(profile.distanceKm(remaining), 2) + " مسافت."
+                : "امروز به هدف روزانه‌ات رسیدی ✅", 14, TEAL_DARK, false));
+        double kgLose = Plan.kgToLose(profile);
+        double avg = Features.activeDayAverage(db.allDays());
+        int rec = Plan.recommendedExtraMinutes(avg);
+        if (kgLose <= 0) {
+            pc.addView(tv("وزنت در محدوده سالم یا پایین‌تر است؛ برنامه کاهش وزن پیشنهاد "
+                    + "نمی‌شود. برای حفظ سلامتی، همین هدف روزانه و حدود "
+                    + Fa.num(rec) + " دقیقه پیاده‌روی اضافه در روز (حدود "
+                    + Fa.num(Plan.stepsForMinutes(rec)) + " قدم) فعالیت خوبی است.",
+                    14, TEAL_DARK, false));
+        } else {
+            pc.addView(tv("برای رسیدن به "
+                    + (profile.targetWeightKg > 0 && profile.targetWeightKg < profile.weightKg
+                            ? "وزن هدفت" : "سقف محدوده سالم")
+                    + " حدود " + fmtWeight(kgLose, 1) + " کم کردن لازم است (تقریبی). "
+                    + "پیشنهاد تدریجی ما بر اساس میانگین فعلی‌ات: روزی "
+                    + Fa.num(rec) + " دقیقه پیاده‌روی اضافه (حدود "
+                    + Fa.num(Plan.stepsForMinutes(rec)) + " قدم، "
+                    + fmtDist(profile.distanceKm(Plan.stepsForMinutes(rec)), 2)
+                    + ") که حدود "
+                    + Fa.num(profile.calories(Plan.stepsForMinutes(rec)), 0)
+                    + " کالری می‌سوزاند.", 14, TEAL_DARK, false));
+            for (int mins : new int[]{30, 45, 60}) {
+                long st = Plan.stepsForMinutes(mins);
+                pc.addView(tv("• روزی " + Fa.num(mins) + " دقیقه اضافه ("
+                        + Fa.num(st) + " قدم، حدود "
+                        + Fa.num(profile.calories(st), 0) + " کالری): رسیدن به هدف "
+                        + "در تئوری حدود " + Fa.num(Plan.timelineWeeks(profile, mins), 0)
+                        + " هفته طول می‌کشد.", 13, TEAL_DARK, false));
+            }
+            pc.addView(tv("این زمان‌بندی خیلی تقریبی است: با فرض حدود ۷٬۷۰۰ کالری برای "
+                    + "هر کیلو و بدون حساب غذا و سوخت‌وساز بدن؛ قول نتیجه نیست. "
+                    + "برای کاهش وزن قابل توجه با پزشک مشورت کن؛ برنامه غذایی نمی‌دهیم.",
+                    11, MUTED, false));
+        }
+        return pc;
     }
 
     private Button segButton(String label, boolean selected) {
@@ -746,7 +956,7 @@ public class MainActivity extends Activity {
         bg.setCornerRadius(dp(20));
         bg.setColor(selected ? CORAL : PINK_SOFT);
         b.setBackground(bg);
-        b.setTextColor(selected ? Color.WHITE : CORAL);
+        b.setTextColor(selected ? onColor(CORAL) : CORAL);
     }
 
     // ---------- settings: backup, google, update ----------
@@ -771,6 +981,63 @@ public class MainActivity extends Activity {
             tCard.addView(b);
         }
         content.addView(tCard);
+
+        // --- GPS route recording (opt-in, local-only) ---
+        LinearLayout routeCard = card();
+        routeCard.addView(tv("🗺️ ثبت مسیر روی نقشه", 18, TEAL_DARK, true));
+        routeCard.addView(tv("اگر روشن باشد، فقط هنگام شمارش قدم موقعیت GPS ثبت و "
+                + "مسیرت روی همین گوشی ذخیره می‌شود؛ هیچ‌جا آپلود نمی‌شود و داخل فایل "
+                + "پشتیبان هم نمی‌رود. باتری بیشتری مصرف می‌کند و داخل ساختمان ضعیف است. "
+                + "اگر اجازه موقعیت ندهی یا GPS خاموش باشد، شمارش قدم عادی ادامه دارد "
+                + "و فقط مسیر ثبت نمی‌شود.", 12, MUTED, false));
+        boolean routeOn = StepService.routeEnabled(this);
+        Button routeToggle = bigButton((routeOn ? "✅ " : "⬜ ")
+                + "ثبت مسیر روی نقشه: " + (routeOn ? "روشن" : "خاموش"), routeOn ? TEAL : ORANGE);
+        routeToggle.setOnClickListener(v -> {
+            boolean next = !StepService.routeEnabled(this);
+            getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                    .putBoolean("route_recording", next).apply();
+            if (next && !StepService.hasLocationPermission(this)
+                    && Build.VERSION.SDK_INT >= 23) {
+                requestPermissions(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION}, 17);
+            }
+            toast(next ? "ثبت مسیر روشن شد؛ از شروع شمارش بعدی مسیر ذخیره می‌شود"
+                    : "ثبت مسیر خاموش شد");
+            buildShell();
+        });
+        routeCard.addView(routeToggle);
+        if (routeOn && !StepService.hasLocationPermission(this))
+            routeCard.addView(tv("⚠️ اجازه موقعیت داده نشده؛ مسیر ثبت نمی‌شود تا اجازه بدهی.",
+                    12, CORAL, true));
+        content.addView(routeCard);
+
+        // --- display units (kg/lb, km/mile; storage stays metric) ---
+        LinearLayout unitCard = card();
+        unitCard.addView(tv("📐 واحدها", 18, TEAL_DARK, true));
+        unitCard.addView(tv("واحد وزن و مسافت در همه‌جا (پروفایل، خانه، گزارش، ویجت) "
+                + "با همین انتخاب نشان داده می‌شود؛ عددهای ذخیره‌شده عوض نمی‌شوند.",
+                12, MUTED, false));
+        Button wUnit = bigButton("⚖️ واحد وزن: " + weightUnitFa()
+                + " (برای تغییر بزن)", TEAL);
+        wUnit.setOnClickListener(v -> {
+            getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                    .putBoolean("unit_weight_lb", !weightLb()).apply();
+            buildShell();
+        });
+        unitCard.addView(wUnit);
+        Button dUnit = bigButton("📏 واحد مسافت: " + distUnitFa()
+                + " (برای تغییر بزن)", ORANGE);
+        dUnit.setOnClickListener(v -> {
+            getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                    .putBoolean("unit_distance_mile", !distanceMile()).apply();
+            PedometerWidget.refreshAll(this);
+            PedometerWidgetLarge.refreshAll(this);
+            buildShell();
+        });
+        unitCard.addView(dUnit);
+        content.addView(unitCard);
 
         // --- sensitivity (default high, manually adjustable) ---
         LinearLayout sCard = card();
@@ -966,6 +1233,8 @@ public class MainActivity extends Activity {
                 12, MUTED, false));
         permCard.addView(permRow("تشخیص فعالیت بدنی", Manifest.permission.ACTIVITY_RECOGNITION,
                 "برای شمردن قدم با سنسور گوشی"));
+        permCard.addView(permRow("موقعیت مکانی (GPS)", Manifest.permission.ACCESS_FINE_LOCATION,
+                "فقط برای ثبت مسیر، آن هم وقتی خودت روشنش کرده باشی"));
         permCard.addView(permRow("اعلان‌ها", Manifest.permission.POST_NOTIFICATIONS,
                 "برای اعلان شمارش، هدف و یادآوری"));
         if (Build.VERSION.SDK_INT >= 31) {
@@ -994,12 +1263,14 @@ public class MainActivity extends Activity {
         permCard.addView(installPerm);
         permCard.addView(tv("شروع بعد از روشن شدن گوشی و اینترنت (فقط برای آپدیت/جمله) "
                 + "اجازه جداگانه‌ای از تو نمی‌خواهند؛ روشن/خاموششان از بخش اعلان‌هاست. "
-                + "دسترسی موقعیت مکانی اصلاً استفاده نمی‌شود.", 11, MUTED, false));
+                + "موقعیت مکانی فقط با روشن کردن «ثبت مسیر» و هنگام شمارش استفاده می‌شود "
+                + "و روی گوشی می‌ماند.", 11, MUTED, false));
         content.addView(permCard);
 
         LinearLayout card = card();
         card.addView(tv("پشتیبان‌گیری", 18, TEAL_DARK, true));
-        card.addView(tv("آمار روی گوشی ذخیره است. فقط وقتی دکمه پشتیبان را بزنی فایل ساخته می‌شود.",
+        card.addView(tv("آمار روی گوشی ذخیره است. فقط وقتی دکمه پشتیبان را بزنی فایل ساخته می‌شود. "
+                + "مسیرهای GPS داخل پشتیبان نمی‌روند (حریم خصوصی)؛ برای هر مسیر خروجی GPX جدا هست.",
                 12, MUTED, false));
 
         Button export = bigButton("⬇️ ساخت فایل پشتیبان (JSON)", TEAL);
@@ -1062,8 +1333,8 @@ public class MainActivity extends Activity {
             } catch (Exception e) { toast("مرورگر پیدا نشد"); }
         });
         uCard.addView(credit);
-        uCard.addView(tv("عکس صفحه ورود: تصویر واقع‌گرایانه پیاده‌روی هنگام طلوع، "
-                + "ساخته‌شده برای sabkhone", 11, MUTED, false));
+        uCard.addView(tv("عکس‌های واقعی با مجوز آزاد (Pexels): Alin Serban، "
+                + "MART PRODUCTION و Kamil Szerlag", 11, MUTED, false));
         content.addView(uCard);
     }
 
@@ -1293,15 +1564,22 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /** Readable text color on a filled color: white, or dark when the
+     *  fill is too light for white (night theme secondary/accent). */
+    private static int onColor(int fill) {
+        return Themes.contrastRatio(Color.WHITE, fill) >= 3.0
+                ? Color.WHITE : Color.parseColor("#1A1A2E");
+    }
+
     private Button bigButton(String label, int color) {
         Button b = new Button(this);
         b.setText(label);
         b.setTypeface(fontBold);
         b.setTextSize(16);
         b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(onColor(color));
         GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, lighten(color)});
+                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color, darken(color)});
         bg.setCornerRadius(dp(30));
         b.setBackground(bg);
         b.setElevation(dp(4));
@@ -1311,6 +1589,11 @@ public class MainActivity extends Activity {
         lp.setMargins(0, dp(8), 0, dp(8));
         b.setLayoutParams(lp);
         return b;
+    }
+
+    private static int darken(int color) {
+        return Color.rgb((int) (Color.red(color) * 0.82f),
+                (int) (Color.green(color) * 0.82f), (int) (Color.blue(color) * 0.82f));
     }
 
     private static int lighten(int color) {

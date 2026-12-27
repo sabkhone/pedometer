@@ -22,6 +22,7 @@ public final class Backup {
         sb.append(",\"heightCm\":").append(p.heightCm);
         sb.append(",\"weightKg\":").append(p.weightKg);
         sb.append(",\"age\":").append(p.age);
+        sb.append(",\"targetWeightKg\":").append(p.targetWeightKg);
         sb.append("},\"days\":{");
         boolean first = true;
         for (Map.Entry<Long, Long> e : new TreeMap<>(days).entrySet()) {
@@ -41,6 +42,7 @@ public final class Backup {
         double h = num(json, "heightCm", 175), w = num(json, "weightKg", 75);
         int age = (int) num(json, "age", 35);
         d.profile = new Profile(male, h, w, age);
+        d.profile.targetWeightKg = num(json, "targetWeightKg", 0);
         int daysAt = json.indexOf("\"days\"");
         if (daysAt >= 0) {
             Matcher m = Pattern.compile("\"(-?\\d+)\"\\s*:\\s*(\\d+)")

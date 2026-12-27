@@ -10,6 +10,8 @@ public final class Profile {
     public double heightCm;
     public double weightKg;
     public int age;
+    /** Optional target weight in kg; 0 = no target. */
+    public double targetWeightKg;
 
     public Profile(boolean male, double heightCm, double weightKg, int age) {
         this.male = male; this.heightCm = heightCm; this.weightKg = weightKg; this.age = age;
@@ -19,7 +21,8 @@ public final class Profile {
 
     public boolean isValid() {
         return heightCm >= 80 && heightCm <= 250 && weightKg >= 20 && weightKg <= 300
-                && age >= 5 && age <= 120;
+                && age >= 5 && age <= 120
+                && (targetWeightKg == 0 || (targetWeightKg >= 20 && targetWeightKg <= 300));
     }
 
     /** Stride length in meters. */

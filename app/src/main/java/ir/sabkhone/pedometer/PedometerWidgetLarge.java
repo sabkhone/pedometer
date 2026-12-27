@@ -44,7 +44,9 @@ public class PedometerWidgetLarge extends AppWidgetProvider {
         rv.setTextViewText(R.id.widget_large_detail,
                 Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف • "
                         + Fa.num(p.calories(steps), 0) + " کالری • "
-                        + Fa.num(p.distanceKm(steps), 2) + " کیلومتر");
+                        + (prefs.getBoolean("unit_distance_mile", false)
+                        ? Fa.num(Plan.kmToMile(p.distanceKm(steps)), 2) + " مایل"
+                        : Fa.num(p.distanceKm(steps), 2) + " کیلومتر"));
         Intent open = new Intent(ctx, MainActivity.class);
         rv.setOnClickPendingIntent(R.id.widget_large_root, PendingIntent.getActivity(ctx, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));

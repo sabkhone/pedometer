@@ -47,26 +47,48 @@ public final class Themes {
 
     public static final Theme[] ALL = {
         new Theme("pastel", "پاستلی", false,
-            c("#FFF7F0"), c("#FFFFFF"), c("#4A2C3A"), c("#9A7B8C"),
-            c("#FF7A93"), c("#FF9E57"), c("#2FBFA5"),
-            c("#FFE3E8"), c("#DFF6F0"), c("#FF7A93"), c("#FF9E57"), c("#FFFFFF")),
+            c("#FFF7F0"), c("#FFFFFF"), c("#4A2C3A"), c("#7D6070"),
+            c("#B93A58"), c("#C66A1A"), c("#009C85"),
+            c("#FFE3E8"), c("#DFF6F0"), c("#B93A58"), c("#A85500"), c("#FFFFFF")),
         new Theme("nature", "طبیعت سبز", false,
-            c("#F2F7EE"), c("#FFFFFF"), c("#22392A"), c("#6E8574"),
-            c("#3E9B5F"), c("#8BC34A"), c("#2E7D6B"),
-            c("#E1F0DC"), c("#DDF0EA"), c("#2E7D4F"), c("#7CB342"), c("#FFFFFF")),
+            c("#F2F7EE"), c("#FFFFFF"), c("#22392A"), c("#5A6D5F"),
+            c("#096A36"), c("#639812"), c("#2E7D6B"),
+            c("#E1F0DC"), c("#DDF0EA"), c("#2E7D4F"), c("#4E7F00"), c("#FFFFFF")),
         new Theme("sunset", "غروب نارنجی", false,
-            c("#FFF4E8"), c("#FFFFFF"), c("#4A2A1E"), c("#A07A68"),
-            c("#F26D3D"), c("#F5A623"), c("#D64550"),
-            c("#FFE7D6"), c("#FDE3E3"), c("#E6512E"), c("#F5A623"), c("#FFFFFF")),
+            c("#FFF4E8"), c("#FFFFFF"), c("#4A2A1E"), c("#816151"),
+            c("#BC3F00"), c("#B57700"), c("#D64550"),
+            c("#FFE7D6"), c("#FDE3E3"), c("#BC3F00"), c("#966200"), c("#FFFFFF")),
         new Theme("ocean", "آبی دریا", false,
-            c("#EEF6FA"), c("#FFFFFF"), c("#17384A"), c("#68879A"),
-            c("#1E88C7"), c("#38B6C9"), c("#2FBFA5"),
-            c("#DDEFF8"), c("#DFF6F0"), c("#1565A6"), c("#38B6C9"), c("#FFFFFF")),
+            c("#EEF6FA"), c("#FFFFFF"), c("#17384A"), c("#536C7C"),
+            c("#0074AF"), c("#0097A9"), c("#009C85"),
+            c("#EAF5FB"), c("#DFF6F0"), c("#1565A6"), c("#007D8C"), c("#FFFFFF")),
         new Theme("night", "شب تیره", true,
             c("#141A24"), c("#1F2836"), c("#EDF2F7"), c("#9FB0C3"),
             c("#7C9EFF"), c("#B79CED"), c("#3ED6B5"),
             c("#2A3750"), c("#1E3A36"), c("#24314D"), c("#3B2E5E"), c("#FFFFFF")),
     };
+
+    /** WCAG contrast ratio between two ARGB colors (1..21). Theme values
+     *  are audited in tests: small text pairs >= 4.5, large/UI >= 3.
+     *  Colors darkened in v0.1.5 within their hue families (OKLCH ramps
+     *  from the color_palette_design skill) after the audit found muted
+     *  and white-on-header text below AA in the light themes. */
+    public static double contrastRatio(int a, int b) {
+        double la = luminance(a), lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    private static double luminance(int color) {
+        double r = channel((color >> 16) & 0xFF);
+        double g = channel((color >> 8) & 0xFF);
+        double b = channel(color & 0xFF);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double channel(int v) {
+        double c = v / 255.0;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
 
     /** Unknown/null id falls back to the default theme (never crashes). */
     public static Theme byId(String id) {

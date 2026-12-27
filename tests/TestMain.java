@@ -160,7 +160,7 @@ public class TestMain {
         check("update repo", UpdateChecker.latestReleaseUrl()
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
         check("google not configured yet", !GoogleAuth.isConfigured());
-        check("current version 0.1.4", UpdateChecker.CURRENT_VERSION.equals("0.1.4"));
+        check("current version 0.1.5", UpdateChecker.CURRENT_VERSION.equals("0.1.5"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -177,8 +177,8 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.4", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.5", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.5", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.6", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
@@ -290,6 +290,115 @@ public class TestMain {
         check("no record below best", !Features.isNewRecord(9000, 11000));
         check("streak milestones", Features.streakMilestone(7) && Features.streakMilestone(30)
                 && !Features.streakMilestone(8));
+
+
+        // --- units / BMI range / walking plan (v0.1.5) ---
+        near("kg->lb 90", Plan.kgToLb(90), 198.416, 0.01);
+        near("lb roundtrip", Plan.lbToKg(Plan.kgToLb(90)), 90, 1e-9);
+        near("km->mile", Plan.kmToMile(1.609344), 1, 1e-9);
+        near("mile roundtrip", Plan.mileToKm(Plan.kmToMile(7.26)), 7.26, 1e-9);
+        Profile heavy = new Profile(true, 175, 90, 35);
+        double[] hr2 = Plan.healthyRangeKg(175);
+        near("healthy min 175", hr2[0], 56.66, 0.05);
+        near("healthy max 175", hr2[1], 76.26, 0.05);
+        near("excess 90kg/175", Plan.excessKg(heavy), 13.74, 0.05);
+        check("healthy excess 0", Plan.excessKg(m) == 0);
+        check("underweight deficit", Plan.excessKg(new Profile(true, 175, 50, 35)) < 0);
+        near("kgToLose excess", Plan.kgToLose(heavy), 13.74, 0.05);
+        heavy.targetWeightKg = 80;
+        near("kgToLose target", Plan.kgToLose(heavy), 10, 0.001);
+        check("healthy no loss plan", Plan.kgToLose(m) == 0);
+        Profile under = new Profile(true, 175, 50, 35); under.targetWeightKg = 45;
+        check("underweight no loss plan", Plan.kgToLose(under) == 0);
+        check("remaining steps", Plan.remainingSteps(7240, 10000) == 2760);
+        check("remaining goal reached", Plan.remainingSteps(12000, 10000) == 0);
+        near("minutes for 2760", Plan.minutesForSteps(2760), 27.6, 0.01);
+        check("steps for 45min", Plan.stepsForMinutes(45) == 4500);
+        check("rec minutes low avg", Plan.recommendedExtraMinutes(3000) == 30);
+        check("rec minutes mid avg", Plan.recommendedExtraMinutes(6000) == 45);
+        check("rec minutes high avg capped", Plan.recommendedExtraMinutes(20000) == 60);
+        check("rec minutes no history", Plan.recommendedExtraMinutes(0) == 30);
+        // 90kg, target 80: 45min=4500 steps, kcal/day=distance*90*1.036
+        double kcal45 = heavy.calories(4500);
+        near("timeline weeks", Plan.timelineWeeks(heavy, 45),
+                10 * 7700 / (kcal45 * 7), 0.01);
+        check("timeline healthy 0", Plan.timelineWeeks(m, 45) == 0);
+        check("target valid", heavy.isValid());
+        heavy.targetWeightKg = 500;
+        check("target invalid", !heavy.isValid());
+        heavy.targetWeightKg = 80;
+        String bk = Backup.exportJson(heavy, new TreeMap<>());
+        check("backup target roundtrip",
+                Backup.importJson(bk).profile.targetWeightKg == 80);
+        check("old backup no target", Backup.importJson(
+                "{\"app\":\"pedometer\",\"profile\":{\"male\":true,\"heightCm\":175,"
+                + "\"weightKg\":75,\"age\":35},\"days\":{}}").profile.targetWeightKg == 0);
+
+        // --- theme contrast audit (WCAG AA; v0.1.5 color fix) ---
+        for (Themes.Theme t : Themes.ALL) {
+            check(t.id + " text/bg", Themes.contrastRatio(t.text, t.bg) >= 4.5);
+            check(t.id + " text/card", Themes.contrastRatio(t.text, t.card) >= 4.5);
+            check(t.id + " muted/bg", Themes.contrastRatio(t.muted, t.bg) >= 4.5);
+            check(t.id + " muted/card", Themes.contrastRatio(t.muted, t.card) >= 4.5);
+            check(t.id + " muted/softP", Themes.contrastRatio(t.muted, t.softPrimary) >= 4.5);
+            check(t.id + " muted/softA", Themes.contrastRatio(t.muted, t.softAccent) >= 4.5);
+            check(t.id + " primary/card", Themes.contrastRatio(t.primary, t.card) >= 4.5);
+            check(t.id + " primary/softP", Themes.contrastRatio(t.primary, t.softPrimary) >= 4.5);
+            check(t.id + " onHeader/from", Themes.contrastRatio(t.onHeader, t.headerFrom) >= 4.5);
+            check(t.id + " onHeader/to", Themes.contrastRatio(t.onHeader, t.headerTo) >= 4.5);
+            // button text is white or dark, whichever reads (onColor)
+            check(t.id + " button text/secondary large",
+                    Math.max(Themes.contrastRatio(0xFFFFFFFF, t.secondary),
+                            Themes.contrastRatio(0xFF1A1A2E, t.secondary)) >= 3.0);
+            check(t.id + " button text/accent large",
+                    Math.max(Themes.contrastRatio(0xFFFFFFFF, t.accent),
+                            Themes.contrastRatio(0xFF1A1A2E, t.accent)) >= 3.0);
+            check(t.id + " button text/primary large",
+                    Math.max(Themes.contrastRatio(0xFFFFFFFF, t.primary),
+                            Themes.contrastRatio(0xFF1A1A2E, t.primary)) >= 3.0);
+            check(t.id + " secondary/card UI", Themes.contrastRatio(t.secondary, t.card) >= 3.0);
+            check(t.id + " accent/card UI", Themes.contrastRatio(t.accent, t.card) >= 3.0);
+        }
+        near("contrast black/white", Themes.contrastRatio(0xFF000000, 0xFFFFFFFF), 21, 0.1);
+
+        // --- GPS route logic (v0.1.5) ---
+        // Tehran-ish synthetic points, ~111m per 0.001 deg latitude
+        Route.Point rp0 = new Route.Point(35.7000, 51.4000, 1000000, 5);
+        Route.Point rp1 = new Route.Point(35.7010, 51.4000, 1060000, 5);
+        Route.Point rp2 = new Route.Point(35.7020, 51.4010, 1120000, 8);
+        near("haversine 0.001deg lat", Route.haversineM(35.7, 51.4, 35.701, 51.4), 111.2, 1);
+        check("haversine zero", Route.haversineM(35.7, 51.4, 35.7, 51.4) == 0);
+        check("accept first", Route.accept(null, rp0));
+        check("accept normal", Route.accept(rp0, rp1));
+        check("reject poor accuracy",
+                !Route.accept(rp0, new Route.Point(35.701, 51.4, 1060000, 80)));
+        check("reject duplicate/too close",
+                !Route.accept(rp0, new Route.Point(35.70001, 51.4, 1005000, 5)));
+        check("reject impossible jump",
+                !Route.accept(rp0, new Route.Point(35.8000, 51.4, 1005000, 5)));
+        check("reject old timestamp", !Route.accept(rp1, rp0));
+        check("reject bad lat", !Route.accept(null, new Route.Point(95, 51, 1, 5)));
+        java.util.List<Route.Point> route = java.util.Arrays.asList(rp0, rp1, rp2);
+        near("route distance", Route.distanceM(route),
+                Route.haversineM(35.7, 51.4, 35.701, 51.4)
+                        + Route.haversineM(35.701, 51.4, 35.702, 51.401), 0.01);
+        check("route duration", Route.durationMs(route) == 120000);
+        String gpx = Route.toGpx("مسیر <تست> & \"x\"", route);
+        check("gpx header", gpx.contains("<gpx version=\"1.1\""));
+        check("gpx escaped name", gpx.contains("&lt;تست&gt;") && gpx.contains("&amp;")
+                && !gpx.contains("<تست>"));
+        check("gpx points", gpx.contains("lat=\"35.700000\"")
+                && gpx.contains("lon=\"51.401000\"") && gpx.contains("<trkseg>"));
+        // tile math: lon 0/lat 0 at zoom 1 is world center (256,256)
+        near("tile x center", Route.lonToWorldX(0, 1), 256, 0.01);
+        near("tile y center", Route.latToWorldY(0, 1), 256, 0.01);
+        near("tile x -180", Route.lonToWorldX(-180, 2), 0, 0.01);
+        int fz = Route.fitZoom(route, 800, 800, 3, 17);
+        check("fit zoom sane", fz >= 13 && fz <= 17);
+        check("fit zoom empty", Route.fitZoom(new ArrayList<>(), 800, 800, 3, 17) == 3);
+        java.util.List<Route.Point> wide = java.util.Arrays.asList(
+                new Route.Point(35.7, 51.4, 0, 5), new Route.Point(36.7, 52.4, 1, 5));
+        check("fit zoom wide smaller", Route.fitZoom(wide, 800, 800, 3, 17) < fz);
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);
