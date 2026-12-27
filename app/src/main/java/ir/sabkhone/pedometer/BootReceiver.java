@@ -15,7 +15,9 @@ public class BootReceiver extends BroadcastReceiver {
         if (StepService.manualPause(ctx)) return; // user stopped it on purpose
         try {
             Intent i = new Intent(ctx, StepService.class).setAction(StepService.ACTION_START)
-                    .putExtra(StepService.EXTRA_FROM_BOOT, true); // no GPS route from boot
+                    .putExtra(StepService.EXTRA_FROM_BOOT, true) // no GPS route from boot
+                    .putExtra(StepService.EXTRA_RESUME_CAUSE,
+                            Diagnostics.RESUME_RESTART);
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
             else ctx.startService(i);
         } catch (Exception ignored) {

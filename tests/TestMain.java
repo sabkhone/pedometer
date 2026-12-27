@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.32", UpdateChecker.CURRENT_VERSION.equals("0.1.32"));
+        check("current version 0.1.33", UpdateChecker.CURRENT_VERSION.equals("0.1.33"));
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -328,7 +328,7 @@ public class TestMain {
         near("widget dp large scales up", FontSize.widgetTextDp(34f, "large"), 39.1, 0.01);
         near("widget dp small scales down", FontSize.widgetTextDp(13f, "small"), 11.7, 0.01);
         near("widget dp bogus id = base", FontSize.widgetTextDp(13f, "bogus"), 13, 0.01);
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.32", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.33", UpdateChecker.CURRENT_VERSION));
         check("google user text has no cloud console jargon",
                 !GoogleAuth.homeCardFa().contains("کنسول")
                         && !GoogleAuth.homeCardFa().contains("Client ID")
@@ -395,7 +395,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.33", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.34", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1086,8 +1086,36 @@ public class TestMain {
                                 .contains("قدمی ثبت نشده"));
         check("diag resume toast states recovered steps",
                 Diagnostics.resumeFa(42).contains("42 قدم مدت توقف هم شمرده شد")
-                        && Diagnostics.resumeFa(0).contains("ادامه پیدا کرد")
-                        && !Diagnostics.resumeFa(0).contains("شمرده شد"));
+                        && Diagnostics.resumeFa(0).isEmpty());
+        // v0.1.33: resume toast/log truthfulness matrix — app open/close
+        // with zero walking must never claim «ادامه پیدا کرد»
+        int[] causes = {Diagnostics.RESUME_MOVEMENT, Diagnostics.RESUME_APP_OPEN,
+                Diagnostics.RESUME_TRIGGER, Diagnostics.RESUME_PERIODIC,
+                Diagnostics.RESUME_SAVER, Diagnostics.RESUME_RESTART,
+                Diagnostics.RESUME_MANUAL};
+        boolean matrix = true;
+        for (int cause : causes) {
+            matrix &= !Diagnostics.shouldToastResume(cause, 0, true);
+            matrix &= !Diagnostics.shouldToastResume(cause, 0, false);
+            matrix &= !Diagnostics.shouldToastResume(cause, 20, false);
+            matrix &= Diagnostics.shouldToastResume(cause, 20, true);
+            matrix &= Diagnostics.resumeLogFa(cause, 0, true, -1)
+                    .contains("۰ قدم شمرده شد");
+            matrix &= !Diagnostics.resumeLogFa(cause, 0, true, -1)
+                    .contains("ادامه پیدا کرد");
+            matrix &= Diagnostics.resumeLogFa(cause, 0, false, -1)
+                    .contains("تا این لحظه: ۰");
+            matrix &= Diagnostics.resumeLogFa(cause, 20, true, 6)
+                    .contains("20 قدم مدت توقف شمرده شد");
+        }
+        check("resume toast only when steps credited (all causes)", matrix);
+        check("resume log states cause",
+                Diagnostics.resumeLogFa(Diagnostics.RESUME_RESTART, 0, true, -1)
+                        .contains("بسته و باز شدن برنامه")
+                        && Diagnostics.resumeLogFa(Diagnostics.RESUME_APP_OPEN, 0, true, -1)
+                                .contains("باز کردن برنامه")
+                        && Diagnostics.resumeLogFa(Diagnostics.RESUME_MOVEMENT, 3, true, 5)
+                                .contains("راه رفتن"));
         check("diag idle heartbeat accelerometer",
                 Diagnostics.idleHeartbeatFa(false, -1, 9, 6, false)
                         .contains("شتاب‌سنج")

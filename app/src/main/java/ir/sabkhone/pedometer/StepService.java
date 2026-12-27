@@ -55,6 +55,9 @@ public class StepService extends Service implements SensorEventListener {
     public static final String EXTRA_FROM_BOOT = "from_boot";
     /** User explicitly tapped start: overrides battery-saver pause. */
     public static final String EXTRA_MANUAL = "manual";
+    /** Diagnostics.RESUME_* cause for this start (app open, manual tap,
+     *  task-removed restart) so resume log/toast stay truthful. */
+    public static final String EXTRA_RESUME_CAUSE = "resume_cause";
     /** Pause that is not the user's choice (delete-all): no manual flag. */
     public static final String EXTRA_NOT_MANUAL = "not_manual";
     // prefs: manual_pause (user tapped stop; auto-start respects it),
@@ -95,6 +98,9 @@ public class StepService extends Service implements SensorEventListener {
     // start/resume is logged, so a report proves the listener is alive;
     // last raw value + last real step feed the idle-pause heartbeat
     private boolean awaitingFirstReading = false;
+    // deferred resume credit (v0.1.33): cause waiting for the first
+    // sensor reading to learn the delta; toast only if it lands > 0
+    private int pendingResumeCause = 0;
     private long idlePausedAtMs = 0;
     private long lastRawValue = -1;
     private long lastRealStepAtMs = 0;
@@ -302,19 +308,21 @@ public class StepService extends Service implements SensorEventListener {
             startForegroundCompat(false);
             if (!running && idlePaused && session.isCounting()
                     && sensor != null) {
-                Diagnostics.log(this, reason == WAKE_PERIODIC
-                        ? "بررسی دوره‌ای شمارش را ادامه داد"
-                        : "با حرکت گوشی بیدار شد");
-                resumeFromIdle(0, false); // flush credits idle delta once
+                resumeFromIdle(0, reason == WAKE_PERIODIC
+                        ? Diagnostics.RESUME_PERIODIC
+                        : Diagnostics.RESUME_TRIGGER); // flush credits once
             } else if (!running && sensor != null
                     && prefs().getBoolean(PREF_PAUSED_BY_IDLE, false)) {
                 // process was dead; receiver may already have credited
                 // up to the persisted baseline, recovery credits the rest
                 idlePaused = false;
                 prefs().edit().putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
-                Diagnostics.log(this, "بررسی دوره‌ای شمارش را ادامه داد"
+                Diagnostics.log(this, Diagnostics.resumeLogFa(
+                        Diagnostics.RESUME_PERIODIC, 0, false, -1)
                         + " (برنامه بسته بود)");
                 beginCounting(true);
+                if (session.wasRecovered())
+                    pendingResumeCause = Diagnostics.RESUME_PERIODIC;
                 running = true;
                 lastStepAtMs = System.currentTimeMillis();
                 prefs().edit().putBoolean("running", true).apply();
@@ -353,7 +361,11 @@ public class StepService extends Service implements SensorEventListener {
                 float[] st = Db.get(this).counterState();
                 if (st[2] == 1 && !manualPause(this) && sensor != null) {
                     startForegroundCompat(false);
+                    Diagnostics.log(this, Diagnostics.resumeLogFa(
+                            Diagnostics.RESUME_RESTART, 0, false, -1));
                     beginCounting(true);
+                    if (session.wasRecovered())
+                        pendingResumeCause = Diagnostics.RESUME_RESTART;
                     running = true;
                     todayStepsDay = currentDay;
         lastStepAtMs = System.currentTimeMillis();
@@ -389,10 +401,16 @@ public class StepService extends Service implements SensorEventListener {
                 && !(intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false));
         startForegroundCompat(wantRoute);
         if (!running && idlePaused && session.isCounting() && sensor != null) {
-            // App opened / start tapped during idle soft-pause: resume
-            // with the live baseline (steps meanwhile stay countable).
+            // App opened / start tapped / task-removed restart during
+            // idle soft-pause: resume with the live baseline (steps
+            // meanwhile stay countable). No toast unless the first
+            // reading actually credits steps (v0.1.33).
             prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
-            resumeFromIdle(0, false); // restarts the route itself
+            int cause = intent == null ? Diagnostics.RESUME_RESTART
+                    : intent.getIntExtra(EXTRA_RESUME_CAUSE,
+                            manual ? Diagnostics.RESUME_MANUAL
+                                    : Diagnostics.RESUME_APP_OPEN);
+            resumeFromIdle(0, cause); // restarts the route itself
             return START_STICKY;
         }
         if (!running && sensor != null) {
@@ -405,6 +423,13 @@ public class StepService extends Service implements SensorEventListener {
             // was dead are not lost. Deliberate stops clear recoverable
             // in Db, so recovery can never resurrect paused steps.
             beginCounting(!manual);
+            if (!manual && session.wasRecovered())
+                pendingResumeCause = intent != null
+                        && intent.getBooleanExtra(EXTRA_FROM_BOOT, false)
+                        ? Diagnostics.RESUME_RESTART
+                        : intent == null ? Diagnostics.RESUME_RESTART
+                        : intent.getIntExtra(EXTRA_RESUME_CAUSE,
+                                Diagnostics.RESUME_APP_OPEN);
             running = true;
             lastStepAtMs = System.currentTimeMillis();
             prefs().edit().putBoolean("running", true).apply();
@@ -514,7 +539,9 @@ public class StepService extends Service implements SensorEventListener {
         if ((running || idlePaused) && !manualPause(this)) {
             try {
                 Intent restart = new Intent(this, StepService.class)
-                        .setAction(ACTION_START);
+                        .setAction(ACTION_START)
+                        .putExtra(EXTRA_RESUME_CAUSE,
+                                Diagnostics.RESUME_RESTART);
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(restart);
                 else startService(restart);
             } catch (Exception ignored) {}
@@ -523,6 +550,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void pauseForSaver() {
+        pendingResumeCause = 0;
         cancelIdleWakeNets();
         clearIdleRaw(); // deliberate stop: idle steps never resurrect
         awaitingFirstReading = false;
@@ -553,7 +581,8 @@ public class StepService extends Service implements SensorEventListener {
         prefs().edit().putBoolean("running", true).apply();
         scheduleAutoPauseCheck();
         maybeStartRoute(); // route resumes with counting (v0.1.30)
-        Diagnostics.log(this, "حالت ذخیره باتری خاموش شد؛ شمارش ادامه پیدا کرد");
+        Diagnostics.log(this, Diagnostics.resumeLogFa(
+                Diagnostics.RESUME_SAVER, 0, true, -1));
         toastFa("حالت ذخیره باتری خاموش شد؛ شمارش قدم ادامه دارد 👟");
         updateWidgets();
     }
@@ -651,7 +680,8 @@ public class StepService extends Service implements SensorEventListener {
      *  old count until some future event. Re-registering below flushes
      *  an immediate cumulative reading, whose delta credits the idle
      *  steps exactly once and is logged in onSensorChanged. */
-    private void resumeFromIdle(long recoveredSteps, boolean viaMovement) {
+    private void resumeFromIdle(long recoveredSteps, int cause) {
+        boolean viaMovement = cause == Diagnostics.RESUME_MOVEMENT;
         cancelIdleWakeNets();
         awaitingFirstReading = true;
         idlePaused = false;
@@ -687,16 +717,18 @@ public class StepService extends Service implements SensorEventListener {
                 System.currentTimeMillis());
         idlePausedAtMs = 0;
         if (viaMovement && recoveredSteps > 0) clearIdleRaw();
-        Diagnostics.log(this, (viaMovement
-                        ? "با راه رفتن خودش ادامه داد"
-                        : "با باز کردن برنامه ادامه داد؛ قدم‌های مدت توقف"
-                                + " با اولین خوانش سنسور شمرده می‌شود")
-                + (recoveredSteps > 0
-                        ? "؛ " + recoveredSteps + " قدم مدت توقف موقت شمرده شد"
-                        : "")
-                + (idleMin >= 0
-                        ? " (توقف موقت " + idleMin + " دقیقه طول کشید)" : ""));
-        toastFa(Diagnostics.resumeFa(recoveredSteps));
+        // Truthful toast/log (v0.1.33): movement resume arrives with a
+        // real delta already known; every other cause (app open/close,
+        // trigger, periodic, manual) defers to the first sensor
+        // reading — silent if it credits zero, toast with the count
+        // only if it credits steps.
+        boolean deltaKnown = viaMovement;
+        Diagnostics.log(this, Diagnostics.resumeLogFa(
+                cause, recoveredSteps, deltaKnown, idleMin));
+        if (Diagnostics.shouldToastResume(cause, recoveredSteps, deltaKnown))
+            toastFa(Diagnostics.resumeFa(recoveredSteps));
+        else if (!deltaKnown)
+            pendingResumeCause = cause;
         updateWidgets();
     }
 
@@ -714,9 +746,7 @@ public class StepService extends Service implements SensorEventListener {
                     @Override public void onTrigger(TriggerEvent e) {
                         if (!idlePaused || manualPause(StepService.this))
                             return;
-                        Diagnostics.log(StepService.this,
-                                "با حرکت گوشی بیدار شد");
-                        resumeFromIdle(0, false);
+                        resumeFromIdle(0, Diagnostics.RESUME_TRIGGER);
                     }
                 };
                 boolean ok = sm.requestTriggerSensor(motionTrigger, motion);
@@ -737,9 +767,7 @@ public class StepService extends Service implements SensorEventListener {
                     @Override public void onSensorChanged(SensorEvent e) {
                         if (!idlePaused || manualPause(StepService.this))
                             return;
-                        Diagnostics.log(StepService.this,
-                                "با حرکت گوشی بیدار شد (تشخیص قدم)");
-                        resumeFromIdle(0, false);
+                        resumeFromIdle(0, Diagnostics.RESUME_TRIGGER);
                     }
                     @Override public void onAccuracyChanged(Sensor s, int a) {}
                 };
@@ -920,7 +948,10 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void stopCounting(boolean deliberate, String reasonFa) {
-        if (deliberate) { cancelIdleWakeNets(); clearIdleRaw(); }
+        if (deliberate) {
+            pendingResumeCause = 0;
+            cancelIdleWakeNets(); clearIdleRaw();
+        }
         awaitingFirstReading = false;
         releaseWakeLock();
         stopRouteRecording();
@@ -1008,7 +1039,7 @@ public class StepService extends Service implements SensorEventListener {
                 catch (Throwable ignored) {}
                 return;
             }
-            resumeFromIdle(delta, true); // delta itself added below, once
+            resumeFromIdle(delta, Diagnostics.RESUME_MOVEMENT); // added below
         }
         if (awaitingFirstReading) {
             // proof the listener is alive after this start/resume; on a
@@ -1021,7 +1052,12 @@ public class StepService extends Service implements SensorEventListener {
                         todaySteps + Math.max(0, delta)));
             } catch (Throwable ignored) { /* logging never stops counting */ }
         }
-        if (delta <= 0) return;
+        if (delta <= 0) {
+            // first reading after a deferred resume credited nothing:
+            // log the zero, no «ادامه پیدا کرد» toast (v0.1.33)
+            if (!awaitingFirstReading) settlePendingResume(0);
+            return;
+        }
         long beforeSteps = todaySteps;
         try {
             todaySteps = usingStepSensor
@@ -1033,6 +1069,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         lastStepAtMs = System.currentTimeMillis();
         lastRealStepAtMs = lastStepAtMs;
+        settlePendingResume(delta); // deferred credit: toast iff > 0
         try {
             // idle steps landing after an app-open resume or a restart
             // recovery: say so explicitly, once (pending raw cleared)
@@ -1097,6 +1134,22 @@ public class StepService extends Service implements SensorEventListener {
             if (nm != null) nm.notify(1, buildNotification());
         }
         scheduleWidgetUpdate();
+    }
+
+    /** Deferred resume credit landed (first reading after an app-open /
+     *  trigger / periodic / restart resume): toast with the count only
+     *  when steps were actually credited; zero stays silent in the UI
+     *  and is stated plainly in diagnostics. Runs once per resume. */
+    private void settlePendingResume(long delta) {
+        if (pendingResumeCause == 0) return;
+        int cause = pendingResumeCause;
+        pendingResumeCause = 0;
+        try {
+            Diagnostics.log(this, Diagnostics.resumeLogFa(
+                    cause, Math.max(0, delta), true, -1));
+            if (Diagnostics.shouldToastResume(cause, delta, true))
+                toastFa(Diagnostics.resumeFa(delta));
+        } catch (Throwable ignored) { /* never stop counting */ }
     }
 
     @Override public void onAccuracyChanged(Sensor s, int accuracy) {}

@@ -103,14 +103,73 @@ public final class Diagnostics {
                 + "، مبنا " + baseline + "، قدم امروز " + todaySteps;
     }
 
-    /** Auto-resume toast/log wording (v0.1.26): when the resume event
-     *  arrives late (OEM sensor batching), the recovered-steps count is
-     *  stated so the delay never looks like lost steps. */
+    // Resume causes (v0.1.33): every resume is logged with its cause and
+    // the recovered count, and the «ادامه پیدا کرد» toast fires ONLY
+    // when steps were actually credited. Owner report 2026-12-28:
+    // closing the app (which restarts the service) toasted «ادامه پیدا
+    // کرد» with zero walking — a state change is not a resume.
+    public static final int RESUME_MOVEMENT = 1;
+    public static final int RESUME_APP_OPEN = 2;
+    public static final int RESUME_TRIGGER = 3;
+    public static final int RESUME_PERIODIC = 4;
+    public static final int RESUME_SAVER = 5;
+    public static final int RESUME_RESTART = 6;
+    public static final int RESUME_MANUAL = 7;
+
+    public static String resumeCauseFa(int cause) {
+        switch (cause) {
+            case RESUME_MOVEMENT: return "راه رفتن";
+            case RESUME_APP_OPEN: return "باز کردن برنامه";
+            case RESUME_TRIGGER: return "حرکت گوشی";
+            case RESUME_PERIODIC: return "بررسی دوره‌ای";
+            case RESUME_SAVER: return "خاموش شدن ذخیره باتری";
+            case RESUME_RESTART: return "بسته و باز شدن برنامه";
+            case RESUME_MANUAL: return "زدن دکمه ادامه";
+            default: return "نامشخص";
+        }
+    }
+
+    /** Toast decision matrix: unknown delta (deferred credit, first
+     *  reading not landed yet) never toasts; known zero never toasts,
+     *  whatever the cause (app open/close, trigger, periodic, saver);
+     *  known positive always toasts with the count. Movement resume
+     *  reaches here only with a real sensor delta > 0. */
+    public static boolean shouldToastResume(int cause, long recoveredSteps,
+                                            boolean deltaKnown) {
+        return deltaKnown && recoveredSteps > 0;
+    }
+
+    /** Resume toast wording: empty when nothing was credited, so a
+     *  caller can never claim «ادامه پیدا کرد» for zero steps. */
     public static String resumeFa(long recoveredSteps) {
         return recoveredSteps > 0
                 ? "شمارش ادامه پیدا کرد؛ " + recoveredSteps
                         + " قدم مدت توقف هم شمرده شد 👟"
-                : "شمارش با راه رفتن خودش ادامه پیدا کرد 👟";
+                : "";
+    }
+
+    /** Diagnostics line for every resume: cause + recovered count
+     *  (0 stated plainly) or, while the credit is deferred to the
+     *  first sensor reading, that nothing is credited yet. */
+    public static String resumeLogFa(int cause, long recoveredSteps,
+                                     boolean deltaKnown, long idleMinutes) {
+        StringBuilder sb = new StringBuilder();
+        if (deltaKnown && recoveredSteps > 0)
+            sb.append("شمارش ادامه پیدا کرد");
+        else
+            sb.append("شمارش آماده ادامه شد");
+        sb.append(" (علت: ").append(resumeCauseFa(cause)).append(")؛ ");
+        if (!deltaKnown)
+            sb.append("قدم شمرده‌شده تا این لحظه: ۰، قدم‌های مدت توقف"
+                    + " با اولین خوانش سنسور معلوم می‌شود");
+        else if (recoveredSteps > 0)
+            sb.append(recoveredSteps).append(" قدم مدت توقف شمرده شد");
+        else
+            sb.append("قدم تازه‌ای نبود (۰ قدم شمرده شد)");
+        if (idleMinutes >= 0)
+            sb.append(" (توقف موقت ").append(idleMinutes)
+                    .append(" دقیقه طول کشید)");
+        return sb.toString();
     }
 
     /** Heartbeat logged when the idle auto-pause triggers (v0.1.26):

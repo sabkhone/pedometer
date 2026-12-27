@@ -145,11 +145,16 @@ public class IdleWakeReceiver extends BroadcastReceiver {
                         Diagnostics.log(ctx, "بررسی دوره‌ای شمارش را ادامه داد: "
                                 + delta + " قدم مدت توقف موقت شمرده شد"
                                 + " — قدم امروز: " + total);
-                    } else if (session.baseline() >= 0) {
+                    } else {
+                        // zero credited: state it, claim no resume
+                        Diagnostics.log(ctx, Diagnostics.resumeLogFa(
+                                Diagnostics.RESUME_PERIODIC, 0, true, -1));
+                        if (session.baseline() >= 0) {
                         // re-baseline (first reading / reboot): keep the
                         // recovery armed for the next check
-                        Db.get(ctx).saveCounterState(session.baseline(),
-                                today, true);
+                            Db.get(ctx).saveCounterState(session.baseline(),
+                                    today, true);
+                        }
                     }
                     PedometerWidget.refreshAll(ctx);
                     PedometerWidgetLarge.refreshAll(ctx);

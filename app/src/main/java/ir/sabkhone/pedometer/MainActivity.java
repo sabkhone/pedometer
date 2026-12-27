@@ -729,7 +729,10 @@ public class MainActivity extends Activity {
     private void startCounting(boolean manual) {
         Intent i = new Intent(this, StepService.class)
                 .setAction(StepService.ACTION_START)
-                .putExtra(StepService.EXTRA_MANUAL, manual);
+                .putExtra(StepService.EXTRA_MANUAL, manual)
+                .putExtra(StepService.EXTRA_RESUME_CAUSE, manual
+                        ? Diagnostics.RESUME_MANUAL
+                        : Diagnostics.RESUME_APP_OPEN);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
         ui.postDelayed(this::showTab, 500);
         if (manual) toast("شمارش قدم شروع شد 👟");
