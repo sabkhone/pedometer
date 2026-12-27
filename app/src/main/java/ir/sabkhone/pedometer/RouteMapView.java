@@ -69,7 +69,7 @@ public class RouteMapView extends View {
                     c.setConnectTimeout(6000);
                     c.setReadTimeout(6000);
                     c.setRequestProperty("User-Agent",
-                            "sabkhone-pedometer/0.1.5 (Android; github.com/sabkhone/pedometer)");
+                            "sabkhone-pedometer/0.1.6 (Android; github.com/sabkhone/pedometer)");
                     if (c.getResponseCode() == 200) {
                         f.getParentFile().mkdirs();
                         try (InputStream in = c.getInputStream();

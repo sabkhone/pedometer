@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screenshot mockups for pedometer v0.1.5 with three distinct real free-license photos (UI renders, not phone photos)."""
+"""Screenshot mockups for pedometer v0.1.6 with three distinct real free-license photos (UI renders, not phone photos)."""
 import os, math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -126,7 +126,8 @@ def home(path,theme="ocean"):
     for i,(v,l) in enumerate([("۲۸۵","کالری"),("۵٫۳","کیلومتر"),("۷۲٪","هدف")]):
         x=440-i*160; card(d,t,[x-72,724,x+72,830])
         text(d,(x,762),v,34,t["pri"],True); text(d,(x,802),l,22,t["muted"])
-    button(d,t,[60,856,480,934],"توقف شمارش",t["sec"])
+    button(d,t,[60,844,480,914],"توقف شمارش",t["sec"])
+    text(d,(270,940),"ℹ️ قدم‌ها فقط روی همین گوشی ذخیره می‌شوند",19,t["muted"])
     nav(d,t,0); img.save(path)
 def reports(path):
     t=THEMES["pastel"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"گزارش","قدم و ضربان قلب کنار هم")
@@ -150,15 +151,20 @@ def reports(path):
         text(d,(x,794),v,31,t["pri"],True); text(d,(x,832),l,21,t["muted"])
     nav(d,t,1); img.save(path)
 def settings(path):
-    t=THEMES["night"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"تنظیمات","پوسته، اعلان، گجت و دسترسی")
-    card(d,t,[36,216,504,560])
-    text(d,(470,258),"پوسته برنامه",32,t["text"],True,"rm")
-    names=[("پاستلی",(255,122,147)),("طبیعت سبز",(62,155,95)),("غروب نارنجی",(242,109,61)),("آبی دریا",(30,136,199)),("شب تیره ✓",(124,158,255))]
+    t=THEMES["night"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"تنظیمات","حریم خصوصی، پوسته و دسترسی‌ها")
+    card(d,t,[36,216,504,640])
+    text(d,(470,258),"🔒 سیاست حریم خصوصی",31,t["text"],True,"rm")
+    for i,line in enumerate(["قدم‌ها و مشخصاتت فقط روی همین گوشی","ذخیره می‌شود؛ حساب و سرور و تبلیغ","و ردیابی نداریم."]):
+        text(d,(470,306+i*36),line,24,t["text"],False,"rm")
+    button(d,t,[70,430,470,498],"📖 خواندن سیاست حریم خصوصی",t["pri"],25)
+    text(d,(270,524),"ℹ️ متن کامل داخل برنامه باز می‌شود؛ اینترنت لازم نیست",18,t["muted"])
+    button(d,t,[70,548,470,612],"🗑️ حذف همه داده‌ها",(214,69,80),25)
+    card(d,t,[36,664,504,940])
+    text(d,(470,706),"🎨 پوسته برنامه",30,t["text"],True,"rm")
+    names=[("پاستلی",(185,58,88)),("آبی دریا",(0,116,175)),("شب تیره ✓",(124,158,255))]
     for i,(name,col) in enumerate(names):
-        y=306+i*50; button(d,t,[70,y,470,y+42],name,col,24)
-    button(d,t,[60,586,480,664],"گجت سلامتی (بلوتوث)",t["pri"],28)
-    button(d,t,[60,682,480,760],"دسترسی‌ها",t["sec"],28)
-    button(d,t,[60,778,480,856],"نوشته‌شده توسط sabkhone",t["acc"],28)
+        y=742+i*56; button(d,t,[70,y,470,y+46],name,col,24)
+    text(d,(270,922),"ℹ️ فقط رنگ برنامه عوض می‌شود",18,t["muted"])
     nav(d,t,4); img.save(path)
 def history(path):
     t=THEMES["pastel"]; img=Image.new("RGB",(540,1080),t["bg"]); d=header(img,t,"تاریخچه","تقویم، رکورد و زنجیره هدف")

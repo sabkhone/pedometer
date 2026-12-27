@@ -196,6 +196,18 @@ public final class Db extends SQLiteOpenHelper {
         db.delete("routes", "id=?", new String[]{String.valueOf(routeId)});
     }
 
+    /** Erase every user table (privacy delete-all). Schema stays. */
+    public synchronized void deleteAllData() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String t : new String[]{"route_points", "routes", "heart",
+                    "hours", "days", "profile"})
+                db.delete(t, null, null);
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+
     public void replaceAll(Profile p, Map<Long, Long> days) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();

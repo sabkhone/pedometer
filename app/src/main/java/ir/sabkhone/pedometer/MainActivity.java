@@ -349,7 +349,12 @@ public class MainActivity extends Activity {
             }
         });
         content.addView(toggle);
-
+        content.addView(caption(StepService.running
+                ? "با زدن توقف، شمارش همین حالا می‌ایستد و اگر ثبت مسیر روشن بوده مسیرت "
+                        + "ذخیره می‌شود. قدم‌های تا اینجا روی گوشی می‌مانند و جایی نمی‌روند."
+                : "با زدن شروع، قدم‌هایت با سنسور گوشی شمرده و فقط روی همین گوشی ذخیره "
+                        + "می‌شود. اگر ثبت مسیر را روشن کرده باشی، مسیر GPS هم فقط روی "
+                        + "گوشی ذخیره می‌شود؛ وگرنه موقعیتت اصلاً ثبت نمی‌شود."));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.addView(statCard("⏱️ زمان فعال (تخمینی)",
@@ -393,17 +398,20 @@ public class MainActivity extends Activity {
         wRow.addView(wPlus, new LinearLayout.LayoutParams(0, -2, 1));
         wRow.addView(wMinus, new LinearLayout.LayoutParams(0, -2, 1));
         wCard.addView(wRow);
+        wCard.addView(caption("فقط تعداد لیوان‌های آب امروز روی گوشی ثبت می‌شود تا "
+                + "یادت بماند چقدر آب خورده‌ای؛ جایی فرستاده نمی‌شود."));
         content.addView(wCard);
 
         Button share = bigButton("📤 اشتراک نتیجه امروز", CORAL);
         share.setOnClickListener(v -> shareToday(steps, goal));
         content.addView(share);
-        content.addView(tv("آمار فقط روی همین گوشی ذخیره می‌شود؛ چیزی آپلود نمی‌شود مگر دکمه پشتیبان را بزنی. "
+        content.addView(caption("با زدن این دکمه، خودت انتخاب می‌کنی عکس و متن نتیجه "
+                + "امروز (قدم، درصد هدف، مسافت و کالری) برای چه کسی یا کدام برنامه "
+                + "فرستاده شود؛ برنامه خودش چیزی نمی‌فرستد. آمار فقط روی همین گوشی "
+                + "ذخیره می‌شود و مسافت و سرعت از طول قدم تخمین زده می‌شوند"
                 + (StepService.routeEnabled(this)
-                        ? "مسافت و سرعت از طول قدم تخمین زده می‌شوند؛ مسیر GPS فقط وقتی "
-                                + "«ثبت مسیر» روشن باشد و شمارش در حال انجام باشد ثبت می‌شود."
-                        : "مسافت و سرعت از طول قدم تخمین زده می‌شوند (GPS نیست؛ ثبت مسیر "
-                                + "از تنظیمات قابل روشن کردن است)."), 12, MUTED, false));
+                        ? "؛ مسیر GPS فقط هنگام شمارش و فقط روی گوشی ثبت می‌شود."
+                        : " (GPS نیست؛ ثبت مسیر از تنظیمات قابل روشن کردن است).")));
     }
 
     private void requestPermissionsThenStart() {
@@ -505,6 +513,8 @@ public class MainActivity extends Activity {
         navRow.addView(prev, new LinearLayout.LayoutParams(0, -2, 1));
         navRow.addView(next, new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(navRow);
+        content.addView(caption("فقط ماه تقویم عوض می‌شود تا قدم‌های ماه‌های قبل را "
+                + "ببینی؛ چیزی از گوشی بیرون نمی‌رود."));
         TextView title = tv("📅 " + monthNames[month - 1] + " " + Fa.num(year), 19, TEAL_DARK, true);
         title.setGravity(Gravity.CENTER);
         content.addView(title);
@@ -616,6 +626,9 @@ public class MainActivity extends Activity {
             row.addView(gpx, new LinearLayout.LayoutParams(0, -2, 1));
             row.addView(del, new LinearLayout.LayoutParams(0, -2, 1));
             rc.addView(row);
+            rc.addView(caption("دکمه مسیر نقشه‌اش را باز می‌کند و برای نقشه، تصویر از "
+                    + "OpenStreetMap گرفته می‌شود. خروجی GPX فایل مسیر دقیق را به هرجا "
+                    + "خودت بفرستی می‌برد؛ حذف، مسیر و نقطه‌هایش را از گوشی پاک می‌کند."));
         }
         rc.addView(tv("مسیرها فقط روی همین گوشی‌اند و داخل فایل پشتیبان JSON نمی‌روند؛ "
                 + "خروجی GPX تنها راه بیرون بردنشان است.", 11, MUTED, false));
@@ -638,6 +651,8 @@ public class MainActivity extends Activity {
         zoomRow.addView(zin, new LinearLayout.LayoutParams(0, -2, 1));
         zoomRow.addView(zout, new LinearLayout.LayoutParams(0, -2, 1));
         box.addView(zoomRow);
+        box.addView(caption("بزرگ و کوچک کردن نقشه ممکن است تصویر نقشه تازه‌ای از "
+                + "OpenStreetMap بگیرد؛ تصویرها روی گوشی ذخیره می‌شوند تا آفلاین هم دیده شوند."));
         TextView info = tv("مسافت GPS: " + fmtDist(Route.distanceM(pts) / 1000.0, 2)
                 + " • مدت: " + Fa.num(Math.max(1, Route.durationMs(pts) / 60000)) + " دقیقه"
                 + "\nنقطه سبز شروع و نقطه قرمز پایان است. نقشه: © OpenStreetMap contributors"
@@ -691,6 +706,8 @@ public class MainActivity extends Activity {
             seg.addView(b, lp);
         }
         content.addView(seg);
+        content.addView(caption("فقط بازه نمودار عوض می‌شود؛ قدم‌ها و ضربان قلب روی "
+                + "همین گوشی خوانده می‌شوند و جایی فرستاده نمی‌شوند."));
 
         List<Long> values;
         List<String> labels = new ArrayList<>();
@@ -822,6 +839,9 @@ public class MainActivity extends Activity {
         genderRow.addView(bMale, new LinearLayout.LayoutParams(0, -2, 1));
         genderRow.addView(bFemale, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(genderRow);
+        card.addView(caption("جنسیت فقط برای تخمین طول قدم و کالری و انتخاب پوسته "
+                + "پیش‌فرض است و فقط روی گوشی می‌ماند؛ پوسته را همیشه از تنظیمات "
+                + "می‌توانی خودت عوض کنی."));
 
         EditText height = input("قد (سانتی‌متر)", Fa.num(profile.heightCm, 0));
         EditText weight = input("وزن (" + weightUnitFa() + ")",
@@ -858,6 +878,8 @@ public class MainActivity extends Activity {
             tab = 0; buildShell();
         });
         card.addView(save);
+        card.addView(caption("مشخصاتت فقط روی همین گوشی ذخیره می‌شود تا طول قدم، کالری، "
+                + "BMI و برنامه‌ات حساب شود؛ حساب کاربری نمی‌خواهد و جایی آپلود نمی‌شود."));
         content.addView(card);
         LinearLayout bmiCard = card();
         double bmi = Features.bmi(profile);
@@ -959,8 +981,70 @@ public class MainActivity extends Activity {
         b.setTextColor(selected ? onColor(CORAL) : CORAL);
     }
 
+    // ---------- privacy policy + delete-all (v0.1.6) ----------
+    private LinearLayout privacyCard() {
+        LinearLayout pc = card();
+        pc.addView(tv("🔒 سیاست حریم خصوصی", 18, TEAL_DARK, true));
+        pc.addView(tv(Privacy.SHORT_FA, 13, TEAL_DARK, false));
+        final TextView full = tv(Privacy.fullTextFa(), 13, TEAL_DARK, false);
+        full.setVisibility(View.GONE);
+        Button read = bigButton("📖 خواندن سیاست حریم خصوصی", TEAL);
+        read.setOnClickListener(v -> {
+            boolean show = full.getVisibility() != View.VISIBLE;
+            full.setVisibility(show ? View.VISIBLE : View.GONE);
+            read.setText(show ? "📕 بستن سیاست حریم خصوصی"
+                    : "📖 خواندن سیاست حریم خصوصی");
+        });
+        pc.addView(read);
+        pc.addView(caption("متن کامل همین‌جا داخل برنامه باز می‌شود؛ برای خواندنش "
+                + "اینترنت لازم نیست و چیزی از گوشی بیرون نمی‌رود."));
+        pc.addView(full);
+        Button wipe = bigButton("🗑️ حذف همه داده‌ها", CORAL);
+        wipe.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("همه داده‌ها حذف شود؟")
+                .setMessage("قدم‌ها، پروفایل، مسیرهای GPS، ضربان قلب، آب، تنظیمات و "
+                        + "نقشه‌های ذخیره‌شده از این گوشی پاک می‌شود و برگشتی ندارد. "
+                        + "فایل‌هایی که قبلاً خروجی گرفته‌ای سر جایشان می‌مانند.")
+                .setPositiveButton("بله، همه را حذف کن", (d, w) -> deleteAllData())
+                .setNegativeButton("نه، نگه دار", null)
+                .show());
+        pc.addView(wipe);
+        pc.addView(caption("با این دکمه همه داده‌های برنامه از همین گوشی پاک می‌شود؛ "
+                + "قبلش از تو تأیید گرفته می‌شود و فایل‌های خروجی قبلی‌ات دست نمی‌خورند."));
+        return pc;
+    }
+
+    private void deleteAllData() {
+        try {
+            startService(new Intent(this, StepService.class)
+                    .setAction(StepService.ACTION_PAUSE));
+        } catch (Exception ignored) {}
+        if (ble != null) ble.disconnect();
+        db.deleteAllData();
+        getSharedPreferences("pedometer", MODE_PRIVATE).edit().clear().apply();
+        deleteRecursive(new File(getFilesDir(), "tiles"));
+        deleteRecursive(new File(getCacheDir(), "shared"));
+        profile = Profile.defaults();
+        theme = Themes.byId(null);
+        applyThemeColors();
+        PedometerWidget.refreshAll(this);
+        PedometerWidgetLarge.refreshAll(this);
+        toast("همه داده‌ها حذف شد ✅");
+        tab = 3; // profile, like a fresh start
+        buildShell();
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteRecursive(k);
+        f.delete();
+    }
+
     // ---------- settings: backup, google, update ----------
     private void showSettings() {
+        content.addView(privacyCard());
+
         // --- theme picker (live switch, persisted) ---
         LinearLayout tCard = card();
         tCard.addView(tv("🎨 پوسته برنامه", 18, TEAL_DARK, true));
@@ -980,6 +1064,8 @@ public class MainActivity extends Activity {
             });
             tCard.addView(b);
         }
+        tCard.addView(caption("فقط رنگ برنامه و ویجت‌ها عوض می‌شود و انتخابت روی گوشی "
+                + "ذخیره می‌شود؛ هیچ داده‌ای جابه‌جا نمی‌شود."));
         content.addView(tCard);
 
         // --- GPS route recording (opt-in, local-only) ---
@@ -1008,6 +1094,12 @@ public class MainActivity extends Activity {
             buildShell();
         });
         routeCard.addView(routeToggle);
+        routeCard.addView(caption(routeOn
+                ? "روشن است: از شروع شمارش بعدی، مسیرت فقط روی گوشی ذخیره می‌شود. "
+                        + "خاموشش کنی دیگر موقعیتی ثبت نمی‌شود؛ مسیرهای قبلی سر جایشان "
+                        + "می‌مانند تا خودت از تاریخچه حذفشان کنی."
+                : "روشنش کنی اول اجازه موقعیت خواسته می‌شود و فقط هنگام شمارش، مسیرت "
+                        + "روی گوشی ذخیره می‌شود؛ آپلود نمی‌شود و داخل پشتیبان هم نمی‌رود."));
         if (routeOn && !StepService.hasLocationPermission(this))
             routeCard.addView(tv("⚠️ اجازه موقعیت داده نشده؛ مسیر ثبت نمی‌شود تا اجازه بدهی.",
                     12, CORAL, true));
@@ -1027,6 +1119,8 @@ public class MainActivity extends Activity {
             buildShell();
         });
         unitCard.addView(wUnit);
+        unitCard.addView(caption("فقط نمایش وزن بین کیلوگرم و پوند عوض می‌شود؛ وزن "
+                + "ذخیره‌شده‌ات همان قبلی می‌ماند و جایی نمی‌رود."));
         Button dUnit = bigButton("📏 واحد مسافت: " + distUnitFa()
                 + " (برای تغییر بزن)", ORANGE);
         dUnit.setOnClickListener(v -> {
@@ -1037,6 +1131,8 @@ public class MainActivity extends Activity {
             buildShell();
         });
         unitCard.addView(dUnit);
+        unitCard.addView(caption("فقط نمایش مسافت و سرعت بین کیلومتر و مایل عوض "
+                + "می‌شود؛ عددهای ذخیره‌شده عوض نمی‌شوند."));
         content.addView(unitCard);
 
         // --- sensitivity (default high, manually adjustable) ---
@@ -1077,10 +1173,10 @@ public class MainActivity extends Activity {
         ends.addView(lo, new LinearLayout.LayoutParams(0, -2, 1));
         ends.addView(hi, new LinearLayout.LayoutParams(0, -2, 1));
         sCard.addView(ends);
-        sCard.addView(tv("پیش‌فرض «زیاد» است تا قدم‌های آرام هم شمرده شوند. اگر حرکت‌های "
+        sCard.addView(caption("پیش‌فرض «زیاد» است تا قدم‌های آرام هم شمرده شوند. اگر حرکت‌های "
                 + "غیرقدم (مثل تکان خوردن گوشی در جیب) هم شمرده شد، حساسیت را کمتر کن؛ "
-                + "اگر قدم‌هایت جا می‌افتد، بیشترش کن. تغییر همان لحظه اعمال و ذخیره می‌شود. "
-                + "این تنظیم فقط حالت شتاب‌سنج را تغییر می‌دهد.", 12, MUTED, false));
+                + "اگر قدم‌هایت جا می‌افتد، بیشترش کن. تغییر همان لحظه اعمال و فقط روی "
+                + "گوشی ذخیره می‌شود و فقط حالت شتاب‌سنج را تغییر می‌دهد."));
         content.addView(sCard);
 
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
@@ -1104,6 +1200,8 @@ public class MainActivity extends Activity {
             goalRow.addView(gb, new LinearLayout.LayoutParams(0, -2, 1));
         }
         goalCard.addView(goalRow);
+        goalCard.addView(caption("هدف روزانه‌ات روی گوشی ذخیره می‌شود و درصد پیشرفت، "
+                + "برنامه امروز و ویجت با آن حساب می‌شوند؛ جایی فرستاده نمی‌شود."));
         content.addView(goalCard);
 
         // --- notifications ---
@@ -1113,19 +1211,23 @@ public class MainActivity extends Activity {
                 prefs.getBoolean("notif_quiet", false), on -> {
                     prefs.edit().putBoolean("notif_quiet", on).apply();
                     toast("از شمارش بعدی اعمال می‌شود");
-                }));
+                }, "اعلان همیشگی شمارش را تا جایی که اندروید اجازه دهد بی‌صداتر و "
+                        + "کم‌اهمیت‌تر می‌کند؛ شمارش و داده‌ات عوض نمی‌شود."));
         nCard.addView(toggleButton("اعلان رسیدن به هدف روزانه",
                 prefs.getBoolean("goal_notif", true), on ->
-                        prefs.edit().putBoolean("goal_notif", on).apply()));
+                        prefs.edit().putBoolean("goal_notif", on).apply(),
+                "وقتی به هدف روزانه برسی روی خود گوشی اعلان می‌آید؛ سروری در کار نیست."));
         nCard.addView(toggleButton("اعلان رکورد روزانه و زنجیره هدف",
                 prefs.getBoolean("record_notif", true), on ->
-                        prefs.edit().putBoolean("record_notif", on).apply()));
+                        prefs.edit().putBoolean("record_notif", on).apply(),
+                "رکورد و زنجیره از قدم‌های روی گوشی حساب و همان‌جا اعلان می‌شود."));
         nCard.addView(tv("📲 توکن پوش: " + PushToken.statusFa(this), 12, MUTED, false));
         nCard.addView(toggleButton("یادآوری پیاده‌روی هنگام بی‌تحرکی",
                 prefs.getBoolean("reminder_on", false), on -> {
                     prefs.edit().putBoolean("reminder_on", on).apply();
                     ReminderReceiver.schedule(this);
-                }));
+                }, "اگر مدتی قدم نزنی روی گوشی یادآوری می‌آید؛ زمان آخرین قدم فقط "
+                        + "روی گوشی نگه داشته می‌شود."));
         Button remHours = bigButton("⏰ یادآوری بعد از "
                 + Fa.num(prefs.getInt("reminder_hours", 2)) + " ساعت بی‌تحرکی (برای تغییر بزن)", TEAL);
         remHours.setOnClickListener(v -> {
@@ -1136,17 +1238,24 @@ public class MainActivity extends Activity {
             buildShell();
         });
         nCard.addView(remHours);
+        nCard.addView(caption("فقط فاصله یادآوری عوض می‌شود (۱ تا ۴ ساعت) و روی گوشی "
+                + "ذخیره می‌شود."));
         nCard.addView(toggleButton("جمله انگیزشی روزانه (ساعت ۸ صبح)",
                 prefs.getBoolean("quote_notif", false), on -> {
                     prefs.edit().putBoolean("quote_notif", on).apply();
                     QuoteReceiver.schedule(this);
-                }));
+                }, "ساعت ۸ صبح روی گوشی جمله می‌آید؛ جمله‌ها از قبل روی گوشی‌اند یا "
+                        + "هنگام باز کردن برنامه از ZenQuotes گرفته می‌شوند."));
         nCard.addView(toggleButton("توقف خودکار شمارش بعد از ۵ دقیقه بی‌قدمی",
                 prefs.getBoolean("auto_pause", false), on ->
-                        prefs.edit().putBoolean("auto_pause", on).apply()));
+                        prefs.edit().putBoolean("auto_pause", on).apply(),
+                "اگر ۵ دقیقه قدم نزنی شمارش خودش می‌ایستد تا باتری کمتر مصرف شود؛ "
+                        + "قدم‌های ثبت‌شده سر جایشان می‌مانند."));
         nCard.addView(toggleButton("شروع شمارش بعد از روشن شدن گوشی",
                 prefs.getBoolean("start_on_boot", false), on ->
-                        prefs.edit().putBoolean("start_on_boot", on).apply()));
+                        prefs.edit().putBoolean("start_on_boot", on).apply(),
+                "بعد از روشن شدن گوشی شمارش قدم خودش شروع می‌شود؛ مسیر GPS از این "
+                        + "راه شروع نمی‌شود و موقعیتت ثبت نمی‌شود."));
         content.addView(nCard);
 
         // --- health gadget (BLE) + Health Connect ---
@@ -1201,9 +1310,14 @@ public class MainActivity extends Activity {
             } else ble.startScan();
         });
         bleCard.addView(scan);
+        bleCard.addView(caption("با زدن جستجو، نام گجت‌های بلوتوثی نزدیک روی صفحه "
+                + "دیده می‌شود تا انتخاب کنی؛ نام‌ها ذخیره و جایی فرستاده نمی‌شوند. "
+                + "روی هر گجت بزنی به همان وصل می‌شود و ضربانش روی گوشی ذخیره می‌شود."));
         Button disc = bigButton("✂️ قطع اتصال گجت", ORANGE);
         disc.setOnClickListener(v -> { ble.disconnect(); bleStatus.setText("اتصال قطع شد."); });
         bleCard.addView(disc);
+        bleCard.addView(caption("اتصال گجت همان لحظه قطع می‌شود و دیگر ضربانی خوانده "
+                + "نمی‌شود؛ ضربان‌های قبلی روی گوشی می‌مانند."));
         bleCard.addView(bleStatus);
         bleCard.addView(bleVitals);
         bleCard.addView(bleList);
@@ -1221,9 +1335,8 @@ public class MainActivity extends Activity {
             }
         });
         bleCard.addView(hc);
-        bleCard.addView(tv("خواندن داده از Health Connect در این نسخه وصل نیست (کتابخانه رسمی و "
-                + "اجازه جدا می‌خواهد)؛ دکمه بالا فقط برنامه Health Connect گوشی را باز می‌کند.",
-                11, MUTED, false));
+        bleCard.addView(caption("این دکمه فقط برنامه Health Connect گوشی را باز می‌کند؛ "
+                + "در این نسخه قدم‌شمار هیچ داده‌ای از آن نمی‌خواند."));
         content.addView(bleCard);
 
         // --- permissions ---
@@ -1232,26 +1345,34 @@ public class MainActivity extends Activity {
         permCard.addView(tv("برای تغییر هر دسترسی رویش بزن؛ یا اجازه خواسته می‌شود یا تنظیمات گوشی باز می‌شود.",
                 12, MUTED, false));
         permCard.addView(permRow("تشخیص فعالیت بدنی", Manifest.permission.ACTIVITY_RECOGNITION,
-                "برای شمردن قدم با سنسور گوشی"));
+                "برای شمردن قدم با سنسور گوشی",
+                "ندهی هم شمارش با شتاب‌سنج ادامه دارد، شاید کم‌دقت‌تر؛ قدم‌ها فقط روی گوشی‌اند."));
         permCard.addView(permRow("موقعیت مکانی (GPS)", Manifest.permission.ACCESS_FINE_LOCATION,
-                "فقط برای ثبت مسیر، آن هم وقتی خودت روشنش کرده باشی"));
+                "فقط برای ثبت مسیر، آن هم وقتی خودت روشنش کرده باشی",
+                "ندهی شمارش عادی کار می‌کند و فقط مسیر ثبت نمی‌شود؛ موقعیتت هیچ‌جا آپلود نمی‌شود."));
         permCard.addView(permRow("اعلان‌ها", Manifest.permission.POST_NOTIFICATIONS,
-                "برای اعلان شمارش، هدف و یادآوری"));
+                "برای اعلان شمارش، هدف و یادآوری",
+                "ندهی شمارش ادامه دارد ولی اعلان‌ها را نمی‌بینی؛ اعلان‌ها روی گوشی ساخته می‌شوند."));
         if (Build.VERSION.SDK_INT >= 31) {
             permCard.addView(permRow("اسکن بلوتوث", Manifest.permission.BLUETOOTH_SCAN,
-                    "برای پیدا کردن گجت سلامتی نزدیک (موقعیت مکانی نیست)"));
+                    "برای پیدا کردن گجت سلامتی نزدیک (موقعیت مکانی نیست)",
+                    "فقط وقتی دکمه جستجوی گجت را بزنی استفاده می‌شود؛ ندهی گجت پیدا نمی‌شود ولی شمارش کار می‌کند."));
             permCard.addView(permRow("اتصال بلوتوث", Manifest.permission.BLUETOOTH_CONNECT,
-                    "برای وصل شدن به گجت و خواندن ضربان/باتری"));
+                    "برای وصل شدن به گجت و خواندن ضربان/باتری",
+                    "فقط برای گجتی که خودت انتخاب کنی؛ ضربان روی گوشی می‌ماند و هر وقت خواستی قطعش کن."));
         }
         permCard.addView(permRow("Health Connect: ضربان قلب",
                 "android.permission.health.READ_HEART_RATE",
-                "برای نمودار ضربان کنار قدم‌ها (اجازه در Health Connect داده می‌شود)"));
+                "برای نمودار ضربان کنار قدم‌ها (اجازه در Health Connect داده می‌شود)",
+                "در این نسخه خواندن از Health Connect وصل نیست؛ این اجازه فعلاً داده‌ای نمی‌خواند."));
         permCard.addView(permRow("Health Connect: قدم‌ها",
                 "android.permission.health.READ_STEPS",
-                "برای خواندن قدم‌های ثبت‌شده در گوشی"));
+                "برای خواندن قدم‌های ثبت‌شده در گوشی",
+                "در این نسخه خواندن از Health Connect وصل نیست؛ قدم‌ها را خود برنامه می‌شمارد."));
         permCard.addView(permRow("Health Connect: خواب و وزن",
                 "android.permission.health.READ_SLEEP",
-                "برای نمایش خواب و وزن ثبت‌شده"));
+                "برای نمایش خواب و وزن ثبت‌شده",
+                "در این نسخه خواندن از Health Connect وصل نیست؛ خواب و وزنی از آن خوانده نمی‌شود."));
         Button installPerm = bigButton("📦 نصب به‌روزرسانی: "
                 + (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()
                         ? "مجاز ✅" : "غیرمجاز — برای اجازه بزن"), TEAL);
@@ -1261,6 +1382,8 @@ public class MainActivity extends Activity {
                         Uri.parse("package:" + getPackageName())));
         });
         permCard.addView(installPerm);
+        permCard.addView(caption("این اجازه فقط برای نصب نسخه تازه‌ای است که خودت "
+                + "دانلودش را تأیید کرده‌ای؛ برنامه خودش چیزی نصب نمی‌کند."));
         permCard.addView(tv("شروع بعد از روشن شدن گوشی و اینترنت (فقط برای آپدیت/جمله) "
                 + "اجازه جداگانه‌ای از تو نمی‌خواهند؛ روشن/خاموششان از بخش اعلان‌هاست. "
                 + "موقعیت مکانی فقط با روشن کردن «ثبت مسیر» و هنگام شمارش استفاده می‌شود "
@@ -1281,6 +1404,9 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_EXPORT);
         });
         card.addView(export);
+        card.addView(caption("فایل JSON مشخصات و تاریخچه قدم‌ها ساخته می‌شود و خودت "
+                + "انتخاب می‌کنی کجا ذخیره شود؛ مسیرهای GPS و ضربان داخلش نیست. "
+                + "هرکس فایل را داشته باشد مشخصات و قدم‌هایت را می‌بیند."));
 
         Button importBtn = bigButton("⬆️ بازگردانی از فایل پشتیبان", ORANGE);
         importBtn.setOnClickListener(v -> {
@@ -1289,6 +1415,10 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_IMPORT);
         });
         card.addView(importBtn);
+        card.addView(caption("فایل پشتیبانی که انتخاب کنی جای قدم‌ها و مشخصات فعلی "
+                + "می‌نشیند؛ مسیرها و ضربان‌های روی گوشی دست نمی‌خورند. اول مطمئن شو "
+                + "فایل مال خودت است."));
+
         Button csv = bigButton("📄 خروجی CSV تاریخچه قدم‌ها", TEAL);
         csv.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -1297,6 +1427,8 @@ public class MainActivity extends Activity {
             startActivityForResult(i, REQ_CSV);
         });
         card.addView(csv);
+        card.addView(caption("فایل جدولی تاریخ، قدم، مسافت و کالری هر روز ساخته "
+                + "می‌شود و خودت انتخاب می‌کنی کجا برود؛ مشخصات بدنی و مسیر داخلش نیست."));
         content.addView(card);
 
         LinearLayout gCard = card();
@@ -1308,12 +1440,16 @@ public class MainActivity extends Activity {
             else GoogleAuth.startSignIn(this);
         });
         gCard.addView(signIn);
+        gCard.addView(caption("در این نسخه فعال نیست و با زدنش فقط توضیح می‌آید؛ چیزی "
+                + "به گوگل فرستاده نمی‌شود و رمزت را برنامه هرگز نمی‌بیند."));
         Button driveBackup = bigButton("☁️ پشتیبان در گوگل‌درایو", Color.parseColor("#34A853"));
         driveBackup.setOnClickListener(v -> {
             if (!GoogleAuth.isConfigured()) showInfo("پشتیبان گوگل‌درایو", GoogleAuth.activationStepsFa());
             else toast("اول با گوگل وارد شو");
         });
         gCard.addView(driveBackup);
+        gCard.addView(caption("در این نسخه فعال نیست؛ پشتیبان فایلی روی گوشی همین حالا "
+                + "کار می‌کند و فایل دست خودت می‌ماند."));
         if (!GoogleAuth.isConfigured())
             gCard.addView(tv("ورود گوگل هنوز فعال نیست (ثبت برنامه در کنسول گوگل لازم است)؛ "
                     + "برنامه بدون آن کامل کار می‌کند.", 12, MUTED, false));
@@ -1324,6 +1460,10 @@ public class MainActivity extends Activity {
         Button upd = bigButton("🔄 بررسی به‌روزرسانی", TEAL_DARK);
         upd.setOnClickListener(v -> checkUpdate(true));
         uCard.addView(upd);
+        uCard.addView(caption("از GitHub پرسیده می‌شود نسخه تازه‌ای هست یا نه؛ GitHub "
+                + "آی‌پی گوشی‌ات را می‌بیند ولی داده شخصی‌ای فرستاده نمی‌شود. دانلود و "
+                + "نصب فقط با تأیید خودت است. همین بررسی هنگام باز کردن برنامه هم "
+                + "بی‌صدا انجام می‌شود."));
         uCard.addView(tv("نسخه " + Fa.digits(UpdateChecker.CURRENT_VERSION), 12, MUTED, false));
         Button credit = bigButton("✍️ نوشته‌شده توسط sabkhone", CORAL);
         credit.setOnClickListener(v -> {
@@ -1333,6 +1473,8 @@ public class MainActivity extends Activity {
             } catch (Exception e) { toast("مرورگر پیدا نشد"); }
         });
         uCard.addView(credit);
+        uCard.addView(caption("صفحه sabkhone در GitHub در مرورگر باز می‌شود؛ از برنامه "
+                + "چیزی فرستاده نمی‌شود."));
         uCard.addView(tv("عکس‌های واقعی با مجوز آزاد (Pexels): Alin Serban، "
                 + "MART PRODUCTION و Kamil Szerlag", 11, MUTED, false));
         content.addView(uCard);
@@ -1479,9 +1621,19 @@ public class MainActivity extends Activity {
         startActivity(i);
     }
 
+    /** Short reassuring explanation under an activatable option: what
+     *  happens when tapped, what data is involved. Muted color passes
+     *  WCAG AA on card/bg in every theme (contrast audit in tests). */
+    private TextView caption(String text) {
+        TextView t = tv("ℹ️ " + text, 11, MUTED, false);
+        t.setPadding(dp(8), 0, dp(8), dp(10));
+        return t;
+    }
+
     private interface ToggleAction { void run(boolean on); }
 
-    private Button toggleButton(String label, boolean on, ToggleAction action) {
+    private LinearLayout toggleButton(String label, boolean on, ToggleAction action,
+                                      String captionText) {
         Button b = bigButton((on ? "✅ " : "⬜ ") + label, on ? TEAL : ORANGE);
         b.setTextSize(14);
         final boolean[] state = {on};
@@ -1490,10 +1642,15 @@ public class MainActivity extends Activity {
             action.run(state[0]);
             buildShell(); // re-render settings with new state (tab preserved)
         });
-        return b;
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(b);
+        wrap.addView(caption(captionText));
+        return wrap;
     }
 
-    private Button permRow(String label, String permission, String why) {
+    private LinearLayout permRow(String label, String permission, String why,
+                                 String captionText) {
         boolean granted = Build.VERSION.SDK_INT < 23
                 || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
         Button b = bigButton((granted ? "✅ " : "❌ ") + label + " — " + why,
@@ -1508,7 +1665,11 @@ public class MainActivity extends Activity {
                 ui.postDelayed(this::buildShell, 1200);
             }
         });
-        return b;
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(b);
+        wrap.addView(caption(captionText));
+        return wrap;
     }
 
     // ---------- ui helpers ----------

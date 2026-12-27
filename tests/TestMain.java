@@ -160,7 +160,7 @@ public class TestMain {
         check("update repo", UpdateChecker.latestReleaseUrl()
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases/latest"));
         check("google not configured yet", !GoogleAuth.isConfigured());
-        check("current version 0.1.5", UpdateChecker.CURRENT_VERSION.equals("0.1.5"));
+        check("current version 0.1.6", UpdateChecker.CURRENT_VERSION.equals("0.1.6"));
         // default theme by gender (manual choice always wins)
         check("male default ocean", Themes.defaultIdForGender(true).equals("ocean"));
         check("female default pastel", Themes.defaultIdForGender(false).equals("pastel"));
@@ -177,8 +177,8 @@ public class TestMain {
         check("invalid manual id falls back to gender default",
                 Themes.resolveAfterProfileSave(true, true, "bogus").equals("ocean"));
         check("credit profile url", UpdateChecker.GITHUB_PROFILE_URL.equals("https://github.com/sabkhone"));
-        check("same release not newer", !UpdateChecker.isNewer("v0.1.5", UpdateChecker.CURRENT_VERSION));
-        check("next release newer", UpdateChecker.isNewer("v0.1.6", UpdateChecker.CURRENT_VERSION));
+        check("same release not newer", !UpdateChecker.isNewer("v0.1.6", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.7", UpdateChecker.CURRENT_VERSION));
         String relJson = "{\"tag_name\":\"v0.1.2\",\"body\":\"بهبود حساسیت\",\"assets\":["
                 + "{\"name\":\"notes.txt\",\"browser_download_url\":\"https://example.com/n.txt\"},"
                 + "{\"name\":\"pedometer.apk\",\"browser_download_url\":"
@@ -399,6 +399,25 @@ public class TestMain {
         java.util.List<Route.Point> wide = java.util.Arrays.asList(
                 new Route.Point(35.7, 51.4, 0, 5), new Route.Point(36.7, 52.4, 1, 5));
         check("fit zoom wide smaller", Route.fitZoom(wide, 800, 800, 3, 17) < fz);
+
+        // --- privacy policy truths (v0.1.6) ---
+        String priv = Privacy.fullTextFa();
+        check("privacy sections", Privacy.SECTIONS.length >= 8);
+        check("privacy local only", priv.contains("فقط روی همین گوشی"));
+        check("privacy no ads tracking", priv.contains("تبلیغ") && priv.contains("ردیابی"));
+        check("privacy github update", priv.contains("GitHub") && priv.contains("آی‌پی"));
+        check("privacy zenquotes", priv.contains("ZenQuotes"));
+        check("privacy osm tiles", priv.contains("OpenStreetMap"));
+        check("privacy routes not in backup", priv.contains("مسیرهای GPS داخلش نمی‌رود"));
+        check("privacy google inactive", priv.contains("ورود با گوگل")
+                && priv.contains("فعال نیست") && !GoogleAuth.isConfigured());
+        check("privacy health connect not wired", priv.contains("Health Connect")
+                && priv.contains("وصل نیست"));
+        check("privacy no push token", priv.contains("توکن پوش نداریم")
+                && priv.contains("Firebase وصل"));
+        check("privacy delete all", priv.contains("حذف همه داده‌ها"));
+        check("privacy sabkhone only", priv.contains("github.com/sabkhone")
+                && !priv.contains("@gmail") && !priv.contains("@yahoo"));
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);
