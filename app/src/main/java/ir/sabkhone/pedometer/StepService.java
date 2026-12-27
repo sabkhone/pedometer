@@ -53,6 +53,10 @@ public class StepService extends Service implements SensorEventListener {
     public static final String PREF_PAUSED_BY_SAVER = "paused_by_saver";
     public static final String PREF_PAUSED_BY_IDLE = "paused_by_idle";
     public static final String PREF_BATTERY_PAUSE = "battery_pause";
+    // raw hardware value at idle-pause + its day: idle steps are credited
+    // exactly once from the cumulative delta, and logged when they land
+    private static final String PREF_IDLE_RAW = "idle_pause_raw";
+    private static final String PREF_IDLE_RAW_DAY = "idle_pause_day";
     private static final String PREF_SENSITIVITY = "sensitivity";
     public static volatile boolean running = false;
     /** Idle soft-pause: service + sensor listener stay alive so walking
@@ -293,7 +297,7 @@ public class StepService extends Service implements SensorEventListener {
             // App opened / start tapped during idle soft-pause: resume
             // with the live baseline (steps meanwhile stay countable).
             prefs().edit().putBoolean(PREF_PAUSED_BY_SAVER, false).apply();
-            resumeFromIdle(0);
+            resumeFromIdle(0, false);
             if (wantRoute) startRouteRecording();
             return START_STICKY;
         }
@@ -425,6 +429,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void pauseForSaver() {
+        clearIdleRaw(); // deliberate stop: idle steps never resurrect
         awaitingFirstReading = false;
         releaseWakeLock();
         stopRouteRecording(); // route ends here; a new one starts next count
@@ -461,6 +466,7 @@ public class StepService extends Service implements SensorEventListener {
     /** Zero today in DB + memory. Delta-based counting means the sensor
      *  baseline stays valid: next steps add from 0. */
     private void doResetToday() {
+        clearIdleRaw(); // pre-reset idle steps must not re-add after zero
         long day = Stats.todayEpochDay();
         routeStartSteps -= todaySteps; // keep in-progress route step count
         currentDay = day;
@@ -491,13 +497,22 @@ public class StepService extends Service implements SensorEventListener {
         stopRouteRecording(); // route ends here; a new one starts on resume
         if (autoPauseCheck != null) handler.removeCallbacks(autoPauseCheck);
         session.idlePause();
-        if (usingStepSensor && session.baseline() >= 0) {
-            // persist recoverable baseline: if the process dies while
-            // idle, restart recovers steps walked meanwhile
-            try { Db.get(this).saveCounterState(session.baseline(),
-                    Stats.todayEpochDay(), true); }
-            catch (Throwable ignored) {}
-        } else if (!usingStepSensor && sm != null && sensor != null) {
+        if (usingStepSensor) {
+            // persist raw at pause + recoverable baseline: if the process
+            // dies while idle, restart recovers steps walked meanwhile,
+            // and the credit is logged when it lands (exactly once, from
+            // the cumulative delta — never from this stored raw alone)
+            prefs().edit()
+                    .putFloat(PREF_IDLE_RAW, session.baseline())
+                    .putLong(PREF_IDLE_RAW_DAY, Stats.todayEpochDay())
+                    .apply();
+            if (session.baseline() >= 0) {
+                try { Db.get(this).saveCounterState(session.baseline(),
+                        Stats.todayEpochDay(), true); }
+                catch (Throwable ignored) {}
+            }
+        }
+        if (!usingStepSensor && sm != null && sensor != null) {
             // accelerometer: drop to normal delay while idle (low power),
             // detector still wakes us on the first real steps
             try {
@@ -537,8 +552,13 @@ public class StepService extends Service implements SensorEventListener {
         updateWidgets();
     }
 
-    /** Movement (or app open / start tap) during idle soft-pause. */
-    private void resumeFromIdle(long recoveredSteps) {
+    /** Movement (or app open / start tap) during idle soft-pause.
+     *  App-open resume (v0.1.25 bug): no sensor event had arrived, so
+     *  recoveredSteps was 0 and the idle delta stayed stranded at the
+     *  old count until some future event. Re-registering below flushes
+     *  an immediate cumulative reading, whose delta credits the idle
+     *  steps exactly once and is logged in onSensorChanged. */
+    private void resumeFromIdle(long recoveredSteps, boolean viaMovement) {
         awaitingFirstReading = true;
         idlePaused = false;
         running = true;
@@ -568,9 +588,13 @@ public class StepService extends Service implements SensorEventListener {
         long idleMin = Diagnostics.minutesSince(idlePausedAtMs,
                 System.currentTimeMillis());
         idlePausedAtMs = 0;
-        Diagnostics.log(this, "با راه رفتن خودش ادامه داد"
+        if (viaMovement && recoveredSteps > 0) clearIdleRaw();
+        Diagnostics.log(this, (viaMovement
+                        ? "با راه رفتن خودش ادامه داد"
+                        : "با باز کردن برنامه ادامه داد؛ قدم‌های مدت توقف"
+                                + " با اولین خوانش سنسور شمرده می‌شود")
                 + (recoveredSteps > 0
-                        ? "؛ " + recoveredSteps + " قدم مدت توقف هم شمرده شد"
+                        ? "؛ " + recoveredSteps + " قدم مدت توقف موقت شمرده شد"
                         : "")
                 + (idleMin >= 0
                         ? " (توقف موقت " + idleMin + " دقیقه طول کشید)" : ""));
@@ -653,6 +677,7 @@ public class StepService extends Service implements SensorEventListener {
     }
 
     private void stopCounting(boolean deliberate, String reasonFa) {
+        if (deliberate) clearIdleRaw();
         awaitingFirstReading = false;
         releaseWakeLock();
         stopRouteRecording();
@@ -712,6 +737,15 @@ public class StepService extends Service implements SensorEventListener {
                 // kill right after start still recovers correctly
                 try { Db.get(this).saveCounterState(session.baseline(), day, true); }
                 catch (Throwable ignored) {}
+                if (idlePaused) {
+                    // first reading arrived during idle (baseline was
+                    // unknown at pause): this raw is the pause raw now
+                    try {
+                        prefs().edit()
+                                .putFloat(PREF_IDLE_RAW, session.baseline())
+                                .putLong(PREF_IDLE_RAW_DAY, day).apply();
+                    } catch (Throwable ignored) {}
+                }
             }
         } else {
             long t = e.timestamp / 1_000_000L;
@@ -721,8 +755,17 @@ public class StepService extends Service implements SensorEventListener {
         if (delta > 0 && idlePaused) {
             int kind = Features.pauseKind(manualPause(this), true,
                     prefs().getBoolean(PREF_PAUSED_BY_SAVER, false));
-            if (!Features.shouldResumeOnMovement(kind, delta)) return;
-            resumeFromIdle(delta); // delta itself added below, once
+            if (!Features.shouldResumeOnMovement(kind, delta)) {
+                // manual/saver stop: baseline already advanced by
+                // onValue; persist it non-recoverable so a restart can
+                // neither resurrect nor double-count these steps
+                clearIdleRaw();
+                try { Db.get(this).saveCounterState(session.baseline(),
+                        day, false); }
+                catch (Throwable ignored) {}
+                return;
+            }
+            resumeFromIdle(delta, true); // delta itself added below, once
         }
         if (awaitingFirstReading) {
             // proof the listener is alive after this start/resume; on a
@@ -747,6 +790,15 @@ public class StepService extends Service implements SensorEventListener {
         }
         lastStepAtMs = System.currentTimeMillis();
         lastRealStepAtMs = lastStepAtMs;
+        try {
+            // idle steps landing after an app-open resume or a restart
+            // recovery: say so explicitly, once (pending raw cleared)
+            if (usingStepSensor && pendingIdleRaw(currentDay) >= 0) {
+                clearIdleRaw();
+                Diagnostics.log(this, delta + " قدم مدت توقف موقت شمرده شد"
+                        + " — قدم امروز: " + todaySteps);
+            }
+        } catch (Throwable ignored) {}
         try {
             if (wasRecovered && delta > 0)
                 Diagnostics.log(this, "بازیابی انجام شد: " + delta
@@ -807,6 +859,21 @@ public class StepService extends Service implements SensorEventListener {
     @Override public void onAccuracyChanged(Sensor s, int accuracy) {}
 
     @Override public IBinder onBind(Intent intent) { return null; }
+
+    private void clearIdleRaw() {
+        try {
+            prefs().edit().remove(PREF_IDLE_RAW)
+                    .remove(PREF_IDLE_RAW_DAY).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** Pending idle-pause raw for today, or -1 when none/stale. */
+    private float pendingIdleRaw(long day) {
+        try {
+            if (prefs().getLong(PREF_IDLE_RAW_DAY, -1) != day) return -1;
+            return prefs().getFloat(PREF_IDLE_RAW, -1);
+        } catch (Throwable t) { return -1; }
+    }
 
     private SharedPreferences prefs() {
         return getSharedPreferences("pedometer", MODE_PRIVATE);

@@ -654,6 +654,34 @@ public class TestMain {
         check("idle recovered steps counted", idle.onValue(today, 1025) == 15);
         check("idle no double count", idle.onValue(today, 1025) == 0);
         check("idle continues after resume", idle.onValue(today, 1030) == 5);
+        // v0.1.26 regression: 31 -> idle pause -> +20 during pause ->
+        // app-open start in between -> resume event credits exactly once
+        CounterSession seq = new CounterSession();
+        seq.begin(today, -1, today, false);
+        long seqToday = 0;
+        seqToday += seq.onValue(today, 1000); // first reading, baseline
+        seqToday += seq.onValue(today, 1031);
+        check("seq counted to 31", seqToday == 31);
+        seq.idlePause();
+        float seqPauseRaw = seq.baseline();
+        check("seq pause raw persisted value", seqPauseRaw == 1031);
+        // app-open start during idle: resume must NOT reset the session
+        // or re-baseline; the flushed cumulative reading credits +20
+        seqToday += seq.onValue(today, 1051);
+        check("seq idle steps credited after app-open resume",
+                seqToday == 51);
+        seqToday += seq.onValue(today, 1051);
+        check("seq no double count on repeat event", seqToday == 51);
+        seqToday += seq.onValue(today, 1052);
+        check("seq counting continues after resume", seqToday == 52);
+        // process dies during idle pause: restart recovery from the
+        // persisted pause raw credits the idle delta exactly once
+        CounterSession dead = new CounterSession();
+        dead.begin(today, seqPauseRaw, today, true);
+        long deadToday = 31 + dead.onValue(today, 1051);
+        check("seq restart recovery credits idle steps", deadToday == 51);
+        deadToday += dead.onValue(today, 1051);
+        check("seq restart recovery no double count", deadToday == 51);
         check("diag idle state text",
                 Diagnostics.stateFa(false, false, false, true).contains("توقف موقت"));
         check("hourly sum", Features.hourlySum(new long[]{1, 2, 3}) == 6);
