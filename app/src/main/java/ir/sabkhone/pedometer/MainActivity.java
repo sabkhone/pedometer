@@ -10,7 +10,9 @@ import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.PowerManager;
 import android.text.TextUtils;
@@ -630,30 +632,36 @@ public class MainActivity extends Activity {
         header.setOnClickListener(v -> {
             freePlayerOpen = !freePlayerOpen;
             toast(freePlayerOpen
-                    ? "🎧 موسیقی و پادکست رایگان باز شد"
-                    : "🎧 موسیقی و پادکست رایگان بسته شد");
+                    ? "🎧 موسیقی، پادکست و کتاب صوتی رایگان باز شد"
+                    : "🎧 موسیقی، پادکست و کتاب صوتی رایگان بسته شد");
             showTab();
         });
         card.addView(header);
         if (freePlayerOpen) {
-            for (FreePlayer.Source src : FreePlayer.SOURCES) {
-                Button b = bigButton(src.labelFa, CORAL);
-                b.setTextSize(14);
-                final String url = src.url;
-                b.setOnClickListener(v -> {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse(url)));
-                    } catch (Exception e) {
-                        toast("مرورگر پیدا نشد؛ این سرویس باز نشد");
-                    }
-                });
-                card.addView(b);
-                card.addView(caption(src.descFa));
-            }
+            addPlayerSources(card, FreePlayer.SOURCES);
+            card.addView(tv(FreePlayer.audiobookHeaderFa(), 16, TEAL_DARK, true));
+            addPlayerSources(card, FreePlayer.AUDIOBOOK_SOURCES);
             card.addView(caption(FreePlayer.captionFa()));
         }
         content.addView(card);
+    }
+
+    private void addPlayerSources(LinearLayout card, FreePlayer.Source[] sources) {
+        for (FreePlayer.Source src : sources) {
+            Button b = bigButton(src.labelFa, CORAL);
+            b.setTextSize(14);
+            final String url = src.url;
+            b.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(url)));
+                } catch (Exception e) {
+                    toast("مرورگر پیدا نشد؛ این سرویس باز نشد");
+                }
+            });
+            card.addView(b);
+            card.addView(caption(src.descFa));
+        }
     }
 
     /** Home Google prompt (Pouria's design 2026-12-27): sign-in card until
@@ -2222,6 +2230,19 @@ public class MainActivity extends Activity {
         }
         tCard.addView(caption("فقط رنگ برنامه و ویجت‌ها عوض می‌شود و انتخابت روی گوشی "
                 + "ذخیره می‌شود؛ هیچ داده‌ای جابه‌جا نمی‌شود."));
+        boolean floral = floralOn();
+        Button floralToggle = bigButton((floral ? "✅ " : "⬜ ")
+                + Floral.labelFa(floral), floral ? TEAL : ORANGE);
+        floralToggle.setOnClickListener(v -> {
+            boolean next = !floralOn();
+            getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                    .putBoolean(Floral.PREF_KEY, next).apply();
+            toast(next ? "پس‌زمینه گل‌دار فعال شد 🌸"
+                    : "پس‌زمینه گل‌دار غیرفعال شد؛ کارت‌ها ساده شدند");
+            rerenderPreservingScroll();
+        });
+        tCard.addView(floralToggle);
+        tCard.addView(caption(Floral.captionFa()));
         themeBody.addView(tCard);
 
         // --- in-app text size (app setting wins over phone font size) ---
@@ -3360,6 +3381,24 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Floral card/button background (v0.1.53): default on, toggle in
+     *  theme settings. Pattern alpha is low enough that text/muted
+     *  contrast stays WCAG AA in every theme (audited in tests). */
+    private boolean floralOn() {
+        return getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(Floral.PREF_KEY, Floral.DEFAULT_ON);
+    }
+
+    private Drawable withFloral(Drawable base, float radiusPx, boolean button) {
+        if (!floralOn()) return base;
+        FloralDrawable floral = button
+                ? new FloralDrawable(Color.WHITE, Color.WHITE,
+                        Floral.BUTTON_ALPHA, radiusPx, true)
+                : new FloralDrawable(theme.primary, theme.accent,
+                        Floral.CARD_ALPHA, radiusPx, false);
+        return new LayerDrawable(new Drawable[]{base, floral});
+    }
+
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
@@ -3369,7 +3408,7 @@ public class MainActivity extends Activity {
                 new int[]{CARD, theme.dark ? CARD : lighten(CARD)});
         bg.setCornerRadius(dp(28));
         bg.setStroke(dp(1), PINK_SOFT);
-        c.setBackground(bg);
+        c.setBackground(withFloral(bg, dp(28), false));
         c.setElevation(dp(4));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(7), 0, dp(7));
@@ -3432,7 +3471,7 @@ public class MainActivity extends Activity {
         GradientDrawable tintBg = new GradientDrawable();
         tintBg.setCornerRadius(dp(16));
         tintBg.setColor(tint);
-        c.setBackground(tintBg);
+        c.setBackground(withFloral(tintBg, dp(16), false));
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         TextView v = tv(value, 19, TEAL_DARK, true);
         v.setGravity(Gravity.CENTER);
@@ -3478,8 +3517,9 @@ public class MainActivity extends Activity {
         disabled.setColor(MUTED);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
-        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
-        states.addState(new int[]{}, normal);
+        states.addState(new int[]{android.R.attr.state_pressed},
+                withFloral(pressed, dp(16), true));
+        states.addState(new int[]{}, withFloral(normal, dp(16), true));
         return states;
     }
 

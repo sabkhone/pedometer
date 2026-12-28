@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.52", UpdateChecker.CURRENT_VERSION.equals("0.1.52"));
+        check("current version 0.1.53", UpdateChecker.CURRENT_VERSION.equals("0.1.53"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.53", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.54", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1372,6 +1372,32 @@ public class TestMain {
         }
         near("contrast black/white", Themes.contrastRatio(0xFF000000, 0xFFFFFFFF), 21, 0.1);
 
+        // --- floral card/button background (v0.1.53): pattern alpha must
+        // keep text/muted WCAG AA over the worst blended card color ---
+        check("floral default on", Floral.DEFAULT_ON);
+        check("floral label on", Floral.labelFa(true).contains("روشن"));
+        check("floral label off", Floral.labelFa(false).contains("خاموش"));
+        check("floral blend alpha0 is base",
+                Floral.blend(0xFF112233, 0xFFAABBCC, 0) == 0xFF112233);
+        check("floral blend alpha255 is overlay",
+                Floral.blend(0xFF112233, 0xFFAABBCC, 255) == 0xFFAABBCC);
+        for (Themes.Theme t : Themes.ALL) {
+            int[] petalColors = {t.primary, t.accent, t.secondary};
+            for (int pc : petalColors) {
+                int worst = Floral.blend(t.card, pc, Floral.CARD_ALPHA + 18);
+                check(t.id + " floral text/card AA",
+                        Themes.contrastRatio(t.text, worst) >= 4.5);
+                check(t.id + " floral muted/card AA",
+                        Themes.contrastRatio(t.muted, worst) >= 4.5);
+            }
+            // white petals on filled button: button text stays large-AA
+            int btnWorst = Floral.blend(t.primary, 0xFFFFFFFF,
+                    Floral.BUTTON_ALPHA + 30);
+            check(t.id + " floral button text large",
+                    Math.max(Themes.contrastRatio(0xFFFFFFFF, btnWorst),
+                            Themes.contrastRatio(0xFF1A1A2E, btnWorst)) >= 3.0);
+        }
+
         // --- GPS route logic (v0.1.5) ---
         // Tehran-ish synthetic points, ~111m per 0.001 deg latitude
         Route.Point rp0 = new Route.Point(35.7000, 51.4000, 1000000, 5);
@@ -2140,6 +2166,24 @@ public class TestMain {
                     || src.url.contains("youtube")) noBlocked = false;
         check("player no blocked sources", noBlocked);
         check("player caption iran", FreePlayer.captionFa().contains("ایرانی اول"));
+        // audiobook section (v0.1.53): Iranian legal first, paid labelled
+        check("audiobook sources", FreePlayer.AUDIOBOOK_SOURCES.length >= 5);
+        check("audiobook iran first",
+                FreePlayer.AUDIOBOOK_SOURCES[0].url.contains("shenoto.com")
+                && FreePlayer.AUDIOBOOK_SOURCES[1].url.contains("taaghche.com")
+                && FreePlayer.AUDIOBOOK_SOURCES[2].url.contains("iranseda.ir"));
+        boolean abHttps = true, paidLabelled = true, librivoxLabelled = false;
+        for (FreePlayer.Source src : FreePlayer.AUDIOBOOK_SOURCES) {
+            if (!src.url.startsWith("https://")) abHttps = false;
+            if ((src.url.contains("fidibo") || src.url.contains("navaar"))
+                    && !src.descFa.contains("پولی")) paidLabelled = false;
+            if (src.url.contains("librivox")
+                    && src.descFa.contains("ممکن است")) librivoxLabelled = true;
+        }
+        check("audiobook links https", abHttps);
+        check("audiobook paid labelled honest", paidLabelled);
+        check("audiobook librivox labelled", librivoxLabelled);
+        check("audiobook header", FreePlayer.audiobookHeaderFa().contains("کتاب صوتی"));
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);

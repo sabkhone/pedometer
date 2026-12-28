@@ -47,29 +47,30 @@ public final class Themes {
 
     public static final Theme[] ALL = {
         new Theme("pastel", "پاستلی", false,
-            c("#FFF7F0"), c("#FFFFFF"), c("#4A2C3A"), c("#7D6070"),
+            c("#FFF7F0"), c("#FFFFFF"), c("#4A2C3A"), c("#6E5463"),
             c("#B93A58"), c("#C66A1A"), c("#009C85"),
             c("#FFE3E8"), c("#DFF6F0"), c("#B93A58"), c("#A85500"), c("#FFFFFF")),
         new Theme("nature", "طبیعت سبز", false,
-            c("#F2F7EE"), c("#FFFFFF"), c("#22392A"), c("#5A6D5F"),
+            c("#F2F7EE"), c("#FFFFFF"), c("#22392A"), c("#4F6054"),
             c("#096A36"), c("#639812"), c("#2E7D6B"),
             c("#E1F0DC"), c("#DDF0EA"), c("#2E7D4F"), c("#4E7F00"), c("#FFFFFF")),
         new Theme("sunset", "غروب نارنجی", false,
-            c("#FFF4E8"), c("#FFFFFF"), c("#4A2A1E"), c("#816151"),
+            c("#FFF4E8"), c("#FFFFFF"), c("#4A2A1E"), c("#725547"),
             c("#BC3F00"), c("#B57700"), c("#D64550"),
             c("#FFE7D6"), c("#FDE3E3"), c("#BC3F00"), c("#966200"), c("#FFFFFF")),
         new Theme("ocean", "آبی دریا", false,
-            c("#EEF6FA"), c("#FFFFFF"), c("#17384A"), c("#536C7C"),
+            c("#EEF6FA"), c("#FFFFFF"), c("#17384A"), c("#495F6D"),
             c("#0074AF"), c("#0097A9"), c("#009C85"),
             c("#EAF5FB"), c("#DFF6F0"), c("#1565A6"), c("#007D8C"), c("#FFFFFF")),
         new Theme("night", "شب تیره", true,
-            c("#141A24"), c("#1F2836"), c("#EDF2F7"), c("#9FB0C3"),
+            c("#141A24"), c("#1F2836"), c("#EDF2F7"), c("#ABB9CA"),
             c("#7C9EFF"), c("#B79CED"), c("#3ED6B5"),
             c("#2A3750"), c("#1E3A36"), c("#24314D"), c("#3B2E5E"), c("#FFFFFF")),
     };
 
     /** WCAG contrast ratio between two ARGB colors (1..21). Theme values
      *  are audited in tests: small text pairs >= 4.5, large/UI >= 3.
+     *  Muted strengthened again in v0.1.53 so floral card pattern keeps AA.
      *  Colors darkened in v0.1.5 within their hue families (OKLCH ramps
      *  from the color_palette_design skill) after the audit found muted
      *  and white-on-header text below AA in the light themes. */

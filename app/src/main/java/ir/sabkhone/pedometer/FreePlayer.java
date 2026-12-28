@@ -41,6 +41,35 @@ public final class FreePlayer {
                 "https://www.jamendo.com/explore"),
     };
 
+    // Audiobook section (v0.1.53): Iranian legal sources first.
+    // Fidibo/Navar are mostly paid — labelled honestly as free
+    // samples only. LibriVox is public-domain but foreign, so it
+    // carries the may-not-open label.
+    public static final Source[] AUDIOBOOK_SOURCES = {
+        new Source("📚 شنوتو — کتاب صوتی",
+                "کتاب صوتی و پادکست فارسی، بخش رایگان دارد و در ایران باز می‌شود",
+                "https://shenoto.com/"),
+        new Source("📖 طاقچه — کتاب‌های رایگان",
+                "کتاب الکترونیکی و صوتی؛ هزاران عنوان رایگان قانونی دارد",
+                "https://taaghche.com/"),
+        new Source("🎙️ ایران‌صدا — کتاب گویا",
+                "رادیو اینترنتی رسمی ایران؛ کتاب‌های گویای فارسی رایگان",
+                "https://book.iranseda.ir/"),
+        new Source("📚 فیدیبو — کتاب صوتی",
+                "بیشتر کتاب‌هایش پولی‌اند؛ نمونه و بخش رایگان هم دارد",
+                "https://fidibo.com/landing/audiobook"),
+        new Source("🎧 نوار — کتاب صوتی",
+                "بیشتر کتاب‌هایش پولی‌اند؛ نمونه و بخش رایگان هم دارد",
+                "https://www.navaar.ir/"),
+        new Source("🌍 لیبری‌واکس — کتاب صوتی کلاسیک",
+                "کتاب‌های کلاسیک انگلیسی با مجوز عمومی و رایگان؛ ممکن است روی بعضی اینترنت‌ها باز نشود",
+                "https://librivox.org/"),
+    };
+
+    public static String audiobookHeaderFa() {
+        return "📚 کتاب صوتی";
+    }
+
     /** Honest caption: links only, nothing plays inside the app,
      *  availability depends on the service and the network. */
     public static String captionFa() {
@@ -52,6 +81,6 @@ public final class FreePlayer {
     }
 
     public static String headerFa() {
-        return "🎧 موسیقی و پادکست رایگان";
+        return "🎧 موسیقی، پادکست و کتاب صوتی رایگان";
     }
 }
