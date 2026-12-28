@@ -52,9 +52,10 @@ public final class WidgetSync {
         return (int) Math.floorMod(epochDay + 5, 7);
     }
 
-    /** Ring fill toward goal, 0..1 (clamped past goal). */
+    /** Ring fill, 0..1, rescaled past the goal (v0.1.45): 150% of
+     *  goal fills the ring three-quarters toward 2x goal. */
     public static double ringFraction(long steps, int goal) {
-        return Features.goalFraction(steps, goal);
+        return Features.goalFractionScaled(steps, goal);
     }
 
     /** Large-widget stat values, Persian digits, same estimates as app. */
@@ -69,8 +70,9 @@ public final class WidgetSync {
         return Fa.num(Features.activeMinutes(steps), 0) + " دقیقه";
     }
 
-    /** Thin progress bar position, 0..1000 (permille of goal). */
+    /** Thin progress bar position, 0..1000, rescaled past the goal
+     *  (v0.1.45) so the bar keeps moving instead of sitting full. */
     public static int progressPermille(long steps, int goal) {
-        return (int) Math.round(Features.goalFraction(steps, goal) * 1000);
+        return (int) Math.round(Features.goalFractionScaled(steps, goal) * 1000);
     }
 }

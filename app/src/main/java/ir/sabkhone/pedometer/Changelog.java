@@ -38,6 +38,12 @@ public final class Changelog {
             if (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
             return "نسخه " + Fa.digits(v);
         }
+        /** Display notes (v0.1.45, owner request): readable changelog
+         *  text is hidden; only a short hash code of the notes shows,
+         *  so the log means nothing to anyone else. Version/date stay. */
+        public String displayNotes() {
+            return "🔒 " + hashCode12(tag + "\n" + notes);
+        }
         /** ISO date -> Persian digits yyyy/mm/dd, or empty. */
         public String dateFa() {
             if (date == null || date.length() < 10) return "";
@@ -104,6 +110,20 @@ public final class Changelog {
     private static int parsePart(String s) {
         try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); }
         catch (NumberFormatException e) { return 0; }
+    }
+
+    /** Short SHA-256 code (12 hex chars) of changelog text. */
+    public static String hashCode12(String text) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((text == null ? "" : text)
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6; i++) sb.append(String.format("%02x", d[i]));
+            return sb.toString();
+        } catch (Exception e) {
+            return "------------";
+        }
     }
 
     public static String releasesUrl(String owner, String repo) {

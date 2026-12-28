@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.44", UpdateChecker.CURRENT_VERSION.equals("0.1.44"));
+        check("current version 0.1.45", UpdateChecker.CURRENT_VERSION.equals("0.1.45"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -288,8 +288,16 @@ public class TestMain {
                 WidgetSync.waitMs(20000, 10000, false) == 0);
         check("widget progress permille half goal",
                 WidgetSync.progressPermille(5000, 10000) == 500);
-        check("widget progress permille clamped past goal",
-                WidgetSync.progressPermille(25000, 10000) == 1000);
+        check("widget progress permille rescaled 250pct toward 3x",
+                WidgetSync.progressPermille(25000, 10000) == 833);
+        check("widget progress permille 150pct toward 2x",
+                WidgetSync.progressPermille(15000, 10000) == 750);
+        check("widget progress permille exactly goal full",
+                WidgetSync.progressPermille(10000, 10000) == 1000);
+        check("widget progress permille exactly 2x full",
+                WidgetSync.progressPermille(20000, 10000) == 1000);
+        check("widget progress permille just past goal rescales",
+                WidgetSync.progressPermille(10100, 10000) == 505);
         check("widget progress permille zero steps",
                 WidgetSync.progressPermille(0, 10000) == 0);
         // v0.1.27 large widget: weekday letters (Jalali week, Saturday
@@ -313,8 +321,9 @@ public class TestMain {
         check("weekday pre-epoch floor mod",
                 WidgetSync.weekdayIndex(-1) == 4);
         near("ring fraction half", WidgetSync.ringFraction(5000, 10000), 0.5, 0.001);
-        near("ring fraction clamped past goal",
-                WidgetSync.ringFraction(25000, 10000), 1.0, 0.001);
+        near("ring fraction rescaled past goal",
+                WidgetSync.ringFraction(25000, 10000), 0.833, 0.001);
+        near("ring fraction 150pct", WidgetSync.ringFraction(15000, 10000), 0.75, 0.001);
         near("ring fraction zero", WidgetSync.ringFraction(0, 10000), 0.0, 0.001);
         check("widget distance km fa",
                 WidgetSync.distanceFa(7.26, false).equals("۷٫۲۶ کیلومتر"));
@@ -481,9 +490,16 @@ public class TestMain {
         check("changelog null json", Changelog.parseReleases(null).isEmpty());
         check("changelog url", Changelog.releasesUrl("sabkhone", "pedometer")
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
+        check("changelog display hashed not readable",
+                cl.get(0).displayNotes().startsWith("🔒 ")
+                && cl.get(0).displayNotes().length() == 15
+                && !cl.get(0).displayNotes().contains("دکمه‌ها"));
+        check("changelog hash stable",
+                Changelog.hashCode12("abc").equals(Changelog.hashCode12("abc"))
+                && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.45", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.46", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -606,14 +622,22 @@ public class TestMain {
         check("remaining text fa digits", Features.remainingFa(3500, 10000).contains("۶٬۵۰۰")
                 && Features.remainingFa(3500, 10000).contains("تا هدف مانده"));
         check("remaining text done", Features.remainingFa(10000, 10000).contains("هدف امروز کامل شد"));
-        check("remaining text over goal done", Features.remainingFa(11000, 10000).contains("کامل شد"));
+        check("remaining text over goal percent", Features.remainingFa(11000, 10000).contains("از هدف رد شدی")
+                && Features.remainingFa(11000, 10000).contains("۱۱۰٪"));
+        check("goal scale multiple under", Features.goalScaleMultiple(9000, 10000) == 1);
+        check("goal scale multiple exact goal", Features.goalScaleMultiple(10000, 10000) == 1);
+        check("goal scale multiple 150pct", Features.goalScaleMultiple(15000, 10000) == 2);
+        check("goal scale multiple exact 2x", Features.goalScaleMultiple(20000, 10000) == 2);
+        check("goal scale multiple 201pct", Features.goalScaleMultiple(20100, 10000) == 3);
+        check("goal scale tomorrow default", Features.goalScaleMultiple(0, 10000) == 1);
+        check("goal percent raw uncapped", Features.goalPercentRaw(15000, 10000) == 150);
         // v0.1.34: small widget is 2x1 — short remaining line must fit
         check("remaining short fa digits", Features.remainingShortFa(3500, 10000)
                 .equals("🎯 ۶٬۵۰۰ تا هدف"));
         check("remaining short done", Features.remainingShortFa(10000, 10000)
                 .contains("هدف کامل شد"));
-        check("remaining short over goal done", Features.remainingShortFa(11000, 10000)
-                .contains("کامل شد"));
+        check("remaining short over goal percent", Features.remainingShortFa(11000, 10000)
+                .contains("۱۱۰٪"));
         // --- v0.1.12: goal textbox/slider parsing ---
         check("goal parse latin", Features.parseGoal("8000") == 8000);
         check("goal parse persian", Features.parseGoal("۸۰۰۰") == 8000);

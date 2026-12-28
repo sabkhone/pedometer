@@ -92,7 +92,7 @@ final class WidgetCard {
                     ringBitmap(WidgetSync.ringFraction(steps, goal), dark));
             rv.setTextColor(R.id.widget_goal_percent, theme.muted);
             rv.setTextViewText(R.id.widget_goal_percent,
-                    Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف");
+                    Fa.num(Features.goalPercentRaw(steps, goal)) + "٪ هدف");
 
             int[] dayIds = {R.id.widget_day0, R.id.widget_day1,
                     R.id.widget_day2, R.id.widget_day3, R.id.widget_day4,

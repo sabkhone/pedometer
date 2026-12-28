@@ -86,6 +86,13 @@ public class RouteMapView extends View {
         invalidate();
     }
 
+    /** Dialog layout settles after first draw; refit once the real
+     *  size is known so the whole route is framed at open (v0.1.45). */
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        if (!userMoved && w > 0 && h > 0) { zoom = -1; invalidate(); }
+    }
+
     public void zoomBy(int delta) {
         if (zoom < 0) return;
         zoomAround(getWidth() / 2f, getHeight() / 2f,
@@ -294,10 +301,10 @@ public class RouteMapView extends View {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
         p.setColor(Color.WHITE);
-        p.setStrokeWidth(13f);
+        p.setStrokeWidth(16f);
         cv.drawPath(path, p);
         p.setColor(theme.primary);
-        p.setStrokeWidth(8f);
+        p.setStrokeWidth(10f);
         cv.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
         marker(cv, points.get(0), w, h, Color.parseColor("#2E9E5B"));

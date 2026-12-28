@@ -3,6 +3,7 @@ package ir.sabkhone.pedometer;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -525,7 +526,7 @@ public class MainActivity extends Activity {
                         fmtSpeed(Features.speedKmh(steps, profile)), PINK_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         row2.addView(statCard("🎯 هدف امروز",
-                        Fa.num(Features.goalPercent(steps, goal)) + "٪", MINT_SOFT),
+                        Fa.num(Features.goalPercentRaw(steps, goal)) + "٪", MINT_SOFT),
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row2);
         content.addView(caption("زمان فعال و سرعت تخمینی‌اند و از روی قدم‌ها "
@@ -787,7 +788,7 @@ public class MainActivity extends Activity {
 
     private void shareToday(long steps, int goal) {
         String text = "امروز " + Fa.num(steps) + " قدم راه رفتم 👟 ("
-                + Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف) • "
+                + Fa.num(Features.goalPercentRaw(steps, goal)) + "٪ هدف) • "
                 + fmtDist(profile.distanceKm(steps), 2) + " • "
                 + Fa.num(profile.calories(steps), 0) + " کالری — قدم‌شمار sabkhone";
         try {
@@ -811,7 +812,7 @@ public class MainActivity extends Activity {
             paint.setTextSize(52);
             cv.drawText("قدم امروز", 450, 510, paint);
             paint.setTextSize(44);
-            cv.drawText(Fa.num(Features.goalPercent(steps, goal)) + "٪ هدف • "
+            cv.drawText(Fa.num(Features.goalPercentRaw(steps, goal)) + "٪ هدف • "
                     + fmtDist(profile.distanceKm(steps), 2), 450, 640, paint);
             cv.drawText(Fa.num(profile.calories(steps), 0) + " کالری سوخته", 450, 720, paint);
             paint.setTextSize(36);
@@ -821,12 +822,7 @@ public class MainActivity extends Activity {
             try (FileOutputStream os = new FileOutputStream(out)) {
                 bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
             }
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("image/png");
-            i.putExtra(Intent.EXTRA_STREAM, SimpleFileProvider.uriFor(out.getName()));
-            i.putExtra(Intent.EXTRA_TEXT, text);
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, "اشتراک نتیجه امروز"));
+            shareFile(out, "image/png", text, "اشتراک نتیجه امروز");
         } catch (Exception e) {
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("text/plain");
@@ -1207,14 +1203,15 @@ public class MainActivity extends Activity {
     private void showRouteMap(long routeId) {
         java.util.List<Route.Point> pts = db.routePoints(routeId);
         if (pts.size() < 2) { toast("این مسیر نقطه کافی ندارد"); return; }
+        // v0.1.45: dialog content scrolls and the map is first, so the
+        // fitted route center is on screen at open — before, a photo
+        // header + tall map + buttons overflowed the dialog and the
+        // visible strip showed the area above the route (looked like
+        // "current location, no route").
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        PhotoView routePhoto = new PhotoView(this, "photo-route.jpg");
-        routePhoto.cornerRadius = dp(16);
-        routePhoto.focusY = 0.38f; // wooden trail signpost in fog
-        box.addView(routePhoto, new LinearLayout.LayoutParams(-1, dp(90)));
         RouteMapView map = new RouteMapView(this, pts, theme);
-        box.addView(map, new LinearLayout.LayoutParams(-1, dp(420)));
+        box.addView(map, new LinearLayout.LayoutParams(-1, dp(380)));
         Button zin = bigButton("➕ بزرگ‌تر", TEAL);
         zin.setOnClickListener(v -> map.zoomBy(1));
         Button zout = bigButton("➖ کوچک‌تر", ORANGE);
@@ -1227,14 +1224,25 @@ public class MainActivity extends Activity {
                 + "انگشت بکش تا جابه‌جا شود و دوبار بزن تا بزرگ‌تر شود."));
         box.addView(caption("بزرگ و کوچک کردن نقشه ممکن است تصویر نقشه تازه‌ای از "
                 + "OpenStreetMap بگیرد؛ تصویرها روی گوشی ذخیره می‌شوند تا آفلاین هم دیده شوند."));
+        Route.Session session = null;
+        for (Route.Session s : db.routes())
+            if (s.id == routeId) { session = s; break; }
+        if (session != null) {
+            final Route.Session fs = session;
+            Button share = bigButton("📤 اشتراک این مسیر", ORANGE);
+            share.setOnClickListener(v -> showRouteShare(fs));
+            box.addView(share);
+        }
         TextView info = tv("مسافت GPS: " + fmtDist(Route.distanceM(pts) / 1000.0, 2)
                 + " • مدت: " + Fa.num(Math.max(1, Route.durationMs(pts) / 60000)) + " دقیقه"
                 + "\nنقطه سبز شروع و نقطه قرمز پایان است. نقشه: © OpenStreetMap contributors"
                 + " (تایل‌ها روی گوشی ذخیره می‌شوند تا بعداً آفلاین هم دیده شوند؛ "
                 + "بدون اینترنت مسیر به‌صورت شماتیک کشیده می‌شود).", 12, MUTED, false);
         box.addView(info);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
         new AlertDialog.Builder(this).setTitle("🗺️ نقشه مسیر")
-                .setView(box).setPositiveButton("بستن", null).show();
+                .setView(sv).setPositiveButton("بستن", null).show();
     }
 
     /** «اشتراک» route dialog (v0.1.31, owner design): share image,
@@ -1328,6 +1336,23 @@ public class MainActivity extends Activity {
         return bmp;
     }
 
+    /** Share a cache file so the receiving app can actually read it:
+     *  the URI must ride in ClipData with the grant flag, otherwise
+     *  many receivers (messengers) get a permission error and the
+     *  share silently fails (owner report v0.1.45). */
+    private void shareFile(File out, String type, String text, String title) {
+        Uri uri = SimpleFileProvider.uriFor(out.getName());
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType(type);
+        i.putExtra(Intent.EXTRA_STREAM, uri);
+        if (text != null) i.putExtra(Intent.EXTRA_TEXT, text);
+        i.setClipData(ClipData.newUri(getContentResolver(), out.getName(), uri));
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(i, title);
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(chooser);
+    }
+
     private void shareRouteImage(Route.Session s) {
         try {
             java.util.List<Route.Point> pts = db.routePoints(s.id);
@@ -1338,15 +1363,12 @@ public class MainActivity extends Activity {
             try (FileOutputStream os = new FileOutputStream(out)) {
                 bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
             }
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("image/png");
-            i.putExtra(Intent.EXTRA_STREAM, SimpleFileProvider.uriFor(out.getName()));
-            i.putExtra(Intent.EXTRA_TEXT, Route.shareTextFa(routeDateFa(s),
-                    fmtDist(s.distanceM / 1000.0, 2), s.steps, routeMinutes(s)));
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, "اشتراک عکس مسیر"));
+            if (out.length() == 0) throw new Exception("empty image");
+            shareFile(out, "image/png", Route.shareTextFa(routeDateFa(s),
+                    fmtDist(s.distanceM / 1000.0, 2), s.steps, routeMinutes(s)),
+                    "اشتراک عکس مسیر");
         } catch (Exception e) {
-            toast("ساخت عکس مسیر نشد");
+            toast("فرستادن عکس مسیر نشد؛ دوباره بزن یا ذخیره در گالری را انتخاب کن");
         }
     }
 
@@ -1407,13 +1429,10 @@ public class MainActivity extends Activity {
                 os.write(Route.toGpx("قدم‌شمار sabkhone", pts)
                         .getBytes(StandardCharsets.UTF_8));
             }
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("application/gpx+xml");
-            i.putExtra(Intent.EXTRA_STREAM, SimpleFileProvider.uriFor(name));
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, "اشتراک فایل مسیر"));
+            if (out.length() == 0) throw new Exception("empty gpx");
+            shareFile(out, "application/gpx+xml", null, "اشتراک فایل مسیر");
         } catch (Exception e) {
-            toast("ساخت فایل مسیر نشد");
+            toast("فرستادن فایل مسیر نشد؛ دوباره بزن");
         }
     }
 
@@ -2738,10 +2757,8 @@ public class MainActivity extends Activity {
             TextView h = tv(head, 16, TEAL_DARK, true);
             h.setPadding(0, dp(14), 0, dp(2));
             box.addView(h);
-            if (!e.name.isEmpty() && !e.name.contains(e.tag))
-                box.addView(tv(e.name, 13, TEAL_DARK, true));
-            box.addView(tv(e.notes.isEmpty() ? "بهبودها و رفع اشکال‌های کوچک." : e.notes,
-                    13, TEAL_DARK, false));
+            // v0.1.45 owner request: changelog text hidden, hash only.
+            box.addView(tv(e.displayNotes(), 13, TEAL_DARK, false));
         }
         sv.addView(box);
         return new AlertDialog.Builder(this)

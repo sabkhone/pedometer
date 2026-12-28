@@ -222,6 +222,31 @@ public final class Features {
         return (int) Math.min(100, steps * 100 / Math.max(1, clampGoal(goal)));
     }
 
+    /** Uncapped percent of goal (150 = half again past the goal). */
+    public static long goalPercentRaw(long steps, int goal) {
+        return Math.max(0, steps) * 100 / Math.max(1, clampGoal(goal));
+    }
+
+    /** Progress-bar scale multiple (v0.1.45, owner request): at or
+     *  under the goal the bar fills toward 1x goal; past it the bar
+     *  rescales to the next goal multiple (150% fills toward 2x,
+     *  250% toward 3x) instead of sitting full. Pure function of
+     *  today's steps, so tomorrow starts back at the default scale. */
+    public static long goalScaleMultiple(long steps, int goal) {
+        long g = Math.max(1, clampGoal(goal));
+        long s = Math.max(0, steps);
+        if (s <= g) return 1;
+        return (s + g - 1) / g;
+    }
+
+    /** Bar/ring fill under the rescaled scale, 0..1. */
+    public static double goalFractionScaled(long steps, int goal) {
+        long g = Math.max(1, clampGoal(goal));
+        double f = (double) Math.max(0, steps)
+                / (g * goalScaleMultiple(steps, goal));
+        return Math.max(0, Math.min(1, f));
+    }
+
     /** Steps still needed to reach today's goal; 0 once reached/passed. */
     public static long remainingToGoal(long steps, int goal) {
         return Math.max(0, clampGoal(goal) - Math.max(0, steps));
@@ -236,16 +261,20 @@ public final class Features {
     /** Widget/home line: how much is left, or celebration when done. */
     public static String remainingFa(long steps, int goal) {
         long left = remainingToGoal(steps, goal);
-        if (left <= 0) return "🎉 هدف امروز کامل شد!";
-        return "🎯 " + Fa.num(left) + " قدم تا هدف مانده";
+        if (left > 0) return "🎯 " + Fa.num(left) + " قدم تا هدف مانده";
+        if (steps > clampGoal(goal))
+            return "🎉 از هدف رد شدی! " + Fa.num(goalPercentRaw(steps, goal)) + "٪ هدف";
+        return "🎉 هدف امروز کامل شد!";
     }
 
     /** Short remaining line for the 2x1 small widget (v0.1.34): same
      *  meaning as remainingFa, few enough characters to fit one row. */
     public static String remainingShortFa(long steps, int goal) {
         long left = remainingToGoal(steps, goal);
-        if (left <= 0) return "🎉 هدف کامل شد";
-        return "🎯 " + Fa.num(left) + " تا هدف";
+        if (left > 0) return "🎯 " + Fa.num(left) + " تا هدف";
+        if (steps > clampGoal(goal))
+            return "🎉 " + Fa.num(goalPercentRaw(steps, goal)) + "٪ هدف";
+        return "🎉 هدف کامل شد";
     }
 
     /** Consecutive goal-met days ending today (or yesterday if today not yet met). */
