@@ -182,7 +182,7 @@ final class WidgetCard {
                 Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         float stroke = RING_PX * 0.055f;
-        float inset = stroke / 2f + 2f;
+        float inset = stroke / 2f + RING_PX * 0.06f; // ring fully inside card frame (v0.1.47)
         RectF oval = new RectF(inset, inset, RING_PX - inset, RING_PX - inset);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setStyle(Paint.Style.STROKE);

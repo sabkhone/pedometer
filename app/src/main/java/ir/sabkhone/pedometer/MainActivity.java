@@ -1249,20 +1249,45 @@ public class MainActivity extends Activity {
      *  save image to gallery, or share the GPX file. Nothing leaves
      *  the phone until the user picks one of these. */
     private void showRouteShare(Route.Session s) {
+        // v0.1.47 root cause: AlertDialog setMessage + setItems shows
+        // the message and silently drops the item list on Android —
+        // the owner saw only «نه، بی‌خیال», no share action at all.
+        // Custom view: privacy note + three equal full-width buttons
+        // (scrollable, large-font safe), cancel stays as dialog button.
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+        box.addView(tv("عکس مسیر، شکل مسیرت و آمارش را نشان می‌دهد؛ "
+                + "فقط برای کسی بفرست که اشکالی ندارد مسیرت را ببیند.",
+                13, MUTED, false));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        int[] colors = {TEAL, ORANGE, CORAL};
         Route.ShareOption[] opts = Route.shareOptions();
-        String[] labels = new String[opts.length];
-        for (int i = 0; i < opts.length; i++) labels[i] = opts[i].labelFa;
-        new AlertDialog.Builder(this)
+        for (int i = 0; i < opts.length; i++) {
+            final Route.ShareOption opt = opts[i];
+            Button b = bigButton(opt.labelFa, colors[i % colors.length]);
+            b.setSingleLine(true);
+            b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            autoFit(b, 10, 16);
+            LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(-1, dp(60));
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            b.setLayoutParams(lp);
+            b.setOnClickListener(v -> {
+                if (dlg[0] != null) dlg[0].dismiss();
+                switch (opt) {
+                    case IMAGE: shareRouteImage(s); break;
+                    case GALLERY: saveRouteImageToGallery(s); break;
+                    default: shareGpx(s.id); break;
+                }
+            });
+            box.addView(b);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        dlg[0] = new AlertDialog.Builder(this)
                 .setTitle("📤 اشتراک مسیر")
-                .setMessage("عکس مسیر، شکل مسیرت و آمارش را نشان می‌دهد؛ "
-                        + "فقط برای کسی بفرست که اشکالی ندارد مسیرت را ببیند.")
-                .setItems(labels, (d, which) -> {
-                    switch (opts[which]) {
-                        case IMAGE: shareRouteImage(s); break;
-                        case GALLERY: saveRouteImageToGallery(s); break;
-                        default: shareGpx(s.id); break;
-                    }
-                })
+                .setView(sv)
                 .setNegativeButton("نه، بی‌خیال", null)
                 .show();
     }

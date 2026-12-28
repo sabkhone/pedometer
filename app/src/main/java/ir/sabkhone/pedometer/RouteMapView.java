@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -250,7 +249,7 @@ public class RouteMapView extends View {
         cv.drawColor(theme.bg);
         if (points.isEmpty() || w <= 0 || h <= 0) return;
         if (zoom < 0) {
-            zoom = Route.fitZoom(points, w, h, 3, 17);
+            zoom = Route.fitZoomFloat(points, w, h);
             double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
             for (Route.Point pt : points) {
                 minLat = Math.min(minLat, pt.lat); maxLat = Math.max(maxLat, pt.lat);
@@ -265,7 +264,7 @@ public class RouteMapView extends View {
 
         // OSM tiles at nearest integer zoom, drawn scaled so fractional
         // pinch zoom stays smooth and registered with the polyline.
-        int tileZoom = (int) Math.round(Route.clampMapZoom(zoom));
+        int tileZoom = (int) Math.round(Math.max(3f, Math.min(19f, zoom)));
         int tilesAcross = 1 << tileZoom;
         double tilePx = world / tilesAcross;
         int tx0 = Math.max(0, (int) Math.floor(
@@ -290,22 +289,21 @@ public class RouteMapView extends View {
                 cv.drawBitmap(b, null, dest, p);
             }
 
-        // route polyline with white casing, start/end markers
-        Path path = new Path();
-        for (int i = 0; i < points.size(); i++) {
-            float x = screenX(points.get(i).lon, w);
-            float y = screenY(points.get(i).lat, h);
-            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-        }
+        // route polyline with white casing, start/end markers.
+        // Drawn as segments, not a Path (v0.1.47): a stroked Path can
+        // silently vanish on some phone GPUs; drawLine cannot.
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setColor(Color.WHITE);
-        p.setStrokeWidth(16f);
-        cv.drawPath(path, p);
-        p.setColor(theme.primary);
-        p.setStrokeWidth(10f);
-        cv.drawPath(path, p);
+        for (int pass = 0; pass < 2; pass++) {
+            p.setColor(pass == 0 ? Color.WHITE : theme.primary);
+            p.setStrokeWidth(pass == 0 ? 18f : 11f);
+            for (int i = 1; i < points.size(); i++)
+                cv.drawLine(screenX(points.get(i - 1).lon, w),
+                        screenY(points.get(i - 1).lat, h),
+                        screenX(points.get(i).lon, w),
+                        screenY(points.get(i).lat, h), p);
+        }
         p.setStyle(Paint.Style.FILL);
         marker(cv, points.get(0), w, h, Color.parseColor("#2E9E5B"));
         marker(cv, points.get(points.size() - 1), w, h,

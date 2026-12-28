@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.46", UpdateChecker.CURRENT_VERSION.equals("0.1.46"));
+        check("current version 0.1.47", UpdateChecker.CURRENT_VERSION.equals("0.1.47"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -499,7 +499,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.47", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.48", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1896,6 +1896,67 @@ public class TestMain {
                             && main46.contains("BugReport.encode"));
         } catch (Exception e) {
             check("v0.1.46 source guards readable", false);
+        }
+
+        // v0.1.47: full map of a short triangle route must fill the
+        // viewport (owner saw only the red end dot, no line, while the
+        // thumbnail was correct); share dialog buttons must exist.
+        java.util.List<Route.Point> tri47 = java.util.Arrays.asList(
+                new Route.Point(35.70000, 51.40000, 0, 5),
+                new Route.Point(35.70027, 51.40000, 60000, 5),   // ~30 m north
+                new Route.Point(35.70013, 51.40033, 120000, 5)); // ~30 m east
+        float[][] mp = Route.mapFitPoints(tri47, 900, 1100);
+        float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+        boolean mpInside = true;
+        for (float[] xy : mp) {
+            minX = Math.min(minX, xy[0]); maxX = Math.max(maxX, xy[0]);
+            minY = Math.min(minY, xy[1]); maxY = Math.max(maxY, xy[1]);
+            if (xy[0] < 0 || xy[0] > 900 || xy[1] < 0 || xy[1] > 1100)
+                mpInside = false;
+        }
+        check("map fit triangle inside viewport", mpInside);
+        check("map fit triangle fills viewport (not a speck)",
+                (maxX - minX) > 450 || (maxY - minY) > 550);
+        check("map fit zoom beyond old 17 cap for short route",
+                Route.fitZoomFloat(tri47, 900, 1100) > 17f);
+        float[][] mpWide = Route.mapFitPoints(wide, 900, 1100);
+        boolean wideInside = true;
+        for (float[] xy : mpWide)
+            if (xy[0] < 0 || xy[0] > 900 || xy[1] < 0 || xy[1] > 1100)
+                wideInside = false;
+        check("map fit wide route inside viewport", wideInside);
+        check("map fit empty", Route.mapFitPoints(
+                new ArrayList<>(), 900, 1100).length == 0);
+        try {
+            String main47 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String map47 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/RouteMapView.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("share dialog custom buttons, no setItems+message",
+                    main47.contains("showRouteShare")
+                            && !main47.contains(".setItems(labels")
+                            && main47.contains("opt.labelFa"));
+            check("map draws segments with fractional fit",
+                    map47.contains("drawLine")
+                            && map47.contains("fitZoomFloat")
+                            && !map47.contains("drawPath"));
+            String smallW = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/res/layout/widget_pedometer.xml")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String largeW = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/res/layout/widget_pedometer_large.xml")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("widget progress inset inside card",
+                    smallW.contains("android:layout_marginLeft=\"8dp\"")
+                            && largeW.contains("android:padding=\"3dp\""));
+        } catch (Exception e) {
+            check("v0.1.47 source guards readable", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

@@ -284,6 +284,62 @@ public final class Route {
         return Math.max(0, Math.min(1, center - dragPx / worldSizePx));
     }
 
+    /** Fractional zoom at which the route bounds fill ~78% of the
+     *  tighter viewport axis (v0.1.47). Integer fitZoom capped at 17
+     *  left a short route (a few dozen meters) as a sub-marker speck
+     *  on the full map — the owner saw only the red end dot, no line,
+     *  while the thumbnail (which always fills its box) was correct.
+     *  Fractional fit up to 19 makes even a tiny triangle fill the
+     *  map like the thumbnail does. */
+    public static float fitZoomFloat(List<Point> points, int w, int h) {
+        if (points.isEmpty() || w <= 0 || h <= 0) return MIN_MAP_ZOOM;
+        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+        for (Point p : points) {
+            minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+            minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
+        }
+        double spanX0 = Math.abs(lonToWorldX(maxLon, 0)
+                - lonToWorldX(minLon, 0)); // px at zoom 0
+        double spanY0 = Math.abs(latToWorldY(minLat, 0)
+                - latToWorldY(maxLat, 0));
+        double z = 21;
+        if (spanX0 > 1e-9)
+            z = Math.min(z, Math.log(0.78 * w / spanX0) / Math.log(2));
+        if (spanY0 > 1e-9)
+            z = Math.min(z, Math.log(0.78 * h / spanY0) / Math.log(2));
+        if (spanX0 <= 1e-9 && spanY0 <= 1e-9) z = 18;
+        // fit may pass the tile zoom cap (19): tiles are drawn scaled
+        // up, slightly soft, but the route fills the map (v0.1.47)
+        return Math.max(MIN_MAP_ZOOM, Math.min(21f, (float) z));
+    }
+
+    /** Route points projected to screen px for a fitted map of w x h
+     *  (same math RouteMapView draws with): bounds centered, route
+     *  filling the viewport. Pure, so the «only a red dot» regression
+     *  is testable without a phone. */
+    public static float[][] mapFitPoints(List<Point> points, int w, int h) {
+        float[][] out = new float[points.size()][2];
+        if (points.isEmpty() || w <= 0 || h <= 0) return out;
+        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+        for (Point p : points) {
+            minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+            minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
+        }
+        double centerNx = (lonToWorldX(minLon, 0)
+                + lonToWorldX(maxLon, 0)) / 512.0;
+        double centerNy = (latToWorldY(minLat, 0)
+                + latToWorldY(maxLat, 0)) / 512.0;
+        double world = 256.0 * Math.pow(2, fitZoomFloat(points, w, h));
+        for (int i = 0; i < points.size(); i++) {
+            Point p = points.get(i);
+            out[i][0] = (float) ((lonToWorldX(p.lon, 0) / 256.0 - centerNx)
+                    * world + w / 2.0);
+            out[i][1] = (float) ((latToWorldY(p.lat, 0) / 256.0 - centerNy)
+                    * world + h / 2.0);
+        }
+        return out;
+    }
+
     /** Highest zoom (<= maxZoom) at which all points fit in w x h pixels
      *  with padding; at least minZoom. */
     public static int fitZoom(List<Point> points, int w, int h, int minZoom, int maxZoom) {
