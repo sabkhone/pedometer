@@ -212,17 +212,20 @@ public final class Route {
         return v == 0 ? "خاموش" : Fa.num(v) + " قدم";
     }
 
-    /** Save gate with the user's minimum: at least 2 points, the
-     *  chosen steps AND its scaled distance. steps < 0 means unknown
-     *  (route recovered after a process kill, where the step count
-     *  was never stored) — then only point/distance gates apply, so
+    /** Save gate with the user's minimum: at least 2 points, and
+     *  EITHER the chosen step count OR its scaled distance (v0.1.54).
+     *  The old AND gate discarded real walks over 100 steps when GPS
+     *  distance stayed under 50 m (small area / weak GPS), and long
+     *  GPS routes whose step session was split. steps < 0 means
+     *  unknown (route recovered after a process kill, where the step
+     *  count was never stored) — then the distance gate decides, so
      *  a real recovered walk is kept. */
     public static boolean shouldSaveRoute(long steps, double distanceM,
                                           int pointCount, int minSteps) {
         if (pointCount < 2) return false;
         int min = normalizeMinSaveSteps(minSteps);
-        if (distanceM < minSaveDistanceM(min)) return false;
-        return steps < 0 || steps >= min;
+        if (min == 0) return true;
+        return steps >= min || distanceM >= minSaveDistanceM(min);
     }
 
     public static boolean shouldSaveRoute(long steps, double distanceM,

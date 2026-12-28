@@ -149,7 +149,13 @@ public class StepService extends Service implements SensorEventListener {
     private LocationListener locationListener;
     private long routeId = -1;
     private Route.Point lastRoutePoint;
-    private long routeStartSteps;
+    /** Steps credited while THIS route session records. Counted
+     *  incrementally (v0.1.54), not as todaySteps minus a start
+     *  snapshot: midnight rollover, resetting today, or a stale
+     *  todaySteps must not shrink a route the user really walked.
+     *  Idle/manual/saver stops end the route, so the next segment
+     *  starts its own count from zero. */
+    private long routeStepsCount;
     public static volatile boolean routeRecordingActive = false;
     /** Live route for the map UI: DB id + accepted point count. */
     public static volatile long activeRouteId = -1;
@@ -880,6 +886,7 @@ public class StepService extends Service implements SensorEventListener {
             }
             lastStepAtMs = System.currentTimeMillis();
             lastRealStepAtMs = lastStepAtMs;
+            if (routeId > 0) routeStepsCount += credit;
             noteCreditedSteps(credit);
             if (debtBefore < 3 && session.fallbackCredited() >= 3)
                 Diagnostics.log(this, Diagnostics.frozenFallbackFa(
@@ -1035,7 +1042,6 @@ public class StepService extends Service implements SensorEventListener {
     private void doResetToday() {
         clearIdleRaw(); // pre-reset idle steps must not re-add after zero
         long day = Stats.todayEpochDay();
-        routeStartSteps -= todaySteps; // keep in-progress route step count
         currentDay = day;
         todaySteps = 0;
         todayStepsDay = day;
@@ -1262,7 +1268,7 @@ public class StepService extends Service implements SensorEventListener {
             activeRouteId = routeId;
             routePointCount = 0;
             lastRoutePoint = null;
-            routeStartSteps = todaySteps;
+            routeStepsCount = 0;
             locationListener = new LocationListener() {
                 @Override public void onLocationChanged(Location loc) {
                     Route.Point pt = new Route.Point(loc.getLatitude(), loc.getLongitude(),
@@ -1334,34 +1340,40 @@ public class StepService extends Service implements SensorEventListener {
         activeRouteId = -1;
         if (routeId > 0) {
             java.util.List<Route.Point> pts = Db.get(this).routePoints(routeId);
-            long routeSteps = Math.max(0, todaySteps - routeStartSteps);
+            long routeSteps = Math.max(0, routeStepsCount);
             double routeDistM = Route.distanceM(pts);
             int minSteps = savedRouteMinSteps(this);
             if (Route.shouldSaveRoute(routeSteps, routeDistM, pts.size(), minSteps)) {
                 Db.get(this).finishRoute(routeId, System.currentTimeMillis(),
                         routeSteps, routeDistM);
                 int routeGaps = Route.gapCount(pts);
-                Diagnostics.log(this, "مسیر ذخیره شد: " + pts.size()
+                Diagnostics.log(this, "مسیر ذخیره شد: " + routeSteps
+                        + " قدم، " + pts.size()
                         + " نقطه، " + Math.round(routeDistM) + " متر"
                         + (routeGaps > 0 ? "، " + routeGaps
                                 + " گسست (خط‌چین، در مسافت شمرده نشده)" : "")
                         + "؛ از تاریخچه روی نقشه دیده می‌شود");
             } else if (pts.size() >= 2) {
-                // v0.1.48: under 100 steps or 50 m — not saved as a map.
+                // v0.1.54: discarded only when BOTH are under the
+                // minimum; either steps or distance alone saves it.
                 Db.get(this).deleteRoute(routeId);
                 Diagnostics.log(this, Route.TOO_SHORT_FA + " (" + routeSteps
-                        + " قدم، " + Math.round(routeDistM) + " متر؛ "
+                        + " قدم، " + Math.round(routeDistM) + " متر، "
+                        + pts.size() + " نقطه؛ "
                         + "برای ذخیره دست‌کم " + Route.minSaveLabelFa(minSteps)
-                        + " و " + Math.round(Route.minSaveDistanceM(minSteps))
+                        + " یا " + Math.round(Route.minSaveDistanceM(minSteps))
                         + " متر لازم است)");
                 toastFa(Route.TOO_SHORT_FA);
             } else {
                 Db.get(this).deleteRoute(routeId); // too short to be a route
                 Diagnostics.log(this, "مسیر ذخیره نشد؛ فقط " + pts.size()
-                        + " نقطه رسید (GPS ضعیف یا مسیر خیلی کوتاه بود)");
+                        + " نقطه رسید (" + routeSteps + " قدم، "
+                        + Math.round(routeDistM)
+                        + " متر؛ GPS ضعیف یا مسیر خیلی کوتاه بود)");
             }
             routeId = -1;
             routePointCount = 0;
+            routeStepsCount = 0;
         }
     }
 
@@ -1507,6 +1519,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         lastStepAtMs = System.currentTimeMillis();
         lastRealStepAtMs = lastStepAtMs;
+        if (routeId > 0) routeStepsCount += delta;
         noteCreditedSteps(delta);
         if (usingStepSensor)
             Diagnostics.noteSourceCredit(this, Diagnostics.SOURCE_RAW, delta);

@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.53", UpdateChecker.CURRENT_VERSION.equals("0.1.53"));
+        check("current version 0.1.54", UpdateChecker.CURRENT_VERSION.equals("0.1.54"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.54", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.55", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1420,11 +1420,16 @@ public class TestMain {
                 Route.haversineM(35.7, 51.4, 35.701, 51.4)
                         + Route.haversineM(35.701, 51.4, 35.702, 51.401), 0.01);
         check("route duration", Route.durationMs(route) == 120000);
-        // v0.1.48 route save threshold: <100 steps OR <50 m not saved
+        // v0.1.54 route save threshold: steps OR distance is enough;
+        // discarded only when BOTH are under (owner walked >100 steps
+        // in a small area and GPS distance stayed under 50 m)
         check("route save at threshold", Route.shouldSaveRoute(100, 50.0, 2));
         check("route save above threshold", Route.shouldSaveRoute(250, 300.0, 9));
-        check("route 99 steps not saved", !Route.shouldSaveRoute(99, 300.0, 9));
-        check("route 49m not saved", !Route.shouldSaveRoute(250, 49.9, 9));
+        check("route 120 steps 30m saved", Route.shouldSaveRoute(120, 30.0, 5));
+        check("route 60 steps 80m saved", Route.shouldSaveRoute(60, 80.0, 5));
+        check("route 50 steps 20m not saved", !Route.shouldSaveRoute(50, 20.0, 5));
+        check("route 99 steps long GPS saved", Route.shouldSaveRoute(99, 300.0, 9));
+        check("route 49m many steps saved", Route.shouldSaveRoute(250, 49.9, 9));
         check("route both under not saved", !Route.shouldSaveRoute(20, 30.0, 5));
         check("route one point not saved", !Route.shouldSaveRoute(250, 300.0, 1));
         check("route recovered unknown steps kept by distance",
@@ -1438,11 +1443,14 @@ public class TestMain {
                 && Route.normalizeMinSaveSteps(0) == 0);
         check("route min off saves short", Route.shouldSaveRoute(5, 10.0, 3, 0)
                 && !Route.shouldSaveRoute(5, 10.0, 1, 0));
-        check("route min 50 boundary", Route.shouldSaveRoute(50, 25.0, 2, 50)
-                && !Route.shouldSaveRoute(49, 100.0, 2, 50)
-                && !Route.shouldSaveRoute(80, 24.9, 2, 50));
-        check("route min 200 boundary", Route.shouldSaveRoute(200, 100.0, 2, 200)
-                && !Route.shouldSaveRoute(150, 300.0, 2, 200));
+        check("route min 50 either enough", Route.shouldSaveRoute(50, 25.0, 2, 50)
+                && Route.shouldSaveRoute(49, 100.0, 2, 50)
+                && Route.shouldSaveRoute(80, 24.9, 2, 50)
+                && !Route.shouldSaveRoute(49, 24.9, 2, 50));
+        check("route min 200 either enough", Route.shouldSaveRoute(200, 100.0, 2, 200)
+                && Route.shouldSaveRoute(150, 300.0, 2, 200)
+                && Route.shouldSaveRoute(250, 30.0, 2, 200)
+                && !Route.shouldSaveRoute(150, 99.9, 2, 200));
         check("route min labels fa", Route.minSaveLabelFa(0).equals("خاموش")
                 && Route.minSaveLabelFa(100).contains("قدم"));
         String gpx = Route.toGpx("مسیر <تست> & \"x\"", route);
