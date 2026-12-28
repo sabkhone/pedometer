@@ -77,6 +77,19 @@ public class MainActivity extends Activity {
     /** Settings accordion: title of the open section (session memory). */
     private String openSettingsSection = null;
     private boolean freePlayerOpen = false; // home player card (v0.1.51)
+    // in-app podcast player (v0.1.55): static so playback survives
+    // tab switches/recreate; stopped only by the user or completion
+    private static android.media.MediaPlayer podcastPlayer;
+    private static String podcastNowTitle = "";
+    private static String podcastNowUrl = "";
+    private Podcast.Feed podcastOpenFeed;
+    private java.util.List<Podcast.Episode> podcastEpisodes;
+    private boolean podcastLoading = false;
+    private TextView podcastNowView;
+    private Button podcastPlayBtn;
+    private SeekBar podcastSeek;
+    private TextView podcastTimeView;
+    private boolean podcastSeeking = false;
     private final List<Button> sectionHeaders = new ArrayList<>();
     private final List<LinearLayout> sectionBodies = new ArrayList<>();
     private final List<String> sectionTitles = new ArrayList<>();
@@ -638,10 +651,36 @@ public class MainActivity extends Activity {
         });
         card.addView(header);
         if (freePlayerOpen) {
-            addPlayerSources(card, FreePlayer.SOURCES);
-            card.addView(tv(FreePlayer.audiobookHeaderFa(), 16, TEAL_DARK, true));
-            addPlayerSources(card, FreePlayer.AUDIOBOOK_SOURCES);
-            card.addView(caption(FreePlayer.captionFa()));
+            // Bounded smooth-scroll frame (v0.1.55): service/episode
+            // selection scrolls inside its own clearly bordered box
+            // so the home page never stretches endlessly.
+            ScrollView box = new ScrollView(this);
+            box.setSmoothScrollingEnabled(true);
+            box.setFillViewport(true);
+            GradientDrawable frame = new GradientDrawable();
+            frame.setColor(theme.dark ? CARD : lighten(CARD));
+            frame.setCornerRadius(dp(20));
+            frame.setStroke(dp(2), TEAL);
+            box.setBackground(frame);
+            box.setPadding(dp(10), dp(8), dp(10), dp(8));
+            box.setOnTouchListener((v, ev) -> {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+                return false;
+            });
+            LinearLayout inner = new LinearLayout(this);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            addPodcastPlayer(inner);
+            addPlayerSources(inner, FreePlayer.SOURCES);
+            inner.addView(tv(FreePlayer.audiobookHeaderFa(), 16, TEAL_DARK, true));
+            addPlayerSources(inner, FreePlayer.AUDIOBOOK_SOURCES);
+            inner.addView(caption(FreePlayer.captionFa()));
+            box.addView(inner);
+            LinearLayout.LayoutParams blp =
+                    new LinearLayout.LayoutParams(-1, dp(430));
+            blp.setMargins(0, dp(6), 0, dp(2));
+            card.addView(box, blp);
+            card.addView(caption("↕️ فهرست سرویس‌ها داخل همین قاب "
+                    + "اسکرول می‌شود؛ صفحه اصلی کش نمی‌آید."));
         }
         content.addView(card);
     }
@@ -662,6 +701,223 @@ public class MainActivity extends Activity {
             card.addView(b);
             card.addView(caption(src.descFa));
         }
+    }
+
+    /** In-app podcast player (v0.1.55): Persian podcast RSS feeds
+     *  with direct mp3 enclosures play inside the app; external
+     *  service links stay below for music/audiobooks. */
+    private void addPodcastPlayer(LinearLayout card) {
+        card.addView(tv(Podcast.playerHeaderFa(), 16, TEAL_DARK, true));
+        // now playing + controls
+        podcastNowView = tv(podcastNowTitle.isEmpty()
+                ? "🎧 هنوز چیزی پخش نمی‌شود؛ یک پادکست را باز کن و قسمت را بزن"
+                : "🎧 در حال پخش: " + podcastNowTitle, 14, TEAL_DARK, true);
+        card.addView(podcastNowView);
+        podcastSeek = new SeekBar(this);
+        podcastSeek.setMax(1000);
+        podcastSeek.setOnSeekBarChangeListener(
+                new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int p,
+                    boolean fromUser) {
+                if (fromUser && podcastPlayer != null) {
+                    try {
+                        int dur = podcastPlayer.getDuration();
+                        if (dur > 0) podcastPlayer.seekTo(dur * p / 1000);
+                    } catch (Exception ignored) {}
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {
+                podcastSeeking = true;
+            }
+            @Override public void onStopTrackingTouch(SeekBar sb) {
+                podcastSeeking = false;
+            }
+        });
+        card.addView(podcastSeek);
+        podcastTimeView = tv(Podcast.timeFa(0) + " / " + Podcast.timeFa(0),
+                12, MUTED, false);
+        card.addView(podcastTimeView);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        podcastPlayBtn = bigButton(podcastPlaying() ? "⏸ توقف موقت" : "▶️ پخش",
+                TEAL);
+        podcastPlayBtn.setOnClickListener(v -> togglePodcast());
+        Button stop = bigButton("⏹ قطع پخش", ORANGE);
+        stop.setOnClickListener(v -> stopPodcast());
+        row.addView(podcastPlayBtn,
+                new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(stop, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(row);
+        startPodcastTicker();
+        // feed list
+        for (Podcast.Feed feed : Podcast.FEEDS) {
+            Button b = bigButton(feed.labelFa, CORAL);
+            b.setTextSize(14);
+            b.setOnClickListener(v -> openPodcastFeed(feed));
+            card.addView(b);
+            card.addView(caption(feed.descFa));
+            if (podcastOpenFeed == feed) {
+                if (podcastLoading) {
+                    card.addView(tv("⏳ در حال گرفتن قسمت‌ها…",
+                            13, MUTED, false));
+                } else if (podcastEpisodes != null) {
+                    for (Podcast.Episode ep : podcastEpisodes) {
+                        Button e = bigButton("▶️ " + ep.title, TEAL);
+                        e.setTextSize(13);
+                        e.setOnClickListener(v -> playPodcast(ep));
+                        card.addView(e);
+                    }
+                }
+            }
+        }
+        card.addView(caption(Podcast.playerCaptionFa()));
+    }
+
+    private boolean podcastPlaying() {
+        try {
+            return podcastPlayer != null && podcastPlayer.isPlaying();
+        } catch (Exception e) { return false; }
+    }
+
+    private void openPodcastFeed(Podcast.Feed feed) {
+        podcastOpenFeed = feed;
+        podcastEpisodes = null;
+        podcastLoading = true;
+        showTab();
+        new Thread(() -> {
+            String xml = null;
+            try {
+                HttpURLConnection c = (HttpURLConnection)
+                        new URL(feed.feedUrl).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(20000);
+                c.setRequestProperty("User-Agent", "Pedometer/0.1.55");
+                try (BufferedReader r = new BufferedReader(
+                        new InputStreamReader(c.getInputStream(),
+                                StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    char[] buf = new char[8192];
+                    int n;
+                    while ((n = r.read(buf)) > 0
+                            && sb.length() < 2_000_000)
+                        sb.append(buf, 0, n);
+                    xml = sb.toString();
+                }
+            } catch (Exception ignored) {}
+            final String got = xml;
+            ui.post(() -> {
+                podcastLoading = false;
+                java.util.List<Podcast.Episode> eps =
+                        Podcast.parseEpisodes(got, 10);
+                if (eps.isEmpty()) {
+                    podcastEpisodes = null;
+                    toast(Podcast.feedFailFa());
+                } else {
+                    podcastEpisodes = eps;
+                    toast("🎧 " + Fa.num(eps.size())
+                            + " قسمت تازه آمد؛ یکی را بزن تا پخش شود");
+                }
+                if (tab == 0 && freePlayerOpen) showTab();
+            });
+        }).start();
+    }
+
+    private void playPodcast(Podcast.Episode ep) {
+        try {
+            stopPodcastPlayer();
+            podcastPlayer = new android.media.MediaPlayer();
+            podcastPlayer.setAudioAttributes(
+                    new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes
+                                    .USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes
+                                    .CONTENT_TYPE_SPEECH)
+                            .build());
+            podcastPlayer.setDataSource(ep.audioUrl);
+            podcastNowTitle = ep.title;
+            podcastNowUrl = ep.audioUrl;
+            toast("⏳ در حال آماده شدن پخش…");
+            podcastPlayer.setOnPreparedListener(mp -> {
+                mp.start();
+                toast("▶️ پخش شروع شد: " + ep.title);
+                if (tab == 0 && freePlayerOpen) showTab();
+            });
+            podcastPlayer.setOnErrorListener((mp, what, extra) -> {
+                toast("پخش این قسمت روی اینترنتت نشد؛ قسمت یا پادکست دیگری را امتحان کن");
+                stopPodcastPlayer();
+                if (tab == 0 && freePlayerOpen) showTab();
+                return true;
+            });
+            podcastPlayer.setOnCompletionListener(mp -> {
+                toast("✅ قسمت تمام شد");
+                stopPodcastPlayer();
+                if (tab == 0 && freePlayerOpen) showTab();
+            });
+            podcastPlayer.prepareAsync();
+            showTab();
+        } catch (Exception e) {
+            toast("پخش شروع نشد؛ اینترنت را بررسی کن");
+        }
+    }
+
+    private void togglePodcast() {
+        if (podcastPlayer == null) {
+            toast("اول یک قسمت را از فهرست پادکست بزن تا پخش شود");
+            return;
+        }
+        try {
+            if (podcastPlayer.isPlaying()) {
+                podcastPlayer.pause();
+                toast("⏸ پخش موقت ایستاد");
+            } else {
+                podcastPlayer.start();
+                toast("▶️ پخش ادامه پیدا کرد");
+            }
+        } catch (Exception e) {
+            toast("پخش آماده نیست؛ چند لحظه صبر کن");
+        }
+        showTab();
+    }
+
+    private void stopPodcastPlayer() {
+        try {
+            if (podcastPlayer != null) {
+                podcastPlayer.stop();
+                podcastPlayer.release();
+            }
+        } catch (Exception ignored) {}
+        podcastPlayer = null;
+        podcastNowTitle = "";
+        podcastNowUrl = "";
+    }
+
+    private void stopPodcast() {
+        stopPodcastPlayer();
+        toast("⏹ پخش قطع شد");
+        showTab();
+    }
+
+    private void startPodcastTicker() {
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (podcastSeek == null || !freePlayerOpen || tab != 0)
+                    return;
+                try {
+                    if (podcastPlayer != null && !podcastSeeking) {
+                        int dur = podcastPlayer.getDuration();
+                        int pos = podcastPlayer.getCurrentPosition();
+                        if (dur > 0) {
+                            podcastSeek.setProgress(pos * 1000 / dur);
+                            if (podcastTimeView != null)
+                                podcastTimeView.setText(
+                                        Podcast.timeFa(pos) + " / "
+                                                + Podcast.timeFa(dur));
+                        }
+                    }
+                } catch (Exception ignored) {}
+                ui.postDelayed(this, 1000);
+            }
+        }, 1000);
     }
 
     /** Home Google prompt (Pouria's design 2026-12-27): sign-in card until

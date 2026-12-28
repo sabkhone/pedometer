@@ -70,14 +70,15 @@ public final class FreePlayer {
         return "📚 کتاب صوتی";
     }
 
-    /** Honest caption: links only, nothing plays inside the app,
-     *  availability depends on the service and the network. */
+    /** Honest caption (v0.1.55): podcasts above play inside the
+     *  app; the rows below are external service links. */
     public static String captionFa() {
-        return "سرویس‌های ایرانی اول آمده‌اند تا در ایران باز شوند. "+ "این‌ها لینک سرویس‌های رایگان و قانونی‌اند؛ پخش داخل "
-                + "برنامه نیست و با زدن هر کدام، همان سرویس در مرورگر "
-                + "یا برنامه خودش باز می‌شود. بعضی‌ها حساب رایگان "
-                + "می‌خواهند و ممکن است روی بعضی اینترنت‌ها باز نشوند. "
-                + "قدم‌شمار هیچ آهنگی ذخیره یا پخش نمی‌کند.";
+        return "سرویس‌های ایرانی اول آمده‌اند تا در ایران باز شوند. "
+                + "پادکست‌های بالای کارت همین‌جا در برنامه پخش می‌شوند؛ "
+                + "این ردیف‌ها لینک سرویس‌های رایگان و قانونی‌اند و با "
+                + "زدن هر کدام، همان سرویس در مرورگر یا برنامه خودش باز "
+                + "می‌شود. بعضی‌ها حساب رایگان می‌خواهند و ممکن است روی "
+                + "بعضی اینترنت‌ها باز نشوند.";
     }
 
     public static String headerFa() {

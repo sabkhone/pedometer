@@ -1,0 +1,122 @@
+package ir.sabkhone.pedometer;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** In-app podcast player data (v0.1.55): Persian podcasts whose
+ *  public RSS feeds carry direct mp3 enclosures, so episodes play
+ *  inside the app with MediaPlayer — no external site, nothing
+ *  pirated (podcast RSS is published by the makers for listening
+ *  in any player). Feed URLs verified 2026-12-28 via Apple
+ *  Podcasts directory lookup; episode audio verified responding.
+ *  Iran reachability of the feed hosts cannot be proven from the
+ *  build network — the owner's phone is the proof, and the UI
+ *  says so honestly when a feed fails to load. Pure logic. */
+public final class Podcast {
+    private Podcast() {}
+
+    public static final class Feed {
+        public final String labelFa;
+        public final String descFa;
+        public final String feedUrl;
+        Feed(String labelFa, String descFa, String feedUrl) {
+            this.labelFa = labelFa;
+            this.descFa = descFa;
+            this.feedUrl = feedUrl;
+        }
+    }
+
+    public static final Feed[] FEEDS = {
+        new Feed("🎙️ چنل‌بی",
+                "ماجراهای واقعی فارسی؛ قسمت‌ها همین‌جا در برنامه پخش می‌شوند",
+                "https://feeds.acast.com/public/shows/651e9d60130f3400115df9a0"),
+        new Feed("📖 بی‌پلاس",
+                "خلاصه فارسی کتاب‌های غیرداستانی؛ پخش داخل برنامه",
+                "https://feeds.acast.com/public/shows/65417dfc6143f1001280fb90"),
+        new Feed("🛤️ رادیو راه",
+                "گفت‌وگوهای مجتبی شکوری؛ پخش داخل برنامه",
+                "https://feed.podbean.com/RadioRaah/feed.xml"),
+        new Feed("🎧 پادکست رخ",
+                "داستان و روایت فارسی؛ پخش داخل برنامه",
+                "https://feeds.acast.com/public/shows/65e095ffbec0f30016047f7e"),
+        new Feed("💭 جافکری",
+                "پادکست فارسی جافکری؛ پخش داخل برنامه",
+                "https://feeds.acast.com/public/shows/66556d86a8e5c200126c6fac"),
+    };
+
+    public static final class Episode {
+        public final String title;
+        public final String audioUrl;
+        Episode(String title, String audioUrl) {
+            this.title = title;
+            this.audioUrl = audioUrl;
+        }
+    }
+
+    private static final Pattern ITEM =
+            Pattern.compile("(?s)<item[ >].*?</item>");
+    private static final Pattern TITLE =
+            Pattern.compile("(?s)<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>");
+    private static final Pattern ENCLOSURE = Pattern.compile(
+            "<enclosure[^>]*url=\"([^\"]+)\"[^>]*>");
+
+    /** Latest episodes with a direct audio enclosure, newest first
+     *  as published in the feed. Items without audio are skipped. */
+    public static List<Episode> parseEpisodes(String xml, int max) {
+        List<Episode> out = new ArrayList<>();
+        if (xml == null) return out;
+        Matcher items = ITEM.matcher(xml);
+        while (items.find() && out.size() < max) {
+            String item = items.group();
+            Matcher enc = ENCLOSURE.matcher(item);
+            if (!enc.find()) continue;
+            String url = unescape(enc.group(1).trim());
+            if (!url.startsWith("https://") && !url.startsWith("http://"))
+                continue;
+            Matcher t = TITLE.matcher(item);
+            String title = t.find() ? unescape(t.group(1).trim()) : "";
+            if (title.isEmpty()) title = "قسمت بدون عنوان";
+            out.add(new Episode(title, url));
+        }
+        return out;
+    }
+
+    static String unescape(String s) {
+        return s.replace("&amp;", "&").replace("&lt;", "<")
+                .replace("&gt;", ">").replace("&quot;", "\"")
+                .replace("&#39;", "'").replace("&apos;", "'");
+    }
+
+    /** mm:ss / h:mm:ss with Persian digits for the seek row. */
+    public static String timeFa(long ms) {
+        if (ms < 0) ms = 0;
+        long sec = ms / 1000;
+        long h = sec / 3600, m = (sec % 3600) / 60, s = sec % 60;
+        String core = h > 0
+                ? h + ":" + pad(m) + ":" + pad(s)
+                : m + ":" + pad(s);
+        return Fa.digits(core);
+    }
+
+    private static String pad(long v) {
+        return v < 10 ? "0" + v : "" + v;
+    }
+
+    public static String playerHeaderFa() {
+        return "▶️ پخش داخل برنامه — پادکست فارسی";
+    }
+
+    public static String playerCaptionFa() {
+        return "قسمت‌های این پادکست‌ها همین‌جا در برنامه پخش می‌شوند و "
+                + "لازم نیست به سایت دیگری بروی. پخش از اینترنت گوشی "
+                + "استفاده می‌کند؛ اگر فیدی روی اینترنتت باز نشد، "
+                + "برنامه صادقانه می‌گوید و لینک‌های پایین کارت هنوز هست.";
+    }
+
+    public static String feedFailFa() {
+        return "این پادکست روی اینترنتت باز نشد؛ شاید میزبان فیدش "
+                + "در دسترس نیست. یکی دیگر را امتحان کن.";
+    }
+}

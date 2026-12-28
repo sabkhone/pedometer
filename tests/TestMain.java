@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.54", UpdateChecker.CURRENT_VERSION.equals("0.1.54"));
+        check("current version 0.1.55", UpdateChecker.CURRENT_VERSION.equals("0.1.55"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.55", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.56", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2163,7 +2163,7 @@ public class TestMain {
             if (!src.url.startsWith("https://")) allHttps = false;
         check("player links https", allHttps);
         check("player caption honest", FreePlayer.captionFa().contains("لینک")
-                && FreePlayer.captionFa().contains("پخش نمی‌کند"));
+                && FreePlayer.captionFa().contains("در برنامه پخش می‌شوند"));
         check("player header", FreePlayer.headerFa().contains("رایگان"));
         check("player iran first", FreePlayer.SOURCES[0].url.contains("shenoto.com")
                 && FreePlayer.SOURCES[1].url.contains("aparat.com")
@@ -2192,6 +2192,39 @@ public class TestMain {
         check("audiobook paid labelled honest", paidLabelled);
         check("audiobook librivox labelled", librivoxLabelled);
         check("audiobook header", FreePlayer.audiobookHeaderFa().contains("کتاب صوتی"));
+
+        // --- in-app podcast player (v0.1.55) ---
+        check("podcast feeds persian", Podcast.FEEDS.length >= 4
+                && Podcast.FEEDS[0].labelFa.contains("چنل‌بی"));
+        boolean feedsHttps = true;
+        for (Podcast.Feed pf : Podcast.FEEDS)
+            if (!pf.feedUrl.startsWith("https://")) feedsHttps = false;
+        check("podcast feeds https", feedsHttps);
+        String rss = "<rss><channel><title>چنل‌بی</title>"
+                + "<item><title><![CDATA[قسمت یک &amp; دو]]></title>"
+                + "<enclosure url=\"https://example.com/a.mp3?x=1&amp;y=2\" "
+                + "length=\"10\" type=\"audio/mpeg\"/></item>"
+                + "<item><title>بدون صدا</title></item>"
+                + "<item><title>قسمت سه</title>"
+                + "<enclosure url=\"https://example.com/b.mp3\"/></item>"
+                + "</channel></rss>";
+        java.util.List<Podcast.Episode> eps = Podcast.parseEpisodes(rss, 10);
+        check("podcast parse episodes", eps.size() == 2
+                && eps.get(0).title.contains("قسمت یک")
+                && eps.get(0).audioUrl.equals(
+                        "https://example.com/a.mp3?x=1&y=2")
+                && eps.get(1).audioUrl.endsWith("b.mp3"));
+        check("podcast parse max", Podcast.parseEpisodes(rss, 1).size() == 1);
+        check("podcast parse empty", Podcast.parseEpisodes(null, 10).isEmpty()
+                && Podcast.parseEpisodes("<rss/>", 10).isEmpty());
+        check("podcast time fa", Podcast.timeFa(0).equals("۰:۰۰")
+                && Podcast.timeFa(65_000).equals("۱:۰۵")
+                && Podcast.timeFa(3_725_000).equals("۱:۰۲:۰۵"));
+        check("podcast caption honest",
+                Podcast.playerCaptionFa().contains("داخل")
+                || Podcast.playerCaptionFa().contains("همین‌جا"));
+        check("podcast fail honest",
+                Podcast.feedFailFa().contains("باز نشد"));
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);
