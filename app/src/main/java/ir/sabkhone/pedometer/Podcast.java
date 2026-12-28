@@ -115,6 +115,25 @@ public final class Podcast {
                 + "برنامه صادقانه می‌گوید و لینک‌های پایین کارت هنوز هست.";
     }
 
+    // ---------- widget playback controls (v0.1.57) ----------
+    public static final String PREF_NOW_TITLE = "podcast_now_title";
+    public static final String PREF_NOW_PLAYING = "podcast_now_playing";
+    public static final String ACTION_WIDGET_TOGGLE =
+            "ir.sabkhone.pedometer.PODCAST_TOGGLE";
+
+    /** Large-widget player row shows only while an episode is loaded. */
+    public static boolean widgetRowVisible(String title) {
+        return title != null && !title.trim().isEmpty();
+    }
+
+    public static String widgetTitleFa(String title, boolean playing) {
+        return (playing ? "🎧 " : "⏸ ") + (title == null ? "" : title.trim());
+    }
+
+    public static String widgetToggleFa(boolean playing) {
+        return playing ? "⏸" : "▶️";
+    }
+
     public static String feedFailFa() {
         return "این پادکست روی اینترنتت باز نشد؛ شاید میزبان فیدش "
                 + "در دسترس نیست. یکی دیگر را امتحان کن.";

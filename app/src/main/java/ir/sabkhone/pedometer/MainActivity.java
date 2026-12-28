@@ -836,9 +836,11 @@ public class MainActivity extends Activity {
             podcastPlayer.setDataSource(ep.audioUrl);
             podcastNowTitle = ep.title;
             podcastNowUrl = ep.audioUrl;
+            syncPodcastWidget();
             toast("⏳ در حال آماده شدن پخش…");
             podcastPlayer.setOnPreparedListener(mp -> {
                 mp.start();
+                syncPodcastWidget();
                 toast("▶️ پخش شروع شد: " + ep.title);
                 if (tab == 0 && freePlayerOpen) showTab();
             });
@@ -873,6 +875,7 @@ public class MainActivity extends Activity {
                 podcastPlayer.start();
                 toast("▶️ پخش ادامه پیدا کرد");
             }
+            syncPodcastWidget();
         } catch (Exception e) {
             toast("پخش آماده نیست؛ چند لحظه صبر کن");
         }
@@ -889,6 +892,44 @@ public class MainActivity extends Activity {
         podcastPlayer = null;
         podcastNowTitle = "";
         podcastNowUrl = "";
+        syncPodcastWidget();
+    }
+
+    /** Persist playback state for the large widget + refresh it
+     *  (v0.1.57). Row hides when no episode is loaded. */
+    private void syncPodcastWidget() {
+        syncPodcastWidgetState(this);
+    }
+
+    private static void syncPodcastWidgetState(android.content.Context ctx) {
+        boolean playing = false;
+        try {
+            playing = podcastPlayer != null && podcastPlayer.isPlaying();
+        } catch (Exception ignored) {}
+        ctx.getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                .putString(Podcast.PREF_NOW_TITLE, podcastNowTitle)
+                .putBoolean(Podcast.PREF_NOW_PLAYING, playing).apply();
+        PedometerWidgetLarge.refreshAll(ctx);
+        PedometerWidget.refreshAll(ctx);
+    }
+
+    /** Widget play/pause tap. If the process died the player is gone:
+     *  clear the stale row and say so, never fake a resume. */
+    static void togglePodcastFromWidget(android.content.Context ctx) {
+        if (podcastPlayer == null) {
+            podcastNowTitle = "";
+            podcastNowUrl = "";
+            syncPodcastWidgetState(ctx);
+            android.widget.Toast.makeText(ctx,
+                    "پخش تمام شده؛ برنامه را باز کن و قسمت را دوباره بزن",
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            if (podcastPlayer.isPlaying()) podcastPlayer.pause();
+            else podcastPlayer.start();
+        } catch (Exception ignored) {}
+        syncPodcastWidgetState(ctx);
     }
 
     private void stopPodcast() {
@@ -2524,12 +2565,48 @@ public class MainActivity extends Activity {
             boolean next = !floralOn();
             getSharedPreferences("pedometer", MODE_PRIVATE).edit()
                     .putBoolean(Floral.PREF_KEY, next).apply();
-            toast(next ? "پس‌زمینه گل‌دار فعال شد 🌸"
-                    : "پس‌زمینه گل‌دار غیرفعال شد؛ کارت‌ها ساده شدند");
+            toast(next ? "پس‌زمینه فصلی فعال شد 🌸"
+                    : "پس‌زمینه فصلی غیرفعال شد؛ کارت‌ها ساده شدند");
             rerenderPreservingScroll();
         });
         tCard.addView(floralToggle);
         tCard.addView(caption(Floral.captionFa()));
+        // --- seasonal background choice (v0.1.57) ---
+        String seasonChoice = getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getString(Floral.PREF_SEASON, "auto");
+        int curSeason = Floral.resolveSeason(seasonChoice,
+                Stats.todayEpochDay());
+        tCard.addView(tv("🍂 فصل پس‌زمینه: "
+                + Floral.seasonEmoji(curSeason) + " "
+                + Floral.seasonNameFa(curSeason), 15, TEAL_DARK, true));
+        LinearLayout seasonRow = new LinearLayout(this);
+        seasonRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (String choice : Floral.SEASON_CHOICES) {
+            Button b = segButton(Floral.seasonChoiceLabelFa(choice),
+                    choice.equals(seasonChoice));
+            b.setOnClickListener(v -> {
+                String now = getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .getString(Floral.PREF_SEASON, "auto");
+                if (choice.equals(now)) {
+                    toast("فصل پس‌زمینه همین حالا «"
+                            + Floral.seasonChoiceLabelFa(choice) + "» است");
+                    return;
+                }
+                getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                        .putString(Floral.PREF_SEASON, choice).apply();
+                int sNow = Floral.resolveSeason(choice,
+                        Stats.todayEpochDay());
+                toast("فصل پس‌زمینه: " + Floral.seasonEmoji(sNow) + " "
+                        + Floral.seasonNameFa(sNow) + " شد ✅");
+                rerenderPreservingScroll();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(3), dp(4), dp(3), dp(4));
+            seasonRow.addView(b, lp);
+        }
+        tCard.addView(seasonRow);
+        tCard.addView(caption(Floral.seasonCaptionFa(seasonChoice,
+                Stats.todayEpochDay())));
         themeBody.addView(tCard);
 
         // --- in-app text size (app setting wins over phone font size) ---
@@ -3680,11 +3757,16 @@ public class MainActivity extends Activity {
 
     private Drawable withFloral(Drawable base, float radiusPx, boolean button) {
         if (!floralOn()) return base;
+        int season = Floral.resolveSeason(
+                getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .getString(Floral.PREF_SEASON, "auto"),
+                Stats.todayEpochDay());
+        int[] colors = Floral.seasonColors(season);
         FloralDrawable floral = button
                 ? new FloralDrawable(Color.WHITE, Color.WHITE,
-                        Floral.BUTTON_ALPHA, radiusPx, true)
-                : new FloralDrawable(theme.primary, theme.accent,
-                        Floral.CARD_ALPHA, radiusPx, false);
+                        Floral.BUTTON_ALPHA, radiusPx, true, season)
+                : new FloralDrawable(colors[0], colors[1],
+                        Floral.CARD_ALPHA, radiusPx, false, season);
         return new LayerDrawable(new Drawable[]{base, floral});
     }
 

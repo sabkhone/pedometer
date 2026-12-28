@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.sabkhone.pedometer"
-    android:versionCode="57"
-    android:versionName="0.1.56">
+    android:versionCode="58"
+    android:versionName="0.1.57">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -111,6 +111,9 @@
              inexact wake-up alarm, no exact-alarm permission -->
         <receiver
             android:name=".IdleWakeReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".PodcastWidgetReceiver"
             android:exported="false" />
         <receiver
             android:name=".ReminderReceiver"

@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.56", UpdateChecker.CURRENT_VERSION.equals("0.1.56"));
+        check("current version 0.1.57", UpdateChecker.CURRENT_VERSION.equals("0.1.57"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.57", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.58", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1398,6 +1398,39 @@ public class TestMain {
                             Themes.contrastRatio(0xFF1A1A2E, btnWorst)) >= 3.0);
         }
 
+        // --- seasonal background (v0.1.57): Jalali auto season,
+        // override, and AA contrast for every season x theme ---
+        check("jalali 1403 farvardin", Floral.jalaliMonth(19802) == 1);
+        check("jalali 1405 dey (2026-12-28)", Floral.jalaliMonth(20815) == 10);
+        check("season winter dey", Floral.seasonForEpochDay(20815) == Floral.WINTER);
+        check("season spring farvardin", Floral.seasonForEpochDay(19802) == Floral.SPRING);
+        check("season summer tir", Floral.seasonForEpochDay(19802 + 93) == Floral.SUMMER);
+        check("season autumn mehr", Floral.seasonForEpochDay(19802 + 186) == Floral.AUTUMN);
+        check("season auto resolves jalali",
+                Floral.resolveSeason("auto", 20815) == Floral.WINTER);
+        check("season override spring in winter",
+                Floral.resolveSeason("spring", 20815) == Floral.SPRING);
+        check("season bad choice falls to auto",
+                Floral.resolveSeason("bogus", 20815) == Floral.WINTER);
+        check("season choice labels",
+                Floral.seasonChoiceLabelFa("auto").contains("خودکار")
+                && Floral.seasonChoiceLabelFa("summer").contains("تابستان"));
+        check("season caption names current",
+                Floral.seasonCaptionFa("auto", 20815).contains("زمستان"));
+        for (int season = 0; season < 4; season++) {
+            int[] sc = Floral.seasonColors(season);
+            for (Themes.Theme t : Themes.ALL) {
+                for (int pc : sc) {
+                    int worst = Floral.blend(t.card, pc,
+                            Floral.CARD_ALPHA + 18);
+                    check(t.id + " season" + season + " text AA",
+                            Themes.contrastRatio(t.text, worst) >= 4.5);
+                    check(t.id + " season" + season + " muted AA",
+                            Themes.contrastRatio(t.muted, worst) >= 4.5);
+                }
+            }
+        }
+
         // --- GPS route logic (v0.1.5) ---
         // Tehran-ish synthetic points, ~111m per 0.001 deg latitude
         Route.Point rp0 = new Route.Point(35.7000, 51.4000, 1000000, 5);
@@ -2225,6 +2258,16 @@ public class TestMain {
                 || Podcast.playerCaptionFa().contains("همین‌جا"));
         check("podcast fail honest",
                 Podcast.feedFailFa().contains("باز نشد"));
+        // widget playback controls (v0.1.57)
+        check("widget player hidden when idle",
+                !Podcast.widgetRowVisible("") && !Podcast.widgetRowVisible(null)
+                && !Podcast.widgetRowVisible("  "));
+        check("widget player shown with episode",
+                Podcast.widgetRowVisible("قسمت یک"));
+        check("widget player title/icon",
+                Podcast.widgetTitleFa("قسمت یک", true).startsWith("🎧")
+                && Podcast.widgetToggleFa(true).equals("⏸")
+                && Podcast.widgetToggleFa(false).equals("▶️"));
 
         // --- map frame visible (v0.1.56): owner «کادر نقشه‌ها چی شد؟»
         check("map frame thick enough", Themes.MAP_FRAME_DP >= 3);
