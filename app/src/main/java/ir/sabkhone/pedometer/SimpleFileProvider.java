@@ -54,6 +54,7 @@ public class SimpleFileProvider extends ContentProvider {
         if (n != null && n.toLowerCase().endsWith(".jpg")) return "image/jpeg";
         if (n != null && n.toLowerCase().endsWith(".png")) return "image/png";
         if (n != null && n.toLowerCase().endsWith(".gpx")) return "application/gpx+xml";
+        if (n != null && n.toLowerCase().endsWith(".txt")) return "text/plain";
         return "application/octet-stream";
     }
 

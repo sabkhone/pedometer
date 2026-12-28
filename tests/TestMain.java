@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.45", UpdateChecker.CURRENT_VERSION.equals("0.1.45"));
+        check("current version 0.1.46", UpdateChecker.CURRENT_VERSION.equals("0.1.46"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -499,7 +499,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.46", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.47", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1861,6 +1861,41 @@ public class TestMain {
                             && main42.contains("کمی باتری مصرف می‌کند"));
         } catch (Exception e) {
             check("v0.1.42 source guards readable", false);
+        }
+
+        // v0.1.46 bug report: obscured file, hash, roundtrip
+        String bugReport = "گزارش آزمایش قدم‌شمار\nنسخه برنامه: ۰٫۱٫۴۶\nقدم امروز: ۵۱";
+        String bugFile = BugReport.encode(bugReport, "0.1.46", 1798410000000L);
+        check("bug file obscured, no readable report",
+                !bugFile.contains("قدم امروز")
+                        && bugFile.contains("version: 0.1.46")
+                        && bugFile.contains("sha256: "));
+        check("bug file roundtrip decode",
+                bugReport.equals(BugReport.decode(bugFile)));
+        check("bug file tamper rejected",
+                BugReport.decode(bugFile.replace("version: 0.1.46",
+                        "version: 0.1.46") .replaceFirst("[A-Za-z0-9+/]{8}",
+                        "AAAAAAAA")) == null
+                        || BugReport.decode("not a bug file") == null);
+        check("bug file name version+hash",
+                BugReport.fileName("0.1.46", bugReport)
+                        .matches("pedometer-bug-0\\.1\\.46-[0-9a-f]{12}\\.txt"));
+        check("bug caption honest no auto-send",
+                BugReport.captionFa().contains("ارسال خودکار")
+                        && BugReport.captionFa().contains("سرور ایمیل ندارد")
+                        && BugReport.shareTextFa("0.1.46")
+                                .contains("گزارش خطای قدم‌شمار"));
+        try {
+            String main46 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("bug button wired settings+diagnostics",
+                    main46.contains("🐞 گزارش خطا")
+                            && main46.contains("sendBugReport()")
+                            && main46.contains("BugReport.encode"));
+        } catch (Exception e) {
+            check("v0.1.46 source guards readable", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

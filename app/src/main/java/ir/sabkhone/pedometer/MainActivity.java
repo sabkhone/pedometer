@@ -1341,16 +1341,48 @@ public class MainActivity extends Activity {
      *  many receivers (messengers) get a permission error and the
      *  share silently fails (owner report v0.1.45). */
     private void shareFile(File out, String type, String text, String title) {
+        shareFile(out, type, text, title, null);
+    }
+
+    private void shareFile(File out, String type, String text, String title,
+                           String subject) {
         Uri uri = SimpleFileProvider.uriFor(out.getName());
         Intent i = new Intent(Intent.ACTION_SEND);
         i.setType(type);
         i.putExtra(Intent.EXTRA_STREAM, uri);
+        if (subject != null) i.putExtra(Intent.EXTRA_SUBJECT, subject);
         if (text != null) i.putExtra(Intent.EXTRA_TEXT, text);
         i.setClipData(ClipData.newUri(getContentResolver(), out.getName(), uri));
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         Intent chooser = Intent.createChooser(i, title);
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(chooser);
+    }
+
+    /** «🐞 گزارش خطا» (v0.1.46): build the obscured log file and open
+     *  the user's own email/messenger ready to send. No auto-send and
+     *  no fake recipient: the app has no mail server or support
+     *  mailbox, so the user picks where it goes and taps send. */
+    private void sendBugReport() {
+        try {
+            String report = diagReport();
+            String content = BugReport.encode(report,
+                    UpdateChecker.CURRENT_VERSION, System.currentTimeMillis());
+            File dir = new File(getCacheDir(), "shared"); dir.mkdirs();
+            File out = new File(dir, BugReport.fileName(
+                    UpdateChecker.CURRENT_VERSION, report));
+            try (FileOutputStream os = new FileOutputStream(out)) {
+                os.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            if (out.length() == 0) throw new Exception("empty bug report");
+            shareFile(out, "text/plain",
+                    BugReport.shareTextFa(UpdateChecker.CURRENT_VERSION),
+                    "فرستادن گزارش خطا",
+                    BugReport.subjectFa(UpdateChecker.CURRENT_VERSION));
+            toast("فایل گزارش خطا آماده شد؛ برنامه ارسال را انتخاب کن 🐞");
+        } catch (Exception e) {
+            toast("ساخت فایل گزارش خطا نشد؛ دکمه کپی گزارش را بزن");
+        }
     }
 
     private void shareRouteImage(Route.Session s) {
@@ -2494,6 +2526,10 @@ public class MainActivity extends Activity {
         uCard.addView(caption("فهرست تغییرهای هر نسخه از GitHub گرفته و روی گوشی "
                 + "ذخیره می‌شود تا آفلاین هم باز شود؛ GitHub آی‌پی گوشی‌ات را "
                 + "می‌بیند ولی داده شخصی‌ای فرستاده نمی‌شود."));
+        Button bugReport = bigButton("🐞 گزارش خطا", CORAL);
+        bugReport.setOnClickListener(v -> sendBugReport());
+        uCard.addView(bugReport);
+        uCard.addView(caption(BugReport.captionFa()));
         uCard.addView(tv("نسخه " + Fa.digits(UpdateChecker.CURRENT_VERSION), 12, MUTED, false));
         Button credit = bigButton("✍️ نوشته‌شده توسط sabkhone", CORAL);
         credit.setOnClickListener(v -> {
@@ -2550,6 +2586,10 @@ public class MainActivity extends Activity {
             }
         });
         dCard.addView(diagShare);
+        Button diagBug = bigButton("🐞 گزارش خطا (فایل رمزگذاری‌شده)", CORAL);
+        diagBug.setOnClickListener(v -> sendBugReport());
+        dCard.addView(diagBug);
+        dCard.addView(caption(BugReport.captionFa()));
         dCard.addView(tv("🔒 اگر گوشی‌ات برنامه را می‌خواباند", 15,
                 TEAL_DARK, true));
         dCard.addView(tv(Diagnostics.keepAliveGuidanceFa(), 13, MUTED,
