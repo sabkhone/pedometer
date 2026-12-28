@@ -691,11 +691,8 @@ public class MainActivity extends Activity {
                         : " (GPS نیست؛ ثبت مسیر از تنظیمات قابل روشن کردن است).")));
     }
 
-    // ---------- Persian radio (v0.1.63, Radio Browser) ----------
-    // Static so playback survives tab switches; streams play in-app.
-    private static android.media.MediaPlayer radioPlayer;
-    private static String radioStationName;
-    private static boolean radioPlaying, radioLoading;
+    // ---------- Persian radio (v0.1.63 Radio Browser; v0.1.64
+    // foreground mediaPlayback service + MediaSession, reconnect) --
     private static java.util.List<Radio.Station> radioStations;
     private TextView radioStatusView;
     private Button radioPlayPauseBtn;
@@ -711,30 +708,38 @@ public class MainActivity extends Activity {
         renderRadioTiles(tiles);
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
-        radioPlayPauseBtn = bigButton(radioPlaying ? "⏸ توقف موقت" : "▶ پخش", TEAL);
+        radioPlayPauseBtn = bigButton(RadioService.playing
+                ? "⏸ توقف موقت" : "▶ پخش", TEAL);
         radioPlayPauseBtn.setOnClickListener(v -> toggleRadio());
         Button stop = bigButton("⏹ قطع پخش", ORANGE);
-        stop.setOnClickListener(v -> stopRadio(true));
+        stop.setOnClickListener(v -> stopRadio());
         controls.addView(radioPlayPauseBtn,
                 new LinearLayout.LayoutParams(0, -2, 1));
         controls.addView(stop, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(controls);
         card.addView(caption(Radio.captionFa()));
         content.addView(card);
+        RadioService.uiListener = () -> ui.post(this::refreshRadioUi);
         fetchRadioStations(tiles);
     }
 
     private String radioStatusFa() {
-        if (radioLoading) return "⏳ در حال وصل شدن به «" + radioStationName + "»…";
-        if (radioPlaying) return "🎧 در حال پخش: " + radioStationName;
-        if (radioStationName != null) return "⏸ متوقف: " + radioStationName;
+        if (RadioService.loading) return RadioService.retrying
+                ? "⏳ در حال وصل شدن دوباره به «"
+                        + RadioService.stationName + "»…"
+                : "⏳ در حال وصل شدن به «" + RadioService.stationName + "»…";
+        if (RadioService.playing)
+            return "🎧 در حال پخش: " + RadioService.stationName;
+        if (RadioService.stationName != null)
+            return "⏸ متوقف: " + RadioService.stationName;
         return "یک ایستگاه را انتخاب کن تا همین‌جا پخش شود 🎧";
     }
 
     private void refreshRadioUi() {
         if (radioStatusView != null) radioStatusView.setText(radioStatusFa());
         if (radioPlayPauseBtn != null)
-            radioPlayPauseBtn.setText(radioPlaying ? "⏸ توقف موقت" : "▶ پخش");
+            radioPlayPauseBtn.setText(RadioService.playing
+                    ? "⏸ توقف موقت" : "▶ پخش");
     }
 
     private void renderRadioTiles(LinearLayout tiles) {
@@ -784,76 +789,22 @@ public class MainActivity extends Activity {
     }
 
     private void playRadio(Radio.Station st) {
-        stopRadio(false);
-        radioStationName = st.name;
-        radioLoading = true;
-        radioPlaying = false;
-        refreshRadioUi();
-        try {
-            radioPlayer = new android.media.MediaPlayer();
-            radioPlayer.setAudioAttributes(new android.media.AudioAttributes
-                    .Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(
-                            android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build());
-            radioPlayer.setDataSource(st.url);
-            radioPlayer.setOnPreparedListener(mp -> {
-                radioLoading = false;
-                radioPlaying = true;
-                mp.start();
-                refreshRadioUi();
-                toast("🎧 در حال پخش: " + st.name);
-            });
-            radioPlayer.setOnErrorListener((mp, what, extra) -> {
-                radioLoading = false;
-                radioPlaying = false;
-                refreshRadioUi();
-                toast("این ایستگاه روی اینترنتت باز نشد؛ یکی دیگر را امتحان کن");
-                return true;
-            });
-            radioPlayer.prepareAsync();
-        } catch (Exception e) {
-            radioLoading = false;
-            refreshRadioUi();
-            toast("این ایستگاه روی اینترنتت باز نشد؛ یکی دیگر را امتحان کن");
-        }
+        RadioService.play(this, st);
+        ui.postDelayed(this::refreshRadioUi, 300);
     }
 
     private void toggleRadio() {
-        if (radioPlayer == null || radioStationName == null) {
+        if (RadioService.stationName == null) {
             toast("اول یک ایستگاه را انتخاب کن 📻");
             return;
         }
-        try {
-            if (radioPlaying) {
-                radioPlayer.pause();
-                radioPlaying = false;
-                toast("پخش موقت متوقف شد ⏸");
-            } else if (!radioLoading) {
-                radioPlayer.start();
-                radioPlaying = true;
-                toast("🎧 ادامه پخش: " + radioStationName);
-            }
-        } catch (Exception e) {
-            toast("پخش ادامه پیدا نکرد؛ ایستگاه را دوباره انتخاب کن");
-        }
-        refreshRadioUi();
+        RadioService.toggle(this);
+        ui.postDelayed(this::refreshRadioUi, 300);
     }
 
-    private void stopRadio(boolean announce) {
-        if (radioPlayer != null) {
-            try { radioPlayer.stop(); } catch (Exception ignored) {}
-            try { radioPlayer.release(); } catch (Exception ignored) {}
-            radioPlayer = null;
-        }
-        radioPlaying = false;
-        radioLoading = false;
-        if (announce) {
-            radioStationName = null;
-            toast("پخش رادیو قطع شد ⏹");
-        }
-        refreshRadioUi();
+    private void stopRadio() {
+        RadioService.stop(this);
+        ui.postDelayed(this::refreshRadioUi, 300);
     }
 
     /** Route-card activity suffix with matching person icon

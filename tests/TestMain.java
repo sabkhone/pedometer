@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.63", UpdateChecker.CURRENT_VERSION.equals("0.1.63"));
+        check("current version 0.1.64", UpdateChecker.CURRENT_VERSION.equals("0.1.64"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.64", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.65", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2468,9 +2468,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.63 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.63\"")
-                    && manifest61.contains("android:versionCode=\"64\""));
+            check("version 0.1.64 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.64\"")
+                    && manifest61.contains("android:versionCode=\"65\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2535,11 +2535,46 @@ public class TestMain {
                     + "sabkhone/pedometer/MainActivity.java")),
                     java.nio.charset.StandardCharsets.UTF_8);
             check("radio card in-app player", main63.contains("addRadioCard")
-                    && main63.contains("MediaPlayer")
+                    && main63.contains("RadioService.play")
                     && main63.contains("رادیو فارسی")
                     && !main63.contains("playPodcast"));
         } catch (Exception e) {
             check("v0.1.63 source guards", false);
+        }
+
+        // --- v0.1.64: radio foreground service + reconnect ---
+        check("radio retry policy", Radio.shouldRetry(0)
+                && Radio.shouldRetry(1) && !Radio.shouldRetry(2)
+                && Radio.retryDelayMs(1) == 2000L
+                && Radio.retryDelayMs(2) == 5000L);
+        check("radio caption screen-off", Radio.captionFa()
+                .contains("صفحه خاموش"));
+        try {
+            String svc64 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/RadioService.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String man64 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/AndroidManifest.xml")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("radio mediaPlayback service",
+                    man64.contains("FOREGROUND_SERVICE_MEDIA_PLAYBACK")
+                    && man64.contains("android:foregroundServiceType=\"mediaPlayback\"")
+                    && man64.contains(".RadioService"));
+            check("radio session + notification controls",
+                    svc64.contains("MediaSession")
+                    && svc64.contains("MediaStyle")
+                    && svc64.contains("ACTION_TOGGLE")
+                    && svc64.contains("ACTION_STOP"));
+            check("radio fresh player + wake + retry",
+                    svc64.contains("releasePlayer()")
+                    && svc64.contains("new MediaPlayer()")
+                    && svc64.contains("PARTIAL_WAKE_LOCK")
+                    && svc64.contains("Radio.shouldRetry")
+                    && svc64.contains("در حال وصل شدن دوباره"));
+        } catch (Exception e) {
+            check("v0.1.64 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

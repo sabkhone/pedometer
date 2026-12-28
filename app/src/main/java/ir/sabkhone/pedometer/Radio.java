@@ -17,7 +17,7 @@ public final class Radio {
             "https://de1.api.radio-browser.info/json/stations/search"
             + "?language=persian&hidebroken=true&order=clickcount"
             + "&reverse=true&limit=40";
-    public static final String USER_AGENT = "sabkhone-pedometer/0.1.63";
+    public static final String USER_AGENT = "sabkhone-pedometer/0.1.64";
     public static final int MAX_STATIONS = 12;
 
     public static final class Station {
@@ -131,11 +131,22 @@ public final class Radio {
         return sb.toString();
     }
 
+    /** Reconnect policy (v0.1.64): a failed connect retries twice
+     *  with backoff before the honest Persian error. Pure for tests. */
+    public static final int MAX_RETRIES = 2;
+    public static boolean shouldRetry(int retriesSoFar) {
+        return retriesSoFar < MAX_RETRIES;
+    }
+    public static long retryDelayMs(int retryNumber) {
+        return retryNumber <= 1 ? 2000L : 5000L;
+    }
+
     public static String captionFa() {
         return "ایستگاه‌ها از فهرست آزاد Radio Browser با فیلتر فارسی/ایران "
                 + "می‌آیند و همان‌جا داخل برنامه پخش می‌شوند؛ به سایت دیگری "
                 + "نمی‌روی. پخش زنده اینترنت مصرف می‌کند و چون سرور بعضی "
                 + "ایستگاه‌ها بیرون ایران است، ممکن است روی بعضی اینترنت‌ها "
-                + "باز نشود؛ اگر یکی باز نشد، یکی دیگر را امتحان کن.";
+                + "باز نشود؛ اگر یکی باز نشد، یکی دیگر را امتحان کن. پخش با صفحه خاموش "
+                + "هم ادامه دارد و از اعلان گوشی کنترل می‌شود.";
     }
 }
