@@ -643,6 +643,7 @@ public class MainActivity extends Activity {
                         + fmtDist(profile.distanceKm(remaining), 2)
                 : "🎯 هدف امروز کامل شده ✅ آفرین!", 14, TEAL_DARK, true));
         content.addView(planLine);
+        try { addRadioCard(); } catch (Exception ignored) {}
 
         // water counter
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
@@ -688,6 +689,171 @@ public class MainActivity extends Activity {
                 + (StepService.routeEnabled(this)
                         ? "؛ مسیر GPS فقط هنگام شمارش و فقط روی گوشی ثبت می‌شود."
                         : " (GPS نیست؛ ثبت مسیر از تنظیمات قابل روشن کردن است).")));
+    }
+
+    // ---------- Persian radio (v0.1.63, Radio Browser) ----------
+    // Static so playback survives tab switches; streams play in-app.
+    private static android.media.MediaPlayer radioPlayer;
+    private static String radioStationName;
+    private static boolean radioPlaying, radioLoading;
+    private static java.util.List<Radio.Station> radioStations;
+    private TextView radioStatusView;
+    private Button radioPlayPauseBtn;
+
+    private void addRadioCard() {
+        LinearLayout card = card();
+        card.addView(tv("📻 رادیو فارسی", 17, TEAL_DARK, true));
+        radioStatusView = tv(radioStatusFa(), 14, TEAL_DARK, true);
+        card.addView(radioStatusView);
+        LinearLayout tiles = new LinearLayout(this);
+        tiles.setOrientation(LinearLayout.VERTICAL);
+        card.addView(tiles);
+        renderRadioTiles(tiles);
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        radioPlayPauseBtn = bigButton(radioPlaying ? "⏸ توقف موقت" : "▶ پخش", TEAL);
+        radioPlayPauseBtn.setOnClickListener(v -> toggleRadio());
+        Button stop = bigButton("⏹ قطع پخش", ORANGE);
+        stop.setOnClickListener(v -> stopRadio(true));
+        controls.addView(radioPlayPauseBtn,
+                new LinearLayout.LayoutParams(0, -2, 1));
+        controls.addView(stop, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(controls);
+        card.addView(caption(Radio.captionFa()));
+        content.addView(card);
+        fetchRadioStations(tiles);
+    }
+
+    private String radioStatusFa() {
+        if (radioLoading) return "⏳ در حال وصل شدن به «" + radioStationName + "»…";
+        if (radioPlaying) return "🎧 در حال پخش: " + radioStationName;
+        if (radioStationName != null) return "⏸ متوقف: " + radioStationName;
+        return "یک ایستگاه را انتخاب کن تا همین‌جا پخش شود 🎧";
+    }
+
+    private void refreshRadioUi() {
+        if (radioStatusView != null) radioStatusView.setText(radioStatusFa());
+        if (radioPlayPauseBtn != null)
+            radioPlayPauseBtn.setText(radioPlaying ? "⏸ توقف موقت" : "▶ پخش");
+    }
+
+    private void renderRadioTiles(LinearLayout tiles) {
+        tiles.removeAllViews();
+        java.util.List<Radio.Station> list = radioStations != null
+                ? radioStations : Radio.fallback();
+        for (int i = 0; i < list.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int j = i; j < Math.min(i + 2, list.size()); j++) {
+                final Radio.Station st = list.get(j);
+                Button tile = bigButton("📻 " + st.name, j % 4 < 2 ? CORAL : TEAL);
+                tile.setTextSize(14);
+                tile.setOnClickListener(v -> playRadio(st));
+                row.addView(tile, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            tiles.addView(row);
+        }
+    }
+
+    private void fetchRadioStations(final LinearLayout tiles) {
+        if (radioStations != null) return;
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection)
+                        new URL(Radio.API_URL).openConnection();
+                c.setRequestProperty("User-Agent", Radio.USER_AGENT);
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader r = new BufferedReader(
+                        new InputStreamReader(c.getInputStream(),
+                                StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line);
+                }
+                java.util.List<Radio.Station> parsed = Radio.parse(sb.toString());
+                if (!parsed.isEmpty()) {
+                    radioStations = parsed;
+                    ui.post(() -> { try { renderRadioTiles(tiles); }
+                            catch (Exception ignored) {} });
+                }
+            } catch (Exception ignored) {
+                // fallback tiles stay; caption already says honestly
+            }
+        }).start();
+    }
+
+    private void playRadio(Radio.Station st) {
+        stopRadio(false);
+        radioStationName = st.name;
+        radioLoading = true;
+        radioPlaying = false;
+        refreshRadioUi();
+        try {
+            radioPlayer = new android.media.MediaPlayer();
+            radioPlayer.setAudioAttributes(new android.media.AudioAttributes
+                    .Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(
+                            android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
+            radioPlayer.setDataSource(st.url);
+            radioPlayer.setOnPreparedListener(mp -> {
+                radioLoading = false;
+                radioPlaying = true;
+                mp.start();
+                refreshRadioUi();
+                toast("🎧 در حال پخش: " + st.name);
+            });
+            radioPlayer.setOnErrorListener((mp, what, extra) -> {
+                radioLoading = false;
+                radioPlaying = false;
+                refreshRadioUi();
+                toast("این ایستگاه روی اینترنتت باز نشد؛ یکی دیگر را امتحان کن");
+                return true;
+            });
+            radioPlayer.prepareAsync();
+        } catch (Exception e) {
+            radioLoading = false;
+            refreshRadioUi();
+            toast("این ایستگاه روی اینترنتت باز نشد؛ یکی دیگر را امتحان کن");
+        }
+    }
+
+    private void toggleRadio() {
+        if (radioPlayer == null || radioStationName == null) {
+            toast("اول یک ایستگاه را انتخاب کن 📻");
+            return;
+        }
+        try {
+            if (radioPlaying) {
+                radioPlayer.pause();
+                radioPlaying = false;
+                toast("پخش موقت متوقف شد ⏸");
+            } else if (!radioLoading) {
+                radioPlayer.start();
+                radioPlaying = true;
+                toast("🎧 ادامه پخش: " + radioStationName);
+            }
+        } catch (Exception e) {
+            toast("پخش ادامه پیدا نکرد؛ ایستگاه را دوباره انتخاب کن");
+        }
+        refreshRadioUi();
+    }
+
+    private void stopRadio(boolean announce) {
+        if (radioPlayer != null) {
+            try { radioPlayer.stop(); } catch (Exception ignored) {}
+            try { radioPlayer.release(); } catch (Exception ignored) {}
+            radioPlayer = null;
+        }
+        radioPlaying = false;
+        radioLoading = false;
+        if (announce) {
+            radioStationName = null;
+            toast("پخش رادیو قطع شد ⏹");
+        }
+        refreshRadioUi();
     }
 
     /** Route-card activity suffix with matching person icon

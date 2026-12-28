@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.62", UpdateChecker.CURRENT_VERSION.equals("0.1.62"));
+        check("current version 0.1.63", UpdateChecker.CURRENT_VERSION.equals("0.1.63"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.63", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.64", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2468,9 +2468,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.62 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.62\"")
-                    && manifest61.contains("android:versionCode=\"63\""));
+            check("version 0.1.63 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.63\"")
+                    && manifest61.contains("android:versionCode=\"64\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2497,6 +2497,49 @@ public class TestMain {
                     && chart62.contains("goalPercentRaw"));
         } catch (Exception e) {
             check("v0.1.62 source guards", false);
+        }
+
+
+        // --- v0.1.63: Persian radio via Radio Browser, in-app ---
+        String radioJson = "["
+            + "{\"name\":\"Radio Navahang\",\"url\":\"https://x/1\","
+            + "\"url_resolved\":\"https://navairan.com/;stream.nsv\","
+            + "\"country\":\"Islamic Republic Of Iran\",\"language\":\"persian\","
+            + "\"tags\":\"pop\"},{"
+            + "\"name\":\"RFE/RL Radio Farda\",\"url_resolved\":\"https://x/f\","
+            + "\"country\":\"Czechia\",\"language\":\"persian\",\"tags\":\"news\"},{"
+            + "\"name\":\"Iran International\",\"url_resolved\":\"https://x/i\","
+            + "\"country\":\"Islamic Republic Of Iran\",\"language\":\"persian\","
+            + "\"tags\":\"\"},{"
+            + "\"name\":\"Http Only\",\"url_resolved\":\"http://x/h\","
+            + "\"country\":\"Iran\",\"language\":\"persian\",\"tags\":\"\"},{"
+            + "\"name\":\"English Station\",\"url_resolved\":\"https://x/e\","
+            + "\"country\":\"France\",\"language\":\"english\",\"tags\":\"\"},{"
+            + "\"name\":\"Radio Navahang\",\"url_resolved\":\"https://dup/1\","
+            + "\"country\":\"Iran\",\"language\":\"persian\",\"tags\":\"\"}]";
+        java.util.List<Radio.Station> radioParsed = Radio.parse(radioJson);
+        check("radio keeps only persian https music", radioParsed.size() == 1
+                && radioParsed.get(0).name.equals("Radio Navahang"));
+        check("radio api filtered persian",
+                Radio.API_URL.contains("language=persian")
+                && Radio.API_URL.contains("hidebroken=true"));
+        check("radio fallback https only", Radio.fallback().size() >= 4
+                && Radio.fallback().stream().allMatch(st -> st.url.startsWith("https://")));
+        check("radio caption honest iran",
+                Radio.captionFa().contains("Radio Browser")
+                && Radio.captionFa().contains("بعضی اینترنت‌ها"));
+        check("privacy mentions radio", Privacy.fullTextFa().contains("Radio Browser"));
+        try {
+            String main63 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("radio card in-app player", main63.contains("addRadioCard")
+                    && main63.contains("MediaPlayer")
+                    && main63.contains("رادیو فارسی")
+                    && !main63.contains("playPodcast"));
+        } catch (Exception e) {
+            check("v0.1.63 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);
