@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.57", UpdateChecker.CURRENT_VERSION.equals("0.1.57"));
+        check("current version 0.1.58", UpdateChecker.CURRENT_VERSION.equals("0.1.58"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.58", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.59", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2310,6 +2310,76 @@ public class TestMain {
                     main56.contains("previewFrame.setStroke"));
         } catch (Exception e) {
             check("map frame source guards", false);
+        }
+
+        // --- records ranking + medals + applause/goal prompts (v0.1.58) ---
+        {
+            java.util.Map<Long, Long> rec = new java.util.TreeMap<>();
+            rec.put(10L, 8000L); rec.put(11L, 12000L); rec.put(12L, 0L);
+            rec.put(13L, 10000L); rec.put(14L, 12000L); rec.put(15L, 5000L);
+            java.util.List<long[]> ranked = Features.rankedRecords(rec, 5);
+            check("ranking size skips zero days", ranked.size() == 5);
+            check("ranking gold is best day, tie earlier first",
+                    ranked.get(0)[0] == 11 && ranked.get(0)[1] == 12000);
+            check("ranking silver tie second", ranked.get(1)[0] == 14);
+            check("ranking bronze third", ranked.get(2)[1] == 10000);
+            check("ranking limit", Features.rankedRecords(rec, 3).size() == 3);
+            check("ranking empty", Features.rankedRecords(
+                    new java.util.TreeMap<>(), 5).isEmpty());
+            check("medal gold", Features.medalFa(1).equals("🥇"));
+            check("medal silver", Features.medalFa(2).equals("🥈"));
+            check("medal bronze", Features.medalFa(3).equals("🥉"));
+            check("no medal past bronze", Features.medalFa(4).isEmpty());
+            check("rank label medal", Features.rankLabelFa(1).equals("🥇"));
+            check("rank label number", Features.rankLabelFa(4).equals(Fa.num(4)));
+            // record applause: once per day, only when record falls
+            check("record notify fires", Features.shouldNotifyRecord(
+                    12001, 12000, -1, 20, true));
+            check("record notify not at tie", !Features.shouldNotifyRecord(
+                    12000, 12000, -1, 20, true));
+            check("record notify once per day", !Features.shouldNotifyRecord(
+                    13000, 12000, 20, 20, true));
+            check("record notify next day again", Features.shouldNotifyRecord(
+                    13000, 12000, 20, 21, true));
+            check("record notify disabled", !Features.shouldNotifyRecord(
+                    12001, 12000, -1, 20, false));
+            check("record notify no previous best", !Features.shouldNotifyRecord(
+                    5000, 0, -1, 20, true));
+            // goal prompt: crossing only, once per day
+            check("goal notify crossing", Features.shouldNotifyGoal(
+                    9990, 10010, 10000, -1, 20, true));
+            check("goal notify not already past", !Features.shouldNotifyGoal(
+                    10010, 10100, 10000, -1, 20, true));
+            check("goal notify once per day", !Features.shouldNotifyGoal(
+                    9990, 10010, 10000, 20, 20, true));
+            check("goal notify disabled", !Features.shouldNotifyGoal(
+                    9990, 10010, 10000, -1, 20, false));
+            // no answer / continue keeps counting; only rest pauses
+            check("goal no answer continues",
+                    !Features.goalActionPauses(Features.GOAL_ACTION_NONE));
+            check("goal continue keeps counting",
+                    !Features.goalActionPauses(Features.GOAL_ACTION_CONTINUE));
+            check("goal rest pauses",
+                    Features.goalActionPauses(Features.GOAL_ACTION_REST));
+            try {
+                String svc58 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/StepService.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("goal prompt actions wired",
+                        svc58.contains("ACTION_GOAL_CONTINUE")
+                        && svc58.contains("ACTION_GOAL_REST")
+                        && svc58.contains("ادامه می‌دم")
+                        && svc58.contains("استراحت"));
+                check("record applause wired", svc58.contains("playApplause()")
+                        && svc58.contains("applause.wav")
+                        && svc58.contains("رکورد زده شد"));
+                check("applause asset bundled", java.nio.file.Files.exists(
+                        java.nio.file.Paths.get(
+                        "app/src/main/assets/applause.wav")));
+            } catch (Exception e) {
+                check("v0.1.58 source guards", false);
+            }
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

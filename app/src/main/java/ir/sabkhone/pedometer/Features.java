@@ -553,13 +553,63 @@ public final class Features {
         return new double[]{min, (double) sum / samples.size(), max};
     }
 
+    // --- records ranking + medals (v0.1.58, owner's request:
+    // «رتبه بندی رکورد ها رو که میکنی کنارشان مدال طلا نقره برنز بزن») ---
+    /** Top recorded days as [epochDay, steps], most steps first;
+     *  ties go to the earlier day. Zero-step days never rank. */
+    public static java.util.List<long[]> rankedRecords(
+            Map<Long, Long> days, int limit) {
+        java.util.List<long[]> out = new ArrayList<>();
+        if (days == null || limit <= 0) return out;
+        for (Map.Entry<Long, Long> e : days.entrySet())
+            if (e.getValue() != null && e.getValue() > 0)
+                out.add(new long[]{e.getKey(), e.getValue()});
+        out.sort((a, b) -> a[1] != b[1]
+                ? Long.compare(b[1], a[1]) : Long.compare(a[0], b[0]));
+        return out.size() > limit ? out.subList(0, limit) : out;
+    }
+    /** Medal for a 1-based rank; empty past bronze. */
+    public static String medalFa(int rank) {
+        if (rank == 1) return "🥇";
+        if (rank == 2) return "🥈";
+        if (rank == 3) return "🥉";
+        return "";
+    }
+    /** Rank label: medal for the top three, plain number after. */
+    public static String rankLabelFa(int rank) {
+        String m = medalFa(rank);
+        return m.isEmpty() ? Fa.num(rank) : m;
+    }
+
     // --- local notification triggers (no token / no server needed) ---
     public static boolean crossedGoal(long before, long after, int goal) {
         return before < clampGoal(goal) && after >= clampGoal(goal);
     }
+    /** Goal-exceeded prompt fires once per day, only on the crossing. */
+    public static boolean shouldNotifyGoal(long before, long after, int goal,
+            long notifiedDay, long currentDay, boolean enabled) {
+        return enabled && notifiedDay != currentDay
+                && crossedGoal(before, after, goal);
+    }
     /** New all-time daily record: today passed the previous best (other days). */
     public static boolean isNewRecord(long todaySteps, long previousBestOtherDays) {
         return previousBestOtherDays > 0 && todaySteps > previousBestOtherDays;
+    }
+    /** Record-broken applause fires once per day, only when the old
+     *  record actually falls (never on a first-ever day). */
+    public static boolean shouldNotifyRecord(long todaySteps,
+            long previousBestOtherDays, long notifiedDay, long currentDay,
+            boolean enabled) {
+        return enabled && notifiedDay != currentDay
+                && isNewRecord(todaySteps, previousBestOtherDays);
+    }
+    // Goal prompt actions (v0.1.58): «از هدف رد شدی میخوای ادامه بدی؟
+    // اگر جواب نداد ادامه بده» — no answer, or «ادامه می‌دم», keeps
+    // counting; only an explicit «استراحت» pauses (manual pause).
+    public static final int GOAL_ACTION_NONE = 0, GOAL_ACTION_CONTINUE = 1,
+            GOAL_ACTION_REST = 2;
+    public static boolean goalActionPauses(int action) {
+        return action == GOAL_ACTION_REST;
     }
     public static boolean streakMilestone(int streakDays) {
         return streakDays == 3 || streakDays == 7 || streakDays == 14

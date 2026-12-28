@@ -52,6 +52,12 @@ public class StepService extends Service implements SensorEventListener {
     public static final String ACTION_WATCHDOG = "ir.sabkhone.pedometer.WATCHDOG_TICK";
     /** Idle-state toggle flipped in settings: apply immediately. */
     public static final String ACTION_AUTO_PAUSE_SYNC = "ir.sabkhone.pedometer.AUTO_PAUSE_SYNC";
+    /** Goal-exceeded prompt answers (v0.1.58). No answer = counting
+     *  continues; only «استراحت» pauses, as a manual pause. */
+    public static final String ACTION_GOAL_CONTINUE = "ir.sabkhone.pedometer.GOAL_CONTINUE";
+    public static final String ACTION_GOAL_REST = "ir.sabkhone.pedometer.GOAL_REST";
+    /** Applause sound toggle (v0.1.58), default on. */
+    public static final String PREF_APPLAUSE = "applause_on";
     public static final String EXTRA_WAKE_REASON = "wake_reason";
     public static final int WAKE_PERIODIC = 1, WAKE_MOTION = 2,
             WAKE_STEP_DETECTOR = 3;
@@ -463,6 +469,33 @@ public class StepService extends Service implements SensorEventListener {
         if (ACTION_WATCHDOG.equals(action)) {
             onWatchdogTick();
             return START_STICKY;
+        }
+        if (ACTION_GOAL_CONTINUE.equals(action)) {
+            // «ادامه می‌دم»: dismiss the prompt, counting untouched
+            NotificationManager nm = (NotificationManager)
+                    getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(2);
+            Diagnostics.log(this, "از هدف رد شدی و گفتی ادامه می‌دهی؛ شمارش ادامه دارد");
+            toastFa("آفرین! شمارش ادامه دارد 👟");
+            if (!running && !idlePaused
+                    && !prefs().getBoolean(PREF_PAUSED_BY_SAVER, false))
+                stopSelf();
+            return START_STICKY;
+        }
+        if (ACTION_GOAL_REST.equals(action)) {
+            // «استراحت»: explicit choice, same as manual pause
+            NotificationManager nm = (NotificationManager)
+                    getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(2);
+            idlePaused = false;
+            prefs().edit().putBoolean(PREF_MANUAL_PAUSE, true)
+                    .putBoolean(PREF_PAUSED_BY_SAVER, false)
+                    .putBoolean(PREF_PAUSED_BY_IDLE, false).apply();
+            cancelIdleWakeNets();
+            IdleWakeReceiver.cancelWatchdog(this);
+            stopCounting(true, "بعد از رد شدن از هدف، استراحت را انتخاب کردی");
+            stopSelf();
+            return START_NOT_STICKY;
         }
         if (ACTION_PAUSE.equals(action)) {
             boolean notManual = intent != null
@@ -1558,25 +1591,30 @@ public class StepService extends Service implements SensorEventListener {
      *  All guarded by the caller: none of this may stop counting. */
     private void afterSteps(long before) {
         int goal = savedGoal(this);
-        if (Features.crossedGoal(before, todaySteps, goal)
-                && prefs().getBoolean("goal_notif", true)
-                && prefs().getLong("goal_notified_day", -1) != currentDay) {
+        if (Features.shouldNotifyGoal(before, todaySteps, goal,
+                prefs().getLong("goal_notified_day", -1), currentDay,
+                prefs().getBoolean("goal_notif", true))) {
             prefs().edit().putLong("goal_notified_day", currentDay).apply();
-            Diagnostics.log(this, "به هدف امروز رسیدی: " + todaySteps + " قدم");
-            notifySimple(2, "🎉 به هدف امروز رسیدی!",
-                    Fa.num(todaySteps) + " قدم — آفرین، ادامه بده!");
+            Diagnostics.log(this, "از هدف امروز رد شدی: " + todaySteps
+                    + " قدم؛ اگر جواب ندهی شمارش ادامه دارد");
+            notifyGoalExceeded(goal);
             int streak = Features.currentStreak(
                     Db.get(this).allDays(), currentDay, goal);
             if (Features.streakMilestone(streak))
                 notifySimple(6, "🔥 زنجیره " + Fa.num(streak) + " روزه!",
                         Fa.num(streak) + " روز پشت سر هم به هدفت رسیدی.");
         }
-        if (prefs().getBoolean("record_notif", true)
-                && prefs().getLong("record_notified_day", -1) != currentDay
-                && Features.isNewRecord(todaySteps, prevBestOtherDays)) {
+        if (Features.shouldNotifyRecord(todaySteps, prevBestOtherDays,
+                prefs().getLong("record_notified_day", -1), currentDay,
+                prefs().getBoolean("record_notif", true))) {
             prefs().edit().putLong("record_notified_day", currentDay).apply();
-            notifySimple(7, "🏆 رکورد روزانه جدید!",
-                    "امروز " + Fa.num(todaySteps) + " قدم — بهترین روزت تا حالا!");
+            Diagnostics.log(this, "رکورد زده شد: رکورد قبلی "
+                    + prevBestOtherDays + " قدم، امروز " + todaySteps + " قدم");
+            notifySimple(7, "🏆 رکورد زده شد!",
+                    "رکورد قبلی " + Fa.num(prevBestOtherDays) + " قدم بود؛ "
+                            + "امروز به " + Fa.num(todaySteps)
+                            + " قدم رسیدی — بهترین روزت تا حالا! 🥇");
+            playApplause();
         }
         // ongoing notification at most once a second (system rate-limits
         // faster updates anyway); widget sync stays on its 5s throttle
@@ -1684,6 +1722,82 @@ public class StepService extends Service implements SensorEventListener {
         nm.notify(id, b.setContentTitle(title).setContentText(text)
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setContentIntent(pi).setAutoCancel(true).build());
+    }
+
+    /** Goal-exceeded prompt (v0.1.58): «از هدف رد شدی 🎉 می‌خوای
+     *  ادامه بدی؟» with ادامه می‌دم / استراحت actions. Ignoring it
+     *  keeps counting — nothing here stops the service. */
+    private void notifyGoalExceeded(int goal) {
+        NotificationManager nm = (NotificationManager)
+                getSystemService(NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String channelId = "alerts";
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(channelId) == null)
+            nm.createNotificationChannel(new NotificationChannel(channelId,
+                    "هشدارهای قدم‌شمار", NotificationManager.IMPORTANCE_DEFAULT));
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 2, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent cont = PendingIntent.getService(this, 21,
+                new Intent(this, StepService.class)
+                        .setAction(ACTION_GOAL_CONTINUE),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent rest = PendingIntent.getService(this, 22,
+                new Intent(this, StepService.class)
+                        .setAction(ACTION_GOAL_REST),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, channelId)
+                : new Notification.Builder(this);
+        String text = Fa.num(todaySteps) + " قدم از هدف " + Fa.num(goal)
+                + " قدمی رد شدی — می‌خوای ادامه بدی؟ "
+                + "اگر جواب ندهی شمارش ادامه دارد.";
+        nm.notify(2, b.setContentTitle("🎉 از هدف رد شدی!")
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .setContentIntent(pi).setAutoCancel(true)
+                .addAction(new Notification.Action.Builder(null,
+                        "👟 ادامه می‌دم", cont).build())
+                .addAction(new Notification.Action.Builder(null,
+                        "😌 استراحت", rest).build())
+                .build());
+    }
+
+    /** Applause for a broken record (v0.1.58): generated clap sound
+     *  bundled in assets (no copyrighted audio), plus a short
+     *  vibration pattern. Toggleable in settings; never blocks or
+     *  crashes counting. */
+    private void playApplause() {
+        if (!prefs().getBoolean(PREF_APPLAUSE, true)) return;
+        try {
+            android.os.Vibrator vib = (android.os.Vibrator)
+                    getSystemService(VIBRATOR_SERVICE);
+            if (vib != null) {
+                long[] pattern = {0, 120, 80, 120, 80, 200};
+                if (Build.VERSION.SDK_INT >= 26)
+                    vib.vibrate(android.os.VibrationEffect
+                            .createWaveform(pattern, -1));
+                else vib.vibrate(pattern, -1);
+            }
+        } catch (Throwable ignored) {}
+        try {
+            android.content.res.AssetFileDescriptor afd =
+                    getAssets().openFd("applause.wav");
+            android.media.MediaPlayer mp = new android.media.MediaPlayer();
+            mp.setDataSource(afd.getFileDescriptor(),
+                    afd.getStartOffset(), afd.getLength());
+            mp.setOnCompletionListener(p -> {
+                try { p.release(); } catch (Throwable ignored) {}
+            });
+            mp.setOnErrorListener((p, what, extra) -> {
+                try { p.release(); } catch (Throwable ignored) {}
+                return true;
+            });
+            mp.prepare();
+            mp.start();
+            afd.close();
+        } catch (Throwable ignored) { /* sound is decoration */ }
     }
 
     private Notification buildNotification() {

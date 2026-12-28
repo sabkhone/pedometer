@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.sabkhone.pedometer"
-    android:versionCode="58"
-    android:versionName="0.1.57">
+    android:versionCode="59"
+    android:versionName="0.1.58">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- short applause vibration when a daily record is broken -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- only «ذخیره عکس در گالری» on Android < 10; 10+ needs no permission -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />

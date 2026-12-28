@@ -1293,6 +1293,30 @@ public class MainActivity extends Activity {
         content.addView(r2);
         content.addView(tv("📊 میانگین روزهای فعال: "
                 + Fa.num(Features.activeDayAverage(days), 0) + " قدم در روز", 13, TEAL_DARK, false));
+        // Records ranking with medals (v0.1.58): top days, gold/
+        // silver/bronze beside the first three.
+        LinearLayout rankCard = card();
+        rankCard.addView(tv("🏆 رتبه‌بندی رکوردها", 18, TEAL_DARK, true));
+        java.util.List<long[]> ranked = Features.rankedRecords(days, 5);
+        if (ranked.isEmpty()) {
+            rankCard.addView(tv("هنوز رکوردی ثبت نشده؛ راه برو تا اولین "
+                    + "مدالت را بگیری 🥇", 13, MUTED, false));
+        } else {
+            for (int i = 0; i < ranked.size(); i++) {
+                long[] r = ranked.get(i);
+                int[] rc = Stats.civil(r[0]);
+                String when = r[0] == today ? "امروز"
+                        : Fa.num(rc[0]) + "/" + Fa.num(rc[1]) + "/"
+                                + Fa.num(rc[2]);
+                rankCard.addView(tv(Features.rankLabelFa(i + 1) + "  "
+                        + Fa.num(r[1]) + " قدم — " + when,
+                        15, TEAL_DARK, i < 3));
+            }
+            rankCard.addView(caption("بهترین روزهای قدم‌شماری‌ات؛ "
+                    + "🥇 طلا، 🥈 نقره و 🥉 برنز کنار سه رکورد اول است. "
+                    + "رکورد قبلی را بشکنی با صدای تشویق خبرت می‌کنیم."));
+        }
+        content.addView(rankCard);
         content.addView(routesCard());
     }
 
@@ -2894,6 +2918,14 @@ public class MainActivity extends Activity {
                 prefs.getBoolean("record_notif", true), on ->
                         prefs.edit().putBoolean("record_notif", on).apply(),
                 "رکورد و زنجیره از قدم‌های روی گوشی حساب و همان‌جا اعلان می‌شود."));
+        nCard.addView(toggleButton("👏 صدای تشویق هنگام شکستن رکورد",
+                prefs.getBoolean(StepService.PREF_APPLAUSE, true), on ->
+                        prefs.edit().putBoolean(StepService.PREF_APPLAUSE, on).apply(),
+                "وقتی رکورد روزانه‌ات شکسته شود اعلان «رکورد زده شد» با "
+                        + "صدای تشویق و لرزش کوتاه می‌آید؛ خاموشش کنی فقط "
+                        + "اعلان می‌آید. از هدف روزانه هم که رد شوی اعلان "
+                        + "می‌پرسد ادامه می‌دهی یا استراحت؛ جواب ندهی شمارش "
+                        + "ادامه دارد."));
         nCard.addView(tv("📲 توکن پوش: " + PushToken.statusFa(this), 12, MUTED, false));
         nCard.addView(toggleButton("یادآوری پیاده‌روی هنگام بی‌تحرکی",
                 prefs.getBoolean("reminder_on", false), on -> {
