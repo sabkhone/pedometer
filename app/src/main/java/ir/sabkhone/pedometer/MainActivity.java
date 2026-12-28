@@ -93,6 +93,10 @@ public class MainActivity extends Activity {
     /** Inner podcast/service box scroll, preserved across rerenders
      *  (v0.1.59: rerender used to reset it and the page jumped). */
     private int podcastBoxScrollY = 0;
+    /** Episode-selection popup (v0.1.60): tapping a podcast tile
+     *  opens this dialog; episodes load into its own scroll list. */
+    private AlertDialog podcastDialog;
+    private LinearLayout podcastDialogList;
     /** Floating Google «G» button over home (v0.1.59). */
     private android.view.View googleFab;
     private Runnable googleFadeBack;
@@ -851,21 +855,82 @@ public class MainActivity extends Activity {
         content.addView(card);
     }
 
+    /** Music/audiobook service tiles (v0.1.60): two-column grid;
+     *  tapping a tile opens that legal free service as before,
+     *  with its honest label on the tile itself. */
     private void addPlayerSources(LinearLayout card, FreePlayer.Source[] sources) {
-        for (FreePlayer.Source src : sources) {
-            Button b = bigButton(src.labelFa, CORAL);
-            b.setTextSize(14);
+        java.util.List<android.view.View> tiles = new java.util.ArrayList<>();
+        int[] colors = {CORAL, TEAL, ORANGE};
+        for (int i = 0; i < sources.length; i++) {
+            FreePlayer.Source src = sources[i];
             final String url = src.url;
-            b.setOnClickListener(v -> {
+            tiles.add(tileView(src.labelFa, src.descFa,
+                    colors[i % colors.length], () -> {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW,
                             Uri.parse(url)));
                 } catch (Exception e) {
                     toast("مرورگر پیدا نشد؛ این سرویس باز نشد");
                 }
-            });
-            card.addView(b);
-            card.addView(caption(src.descFa));
+            }));
+        }
+        addTileGrid(card, tiles);
+    }
+
+    /** One pretty tile (v0.1.60): gradient + seasonal pattern,
+     *  bold title and small honest description, whole tile taps. */
+    private LinearLayout tileView(String title, String desc, int color,
+            Runnable onTap) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(10), dp(12), dp(10), dp(12));
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{soften(color), color, darken(color)});
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), soften(color));
+        tile.setBackground(withFloral(bg, dp(20), true));
+        tile.setElevation(dp(4));
+        tile.setClickable(true);
+        tile.setFocusable(true);
+        tile.setContentDescription(title);
+        tile.setOnClickListener(v -> onTap.run());
+        TextView t = tv(title, 15, onColor(color), true);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(2);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        autoFit(t, 11, 15);
+        tile.addView(t);
+        TextView d = tv(desc, 11, onColor(color), false);
+        d.setGravity(Gravity.CENTER);
+        d.setMaxLines(3);
+        d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tile.addView(d);
+        return tile;
+    }
+
+    /** Two-column tile grid (v0.1.60); a lone last tile keeps
+     *  half width with an invisible spacer beside it. */
+    private void addTileGrid(LinearLayout parent,
+            java.util.List<android.view.View> tiles) {
+        for (int i = 0; i < tiles.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int j = i; j < Math.min(i + 2, tiles.size()); j++) {
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0, dp(118), 1);
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+                row.addView(tiles.get(j), lp);
+            }
+            if (i + 1 >= tiles.size()) {
+                android.view.View spacer = new android.view.View(this);
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0, dp(118), 1);
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+                row.addView(spacer, lp);
+            }
+            parent.addView(row);
         }
     }
 
@@ -876,7 +941,7 @@ public class MainActivity extends Activity {
         card.addView(tv(Podcast.playerHeaderFa(), 16, TEAL_DARK, true));
         // now playing + controls
         podcastNowView = tv(podcastNowTitle.isEmpty()
-                ? "🎧 هنوز چیزی پخش نمی‌شود؛ یک پادکست را باز کن و قسمت را بزن"
+                ? "🎧 هنوز چیزی پخش نمی‌شود؛ روی کاشی یک پادکست بزن و قسمت را انتخاب کن"
                 : "🎧 در حال پخش: " + podcastNowTitle, 14, TEAL_DARK, true);
         podcastNowView.setGravity(Gravity.CENTER);
         podcastSeek = new SeekBar(this);
@@ -946,37 +1011,17 @@ public class MainActivity extends Activity {
         pbLp.setMargins(0, dp(4), 0, dp(10));
         card.addView(playerBox, pbLp);
         startPodcastTicker();
-        // feed list
-        for (Podcast.Feed feed : Podcast.FEEDS) {
-            Button b = bigButton(feed.labelFa, CORAL);
-            b.setTextSize(14);
-            b.setOnClickListener(v -> openPodcastFeed(feed));
-            card.addView(b);
-            card.addView(caption(feed.descFa));
-            if (podcastOpenFeed == feed) {
-                if (podcastLoading) {
-                    card.addView(tv("⏳ در حال گرفتن قسمت‌ها…",
-                            13, MUTED, false));
-                } else if (podcastEpisodes != null) {
-                    for (Podcast.Episode ep : podcastEpisodes) {
-                        LinearLayout epRow = new LinearLayout(this);
-                        epRow.setOrientation(LinearLayout.HORIZONTAL);
-                        epRow.setGravity(Gravity.CENTER_VERTICAL);
-                        PlayPauseView epIcon = new PlayPauseView(this, TEAL);
-                        epIcon.setContentDescription("پخش " + ep.title);
-                        epIcon.setOnClickListener(v -> playPodcast(ep));
-                        Button e = bigButton(ep.title, TEAL);
-                        e.setTextSize(13);
-                        e.setOnClickListener(v -> playPodcast(ep));
-                        epRow.addView(epIcon,
-                                new LinearLayout.LayoutParams(dp(44), dp(44)));
-                        epRow.addView(e,
-                                new LinearLayout.LayoutParams(0, -2, 1));
-                        card.addView(epRow);
-                    }
-                }
-            }
+        // podcast tiles (v0.1.60): tap a tile, episodes open in
+        // a popup; the player controls above stay put
+        java.util.List<android.view.View> tiles = new java.util.ArrayList<>();
+        int[] tileColors = {CORAL, TEAL, ORANGE};
+        for (int i = 0; i < Podcast.FEEDS.length; i++) {
+            Podcast.Feed feed = Podcast.FEEDS[i];
+            tiles.add(tileView(feed.labelFa, feed.descFa,
+                    tileColors[i % tileColors.length],
+                    () -> openPodcastFeed(feed)));
         }
+        addTileGrid(card, tiles);
         card.addView(caption(Podcast.playerCaptionFa()));
     }
 
@@ -986,11 +1031,27 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return false; }
     }
 
+    /** Tap a podcast tile (v0.1.60): episode selection opens in
+     *  a popup with its own scrollable list; choosing an episode
+     *  plays it inside the app and closes the popup so the player
+     *  controls on the card are visible again. */
     private void openPodcastFeed(Podcast.Feed feed) {
         podcastOpenFeed = feed;
         podcastEpisodes = null;
         podcastLoading = true;
-        showTab();
+        podcastDialogList = new LinearLayout(this);
+        podcastDialogList.setOrientation(LinearLayout.VERTICAL);
+        podcastDialogList.setPadding(dp(16), dp(8), dp(16), dp(8));
+        podcastDialogList.addView(tv("⏳ در حال گرفتن قسمت‌ها…",
+                14, MUTED, false));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setSmoothScrollingEnabled(true);
+        scroll.addView(podcastDialogList);
+        podcastDialog = new AlertDialog.Builder(this)
+                .setTitle(feed.labelFa)
+                .setView(scroll)
+                .setNegativeButton("بستن", null)
+                .show();
         new Thread(() -> {
             String xml = null;
             try {
@@ -998,7 +1059,7 @@ public class MainActivity extends Activity {
                         new URL(feed.feedUrl).openConnection();
                 c.setConnectTimeout(15000);
                 c.setReadTimeout(20000);
-                c.setRequestProperty("User-Agent", "Pedometer/0.1.55");
+                c.setRequestProperty("User-Agent", "Pedometer/0.1.60");
                 try (BufferedReader r = new BufferedReader(
                         new InputStreamReader(c.getInputStream(),
                                 StandardCharsets.UTF_8))) {
@@ -1016,15 +1077,41 @@ public class MainActivity extends Activity {
                 podcastLoading = false;
                 java.util.List<Podcast.Episode> eps =
                         Podcast.parseEpisodes(got, 10);
+                if (podcastDialog == null || !podcastDialog.isShowing()
+                        || podcastOpenFeed != feed) return;
+                podcastDialogList.removeAllViews();
                 if (eps.isEmpty()) {
                     podcastEpisodes = null;
+                    podcastDialogList.addView(tv(Podcast.feedFailFa(),
+                            14, MUTED, false));
                     toast(Podcast.feedFailFa());
-                } else {
-                    podcastEpisodes = eps;
-                    toast("🎧 " + Fa.num(eps.size())
-                            + " قسمت تازه آمد؛ یکی را بزن تا پخش شود");
+                    return;
                 }
-                if (tab == 0 && freePlayerOpen) showTab();
+                podcastEpisodes = eps;
+                for (Podcast.Episode ep : eps) {
+                    LinearLayout epRow = new LinearLayout(this);
+                    epRow.setOrientation(LinearLayout.HORIZONTAL);
+                    epRow.setGravity(Gravity.CENTER_VERTICAL);
+                    PlayPauseView epIcon = new PlayPauseView(this, TEAL);
+                    epIcon.setContentDescription("پخش " + ep.title);
+                    epIcon.setOnClickListener(v -> {
+                        if (podcastDialog != null) podcastDialog.dismiss();
+                        playPodcast(ep);
+                    });
+                    Button e = bigButton(ep.title, TEAL);
+                    e.setTextSize(13);
+                    e.setOnClickListener(v -> {
+                        if (podcastDialog != null) podcastDialog.dismiss();
+                        playPodcast(ep);
+                    });
+                    epRow.addView(epIcon,
+                            new LinearLayout.LayoutParams(dp(44), dp(44)));
+                    epRow.addView(e,
+                            new LinearLayout.LayoutParams(0, -2, 1));
+                    podcastDialogList.addView(epRow);
+                }
+                toast("🎧 " + Fa.num(eps.size())
+                        + " قسمت تازه آمد؛ یکی را بزن تا پخش شود");
             });
         }).start();
     }
@@ -1071,7 +1158,7 @@ public class MainActivity extends Activity {
 
     private void togglePodcast() {
         if (podcastPlayer == null) {
-            toast("اول یک قسمت را از فهرست پادکست بزن تا پخش شود");
+            toast("اول روی کاشی یک پادکست بزن و یک قسمت انتخاب کن");
             return;
         }
         try {
@@ -1094,7 +1181,7 @@ public class MainActivity extends Activity {
     private void refreshPodcastControls() {
         if (podcastNowView != null)
             podcastNowView.setText(podcastNowTitle.isEmpty()
-                    ? "🎧 هنوز چیزی پخش نمی‌شود؛ یک پادکست را باز کن و قسمت را بزن"
+                    ? "🎧 هنوز چیزی پخش نمی‌شود؛ روی کاشی یک پادکست بزن و قسمت را انتخاب کن"
                     : "🎧 در حال پخش: " + podcastNowTitle);
         if (podcastPlayBtn != null) {
             podcastPlayBtn.playing = podcastPlaying();

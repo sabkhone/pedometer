@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.59", UpdateChecker.CURRENT_VERSION.equals("0.1.59"));
+        check("current version 0.1.60", UpdateChecker.CURRENT_VERSION.equals("0.1.60"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.60", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.61", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2489,6 +2489,34 @@ public class TestMain {
             } catch (Exception e) {
                 check("v0.1.59 source guards", false);
             }
+        }
+
+        // --- v0.1.60: podcast/music tiles + episode popup ---
+        check("podcast caption mentions tile popup",
+                Podcast.playerCaptionFa().contains("کاشی")
+                && Podcast.playerCaptionFa().contains("پنجره"));
+        check("player caption mentions tiles",
+                FreePlayer.captionFa().contains("کاشی"));
+        try {
+            String main60 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("tile grid two columns",
+                    main60.contains("addTileGrid(card, tiles)")
+                    && main60.contains("tileView(feed.labelFa")
+                    && main60.contains("tileView(src.labelFa"));
+            check("podcast tile opens episode popup",
+                    main60.contains("podcastDialog = new AlertDialog.Builder(this)")
+                    && main60.contains("podcastDialogList")
+                    && main60.contains("scroll.addView(podcastDialogList)"));
+            check("episode tap plays and closes popup",
+                    main60.contains("podcastDialog.dismiss()")
+                    && main60.contains("playPodcast(ep)"));
+            check("no inline episode list on card",
+                    !main60.contains("if (podcastOpenFeed == feed) {\n                if (podcastLoading)"));
+        } catch (Exception e) {
+            check("v0.1.60 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);
