@@ -19,28 +19,32 @@ public final class FreePlayer {
         }
     }
 
+    // Iran-accessible sources first (v0.1.52): Iranian services that
+    // work under ordinary filtering lead; foreign ones that may not
+    // open on some networks are labelled honestly. Radio Farda is
+    // deliberately absent: its site is blocked in Iran.
     public static final Source[] SOURCES = {
-        new Source("🎵 جامندو — موسیقی رایگان",
-                "آهنگ‌های رایگان با مجوز آزاد، بدون حساب هم پخش می‌شود",
-                "https://www.jamendo.com/explore"),
-        new Source("🎙️ کست‌باکس — پادکست رایگان",
-                "پادکست‌های فارسی و انگلیسی، نسخه رایگان دارد",
+        new Source("🎙️ شنوتو — پادکست فارسی",
+                "پادکست و کتاب صوتی فارسی، بخش رایگان دارد و در ایران باز می‌شود",
+                "https://shenoto.com/"),
+        new Source("🎵 آپارات — موسیقی و کلیپ",
+                "سرویس ایرانی اشتراک ویدئو؛ آهنگ و کلیپ رایگان دارد",
+                "https://www.aparat.com/"),
+        new Source("🎬 نماشا — موسیقی و کلیپ",
+                "سرویس ایرانی اشتراک ویدئو؛ آهنگ و کلیپ رایگان دارد",
+                "https://www.namasha.com/"),
+        new Source("🎧 کست‌باکس — پادکست رایگان",
+                "پادکست فارسی و انگلیسی، نسخه رایگان دارد؛ ممکن است روی بعضی اینترنت‌ها باز نشود",
                 "https://castbox.fm/"),
-        new Source("📻 آرشیو اینترنت — صدای رایگان",
-                "موسیقی و کتاب صوتی قدیمی و آزاد",
-                "https://archive.org/details/audio"),
-        new Source("🎧 اسپاتیفای — نسخه رایگان",
-                "با حساب رایگان و تبلیغ، اگر در کشورت در دسترس باشد",
-                "https://open.spotify.com/"),
-        new Source("▶️ یوتیوب موزیک — نسخه رایگان",
-                "با حساب گوگل و تبلیغ پخش می‌شود",
-                "https://music.youtube.com/"),
+        new Source("🎵 جامندو — موسیقی رایگان",
+                "آهنگ‌های رایگان با مجوز آزاد؛ ممکن است روی بعضی اینترنت‌ها باز نشود",
+                "https://www.jamendo.com/explore"),
     };
 
     /** Honest caption: links only, nothing plays inside the app,
      *  availability depends on the service and the network. */
     public static String captionFa() {
-        return "این‌ها لینک سرویس‌های رایگان و قانونی‌اند؛ پخش داخل "
+        return "سرویس‌های ایرانی اول آمده‌اند تا در ایران باز شوند. "+ "این‌ها لینک سرویس‌های رایگان و قانونی‌اند؛ پخش داخل "
                 + "برنامه نیست و با زدن هر کدام، همان سرویس در مرورگر "
                 + "یا برنامه خودش باز می‌شود. بعضی‌ها حساب رایگان "
                 + "می‌خواهند و ممکن است روی بعضی اینترنت‌ها باز نشوند. "

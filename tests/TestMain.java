@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.51", UpdateChecker.CURRENT_VERSION.equals("0.1.51"));
+        check("current version 0.1.52", UpdateChecker.CURRENT_VERSION.equals("0.1.52"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.52", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.53", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2131,6 +2131,15 @@ public class TestMain {
         check("player caption honest", FreePlayer.captionFa().contains("لینک")
                 && FreePlayer.captionFa().contains("پخش نمی‌کند"));
         check("player header", FreePlayer.headerFa().contains("رایگان"));
+        check("player iran first", FreePlayer.SOURCES[0].url.contains("shenoto.com")
+                && FreePlayer.SOURCES[1].url.contains("aparat.com")
+                && FreePlayer.SOURCES[2].url.contains("namasha.com"));
+        boolean noBlocked = true;
+        for (FreePlayer.Source src : FreePlayer.SOURCES)
+            if (src.url.contains("radiofarda") || src.url.contains("spotify")
+                    || src.url.contains("youtube")) noBlocked = false;
+        check("player no blocked sources", noBlocked);
+        check("player caption iran", FreePlayer.captionFa().contains("ایرانی اول"));
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);
