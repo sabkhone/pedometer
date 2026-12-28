@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.50", UpdateChecker.CURRENT_VERSION.equals("0.1.50"));
+        check("current version 0.1.51", UpdateChecker.CURRENT_VERSION.equals("0.1.51"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.51", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.52", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2084,6 +2084,53 @@ public class TestMain {
         } catch (Exception e) {
             check("v0.1.47 source guards readable", false);
         }
+
+        // --- activity recognition (v0.1.51) ---
+        check("walk cadence", Movement.classify(100, 0) == Movement.WALK);
+        check("fast cadence edge", Movement.classify(115, 0) == Movement.FAST_WALK);
+        check("fast cadence", Movement.classify(130, 0) == Movement.FAST_WALK);
+        check("run cadence edge", Movement.classify(140, 0) == Movement.RUN);
+        check("run cadence", Movement.classify(170, 0) == Movement.RUN);
+        check("slow unknown", Movement.classify(20, 0) == Movement.UNKNOWN);
+        check("speed fast", Movement.classify(0, 6.0) == Movement.FAST_WALK);
+        check("speed run", Movement.classify(0, 9.0) == Movement.RUN);
+        check("stronger signal wins", Movement.classify(120, 9.0) == Movement.RUN);
+        check("labels fa", Movement.labelFa(Movement.WALK).contains("معمولی")
+                && Movement.labelFa(Movement.FAST_WALK).contains("سریع")
+                && Movement.labelFa(Movement.RUN).equals("دویدن"));
+        check("icons distinct", !Movement.iconFa(Movement.WALK)
+                .equals(Movement.iconFa(Movement.RUN))
+                && Movement.iconFa(Movement.RUN).contains("🏃"));
+        check("live line estimate", Movement.liveLineFa(125).contains("تخمینی")
+                && Movement.liveLineFa(125).contains("سریع"));
+        check("live line empty unknown", Movement.liveLineFa(0).isEmpty());
+        // cadence from timestamps: 21 steps over 10 s = 120 spm
+        List<Long> times = new ArrayList<>();
+        for (int i = 0; i <= 20; i++) times.add(100000L + i * 500L);
+        near("cadence 120", Movement.cadenceSpm(times, 110000L), 120, 1);
+        check("cadence too few", Movement.cadenceSpm(
+                Arrays.asList(1000L, 1500L, 2000L), 2000L) == 0);
+        check("cadence stale window", Movement.cadenceSpm(times, 300000L) == 0);
+        // route dominant: 3000 steps / 25 min = 120 spm fast walk
+        check("route fast", Movement.routeKind(3000, 25 * 60000L, 6.0)
+                == Movement.FAST_WALK);
+        check("route run by speed", Movement.routeKind(0, 0, 10.0)
+                == Movement.RUN);
+        check("route line icon", Movement.routeLineFa(3000, 25 * 60000L, 6.0)
+                .contains("نوع حرکت"));
+        check("route line empty unknown",
+                Movement.routeLineFa(0, 0, 0).isEmpty());
+        check("explain thresholds", Movement.explainFa().contains("تخمینی"));
+
+        // --- free player link hub (v0.1.51) ---
+        check("player sources", FreePlayer.SOURCES.length >= 4);
+        boolean allHttps = true;
+        for (FreePlayer.Source src : FreePlayer.SOURCES)
+            if (!src.url.startsWith("https://")) allHttps = false;
+        check("player links https", allHttps);
+        check("player caption honest", FreePlayer.captionFa().contains("لینک")
+                && FreePlayer.captionFa().contains("پخش نمی‌کند"));
+        check("player header", FreePlayer.headerFa().contains("رایگان"));
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);

@@ -73,8 +73,13 @@ final class WidgetCard {
                 Features.widgetRemainingFa(StepService.countingStatus(ctx),
                         large, steps, goal));
 
+        // person icon matches live activity (v0.1.51): 🚶 walk,
+        // 🚶‍♂️💨 fast walk, 🏃 run; unknown keeps the walking icon
+        int actKind = Movement.classify(StepService.liveCadenceSpm(), 0);
+        String actIcon = actKind == Movement.UNKNOWN
+                ? "🚶" : Movement.iconFa(actKind);
         if (!large) {
-            rv.setTextViewText(R.id.widget_label, "🚶 قدم‌ها");
+            rv.setTextViewText(R.id.widget_label, actIcon + " قدم‌ها");
             rv.setProgressBar(R.id.widget_progress, 1000,
                     WidgetSync.progressPermille(steps, goal), false);
             rv.setTextViewTextSize(R.id.widget_steps,
@@ -87,7 +92,9 @@ final class WidgetCard {
                     TypedValue.COMPLEX_UNIT_DIP,
                     FontSize.widgetTextDp(9f, fontId));
         } else {
-            rv.setTextViewText(R.id.widget_label, "🚶 قدم امروز");
+            rv.setTextViewText(R.id.widget_label, actIcon + " قدم امروز"
+                    + (actKind == Movement.UNKNOWN ? ""
+                            : " • " + Movement.labelFa(actKind)));
             rv.setImageViewBitmap(R.id.widget_ring,
                     ringBitmap(WidgetSync.ringFraction(steps, goal), dark));
             rv.setTextColor(R.id.widget_goal_percent, theme.muted);

@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     private ScrollView scrollView;
     /** Settings accordion: title of the open section (session memory). */
     private String openSettingsSection = null;
+    private boolean freePlayerOpen = false; // home player card (v0.1.51)
     private final List<Button> sectionHeaders = new ArrayList<>();
     private final List<LinearLayout> sectionBodies = new ArrayList<>();
     private final List<String> sectionTitles = new ArrayList<>();
@@ -493,6 +494,15 @@ public class MainActivity extends Activity {
                         System.currentTimeMillis()),
                 Diagnostics.minutesSince(StepService.idleSinceMs(this),
                         System.currentTimeMillis())), 14, TEAL_DARK, true));
+        // live activity estimate (v0.1.51): walk / fast walk / run
+        // from cadence, labeled estimate, only while walking
+        String actLine = Movement.liveLineFa(StepService.liveCadenceSpm());
+        if (!actLine.isEmpty()
+                && StepService.countingStatus(this)
+                        == Features.STATUS_WALKING) {
+            statusCard.addView(tv(actLine, 14, TEAL_DARK, true));
+            statusCard.addView(caption(Movement.explainFa()));
+        }
         content.addView(statusCard);
         try { addHomeMapCard(); } catch (Exception ignored) {}
 
@@ -553,6 +563,7 @@ public class MainActivity extends Activity {
                         + fmtDist(profile.distanceKm(remaining), 2)
                 : "🎯 هدف امروز کامل شده ✅ آفرین!", 14, TEAL_DARK, true));
         content.addView(planLine);
+        try { addFreePlayerCard(); } catch (Exception ignored) {}
 
         // water counter
         SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
@@ -598,6 +609,51 @@ public class MainActivity extends Activity {
                 + (StepService.routeEnabled(this)
                         ? "؛ مسیر GPS فقط هنگام شمارش و فقط روی گوشی ثبت می‌شود."
                         : " (GPS نیست؛ ثبت مسیر از تنظیمات قابل روشن کردن است).")));
+    }
+
+    /** Route-card activity suffix with matching person icon
+     *  (v0.1.51); empty when the route says nothing honest. */
+    private String activitySuffix(Route.Session s,
+            java.util.List<Route.Point> pts, double avgKmh) {
+        String line = Movement.routeLineFa(s.steps,
+                Route.movingDurationMs(pts), avgKmh);
+        return line.isEmpty() ? "" : "\n" + line;
+    }
+
+    /** Free legal music/podcast card (v0.1.51): collapsible so the
+     *  home layout is untouched until tapped; links only, playback
+     *  happens in the service's own app/browser, nothing pirated. */
+    private void addFreePlayerCard() {
+        LinearLayout card = card();
+        Button header = bigButton((freePlayerOpen ? "▲ " : "▼ ")
+                + FreePlayer.headerFa(), TEAL);
+        header.setOnClickListener(v -> {
+            freePlayerOpen = !freePlayerOpen;
+            toast(freePlayerOpen
+                    ? "🎧 موسیقی و پادکست رایگان باز شد"
+                    : "🎧 موسیقی و پادکست رایگان بسته شد");
+            showTab();
+        });
+        card.addView(header);
+        if (freePlayerOpen) {
+            for (FreePlayer.Source src : FreePlayer.SOURCES) {
+                Button b = bigButton(src.labelFa, CORAL);
+                b.setTextSize(14);
+                final String url = src.url;
+                b.setOnClickListener(v -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse(url)));
+                    } catch (Exception e) {
+                        toast("مرورگر پیدا نشد؛ این سرویس باز نشد");
+                    }
+                });
+                card.addView(b);
+                card.addView(caption(src.descFa));
+            }
+            card.addView(caption(FreePlayer.captionFa()));
+        }
+        content.addView(card);
     }
 
     /** Home Google prompt (Pouria's design 2026-12-27): sign-in card until
@@ -1092,7 +1148,8 @@ public class MainActivity extends Activity {
         Button open = bigButton("🗺️ " + Fa.digits(fmt.format(new java.util.Date(s.startMs)))
                 + "\n" + fmtDist(Route.distanceM(routePts) / 1000.0, 2)
                 + " • " + Fa.num(mins) + " دقیقه • " + Fa.num(s.steps) + " قدم"
-                + (avgKmh > 0 ? "\n🚶 " + Route.avgSpeedFa(avgKmh) : ""), TEAL);
+                + (avgKmh > 0 ? "\n🚶 " + Route.avgSpeedFa(avgKmh) : "")
+                + activitySuffix(s, routePts, avgKmh), TEAL);
         open.setTextSize(13);
         open.setOnClickListener(v -> showRouteMap(routeId));
         item.addView(open);

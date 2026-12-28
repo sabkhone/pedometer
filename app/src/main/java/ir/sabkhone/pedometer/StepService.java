@@ -230,6 +230,37 @@ public class StepService extends Service implements SensorEventListener {
                 .getLong("last_step_at", 0);
     }
 
+    // live cadence ring (v0.1.51): timestamps of recently credited
+    // steps, for walk / fast-walk / run estimation on the home card.
+    // In-memory only; a process restart just relearns it in seconds.
+    private static final java.util.ArrayDeque<Long> recentStepTimes =
+            new java.util.ArrayDeque<>();
+
+    /** Note credited steps for cadence. Recovery batches (>20 at
+     *  once) are skipped: their real timing is unknown and would
+     *  fake a running cadence. */
+    static void noteCreditedSteps(long credit) {
+        if (credit <= 0 || credit > 20) return;
+        long now = System.currentTimeMillis();
+        synchronized (recentStepTimes) {
+            for (long i = 0; i < credit; i++) recentStepTimes.addLast(now);
+            while (!recentStepTimes.isEmpty()
+                    && recentStepTimes.peekFirst() < now - 90000L)
+                recentStepTimes.pollFirst();
+            while (recentStepTimes.size() > 300)
+                recentStepTimes.pollFirst();
+        }
+    }
+
+    /** Live cadence steps/min (0 = too little evidence yet). */
+    public static double liveCadenceSpm() {
+        java.util.List<Long> copy;
+        synchronized (recentStepTimes) {
+            copy = new java.util.ArrayList<>(recentStepTimes);
+        }
+        return Movement.cadenceSpm(copy, System.currentTimeMillis());
+    }
+
     /** Professional counting status (v0.1.43) for home/notification/
      *  widget: walking vs ready vs idle vs manual/saver/stopped. */
     public static int countingStatus(Context ctx) {
@@ -849,6 +880,7 @@ public class StepService extends Service implements SensorEventListener {
             }
             lastStepAtMs = System.currentTimeMillis();
             lastRealStepAtMs = lastStepAtMs;
+            noteCreditedSteps(credit);
             if (debtBefore < 3 && session.fallbackCredited() >= 3)
                 Diagnostics.log(this, Diagnostics.frozenFallbackFa(
                         session.fallbackCredited())
@@ -1475,6 +1507,7 @@ public class StepService extends Service implements SensorEventListener {
         }
         lastStepAtMs = System.currentTimeMillis();
         lastRealStepAtMs = lastStepAtMs;
+        noteCreditedSteps(delta);
         if (usingStepSensor)
             Diagnostics.noteSourceCredit(this, Diagnostics.SOURCE_RAW, delta);
         settlePendingResume(delta); // deferred credit: toast iff > 0
