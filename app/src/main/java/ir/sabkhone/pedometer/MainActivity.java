@@ -86,10 +86,16 @@ public class MainActivity extends Activity {
     private java.util.List<Podcast.Episode> podcastEpisodes;
     private boolean podcastLoading = false;
     private TextView podcastNowView;
-    private Button podcastPlayBtn;
+    private PlayPauseView podcastPlayBtn;
     private SeekBar podcastSeek;
     private TextView podcastTimeView;
     private boolean podcastSeeking = false;
+    /** Inner podcast/service box scroll, preserved across rerenders
+     *  (v0.1.59: rerender used to reset it and the page jumped). */
+    private int podcastBoxScrollY = 0;
+    /** Floating Google «G» button over home (v0.1.59). */
+    private android.view.View googleFab;
+    private Runnable googleFadeBack;
     private final List<Button> sectionHeaders = new ArrayList<>();
     private final List<LinearLayout> sectionBodies = new ArrayList<>();
     private final List<String> sectionTitles = new ArrayList<>();
@@ -371,7 +377,37 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(18), dp(18), dp(22));
         scrollView.addView(content);
-        root.addView(scrollView, new LinearLayout.LayoutParams(-1, 0, 1));
+        // Floating Google «G» over the home page bottom (v0.1.59):
+        // semi-transparent so it never hides content, fades further
+        // while scrolling, tap = sign-in, long-press = offline choice,
+        // hidden once signed in (existing homePrompt logic).
+        FrameLayout scrollFrame = new FrameLayout(this);
+        scrollFrame.addView(scrollView,
+                new FrameLayout.LayoutParams(-1, -1));
+        googleFab = new GoogleGView(this);
+        googleFab.setContentDescription("ورود با گوگل");
+        googleFab.setElevation(dp(6));
+        googleFab.setAlpha(0.62f);
+        googleFab.setOnClickListener(v -> GoogleAuth.startSignIn(this));
+        googleFab.setOnLongClickListener(v -> {
+            showGoogleSignInDialog();
+            return true;
+        });
+        FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(
+                dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
+        fabLp.setMargins(dp(16), dp(16), dp(16), dp(16));
+        scrollFrame.addView(googleFab, fabLp);
+        scrollView.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            if (googleFab == null
+                    || googleFab.getVisibility() != View.VISIBLE) return;
+            googleFab.setAlpha(0.28f); // fade while scrolling over content
+            if (googleFadeBack != null) ui.removeCallbacks(googleFadeBack);
+            googleFadeBack = () -> {
+                if (googleFab != null) googleFab.setAlpha(0.62f);
+            };
+            ui.postDelayed(googleFadeBack, 700);
+        });
+        root.addView(scrollFrame, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
@@ -428,6 +464,17 @@ public class MainActivity extends Activity {
         else showSettings();
         if (keepY > 0 && scrollView != null)
             scrollView.post(() -> scrollView.scrollTo(0, keepY));
+        updateGoogleFab();
+    }
+
+    /** Floating Google button: home tab only, until signed in. */
+    private void updateGoogleFab() {
+        if (googleFab == null) return;
+        boolean show = tab == 0 && GoogleAuth.homePrompt(
+                GoogleAuth.isSignedIn(this),
+                GoogleAuth.offlineChosen(this)) != GoogleAuth.HomePrompt.NONE;
+        googleFab.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) googleFab.setAlpha(0.62f);
     }
 
     /** Rebuild the whole shell (theme/unit change) without losing the
@@ -437,6 +484,124 @@ public class MainActivity extends Activity {
         buildShell();
         if (keepY > 0 && scrollView != null)
             scrollView.post(() -> scrollView.scrollTo(0, keepY));
+    }
+
+    /** ScrollView that wins touch against the page scroll (v0.1.59):
+     *  the old setOnTouchListener never fired when a finger landed on
+     *  a button inside, so the outer page intercepted the drag, the
+     *  page jumped and episodes could not be selected. Claiming the
+     *  gesture on DOWN in dispatchTouchEvent covers children too;
+     *  plain taps still click. */
+    static final class NestedScrollBox extends ScrollView {
+        NestedScrollBox(Context ctx) { super(ctx); }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+            int a = ev.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN
+                    && getParent() != null)
+                getParent().requestDisallowInterceptTouchEvent(true);
+            else if ((a == android.view.MotionEvent.ACTION_UP
+                    || a == android.view.MotionEvent.ACTION_CANCEL)
+                    && getParent() != null)
+                getParent().requestDisallowInterceptTouchEvent(false);
+            return super.dispatchTouchEvent(ev);
+        }
+    }
+
+    /** Google «G» logo drawn with arcs (v0.1.59 floating button):
+     *  red top, yellow left, green bottom, blue right + bar, on a
+     *  white circle. No bundled logo asset needed. */
+    static final class GoogleGView extends View {
+        GoogleGView(Context ctx) { super(ctx); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            super.onDraw(cv);
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f;
+            android.graphics.Paint paint = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(Color.WHITE);
+            cv.drawCircle(cx, cy, r, paint);
+            float ring = r * 0.62f, stroke = r * 0.30f;
+            android.graphics.RectF oval = new android.graphics.RectF(
+                    cx - ring, cy - ring, cx + ring, cy + ring);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            // arcs clockwise from the right gap: blue, green, yellow, red
+            paint.setColor(Color.parseColor("#4285F4"));
+            cv.drawArc(oval, -20, 65, false, paint);
+            paint.setColor(Color.parseColor("#34A853"));
+            cv.drawArc(oval, 45, 95, false, paint);
+            paint.setColor(Color.parseColor("#FBBC05"));
+            cv.drawArc(oval, 140, 80, false, paint);
+            paint.setColor(Color.parseColor("#EA4335"));
+            cv.drawArc(oval, 220, 120, false, paint);
+            // blue horizontal bar to the center
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(Color.parseColor("#4285F4"));
+            cv.drawRect(cx - stroke * 0.1f, cy - stroke / 2f,
+                    cx + ring + stroke / 2f, cy + stroke / 2f, paint);
+        }
+    }
+
+    /** Drawn play/pause icon (v0.1.59): teal circle, white triangle
+     *  for play, white bars for pause — a real drawn ▶, not emoji. */
+    static final class PlayPauseView extends View {
+        boolean playing;
+        int circleColor;
+        PlayPauseView(Context ctx, int circleColor) {
+            super(ctx);
+            this.circleColor = circleColor;
+            setClickable(true);
+            setFocusable(true);
+        }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            super.onDraw(cv);
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f;
+            android.graphics.Paint paint = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(circleColor);
+            cv.drawCircle(cx, cy, r, paint);
+            paint.setColor(Color.WHITE);
+            if (playing) {
+                float bw = r * 0.22f, bh = r * 0.95f, gap = r * 0.18f;
+                cv.drawRoundRect(cx - gap - bw, cy - bh / 2,
+                        cx - gap, cy + bh / 2, bw / 2, bw / 2, paint);
+                cv.drawRoundRect(cx + gap, cy - bh / 2,
+                        cx + gap + bw, cy + bh / 2, bw / 2, bw / 2, paint);
+            } else {
+                android.graphics.Path tri = new android.graphics.Path();
+                float tw = r * 0.85f, th = r * 1.0f;
+                tri.moveTo(cx - tw * 0.38f, cy - th / 2);
+                tri.lineTo(cx - tw * 0.38f, cy + th / 2);
+                tri.lineTo(cx + tw * 0.62f, cy);
+                tri.close();
+                cv.drawPath(tri, paint);
+            }
+        }
+    }
+
+    /** Drawn stop icon: orange circle, white rounded square. */
+    static final class StopView extends View {
+        int circleColor;
+        StopView(Context ctx, int circleColor) {
+            super(ctx);
+            this.circleColor = circleColor;
+            setClickable(true);
+            setFocusable(true);
+        }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            super.onDraw(cv);
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f;
+            android.graphics.Paint paint = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(circleColor);
+            cv.drawCircle(cx, cy, r, paint);
+            paint.setColor(Color.WHITE);
+            float half = r * 0.42f;
+            cv.drawRoundRect(cx - half, cy - half, cx + half, cy + half,
+                    r * 0.12f, r * 0.12f, paint);
+        }
     }
 
     // ---------- home ----------
@@ -654,19 +819,18 @@ public class MainActivity extends Activity {
             // Bounded smooth-scroll frame (v0.1.55): service/episode
             // selection scrolls inside its own clearly bordered box
             // so the home page never stretches endlessly.
-            ScrollView box = new ScrollView(this);
+            NestedScrollBox box = new NestedScrollBox(this);
             box.setSmoothScrollingEnabled(true);
             box.setFillViewport(true);
+            box.setNestedScrollingEnabled(true);
             GradientDrawable frame = new GradientDrawable();
             frame.setColor(theme.dark ? CARD : lighten(CARD));
             frame.setCornerRadius(dp(20));
             frame.setStroke(dp(2), TEAL);
             box.setBackground(frame);
             box.setPadding(dp(10), dp(8), dp(10), dp(8));
-            box.setOnTouchListener((v, ev) -> {
-                v.getParent().requestDisallowInterceptTouchEvent(true);
-                return false;
-            });
+            box.setOnScrollChangeListener((v, x, y, ox, oy) ->
+                    podcastBoxScrollY = y);
             LinearLayout inner = new LinearLayout(this);
             inner.setOrientation(LinearLayout.VERTICAL);
             addPodcastPlayer(inner);
@@ -679,6 +843,8 @@ public class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(-1, dp(430));
             blp.setMargins(0, dp(6), 0, dp(2));
             card.addView(box, blp);
+            if (podcastBoxScrollY > 0)
+                box.post(() -> box.scrollTo(0, podcastBoxScrollY));
             card.addView(caption("↕️ فهرست سرویس‌ها داخل همین قاب "
                     + "اسکرول می‌شود؛ صفحه اصلی کش نمی‌آید."));
         }
@@ -712,7 +878,7 @@ public class MainActivity extends Activity {
         podcastNowView = tv(podcastNowTitle.isEmpty()
                 ? "🎧 هنوز چیزی پخش نمی‌شود؛ یک پادکست را باز کن و قسمت را بزن"
                 : "🎧 در حال پخش: " + podcastNowTitle, 14, TEAL_DARK, true);
-        card.addView(podcastNowView);
+        podcastNowView.setGravity(Gravity.CENTER);
         podcastSeek = new SeekBar(this);
         podcastSeek.setMax(1000);
         podcastSeek.setOnSeekBarChangeListener(
@@ -733,21 +899,52 @@ public class MainActivity extends Activity {
                 podcastSeeking = false;
             }
         });
-        card.addView(podcastSeek);
+        // framed player box (v0.1.59): now-playing, seek, time and
+        // round drawn play/pause + stop controls in one pretty card
+        LinearLayout playerBox = new LinearLayout(this);
+        playerBox.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable pf = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{lighten(CARD), CARD});
+        pf.setCornerRadius(dp(22));
+        pf.setStroke(dp(2), TEAL);
+        playerBox.setBackground(pf);
+        playerBox.setPadding(dp(14), dp(10), dp(14), dp(12));
+        playerBox.addView(podcastNowView);
+        playerBox.addView(podcastSeek);
         podcastTimeView = tv(Podcast.timeFa(0) + " / " + Podcast.timeFa(0),
                 12, MUTED, false);
-        card.addView(podcastTimeView);
+        podcastTimeView.setGravity(Gravity.CENTER);
+        playerBox.addView(podcastTimeView);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        podcastPlayBtn = bigButton(podcastPlaying() ? "⏸ توقف موقت" : "▶️ پخش",
-                TEAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(0, dp(6), 0, 0);
+        podcastPlayBtn = new PlayPauseView(this, TEAL);
+        podcastPlayBtn.playing = podcastPlaying();
+        podcastPlayBtn.setContentDescription(
+                podcastPlaying() ? "توقف موقت" : "پخش");
+        podcastPlayBtn.setElevation(dp(4));
         podcastPlayBtn.setOnClickListener(v -> togglePodcast());
-        Button stop = bigButton("⏹ قطع پخش", ORANGE);
+        TextView playLabel = tv(podcastPlaying() ? "توقف موقت" : "پخش",
+                13, TEAL_DARK, true);
+        playLabel.setPadding(dp(8), 0, dp(18), 0);
+        StopView stop = new StopView(this, ORANGE);
+        stop.setContentDescription("قطع پخش");
+        stop.setElevation(dp(4));
         stop.setOnClickListener(v -> stopPodcast());
+        TextView stopLabel = tv("قطع پخش", 13, TEAL_DARK, true);
+        stopLabel.setPadding(dp(8), 0, 0, 0);
         row.addView(podcastPlayBtn,
-                new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(stop, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(row);
+                new LinearLayout.LayoutParams(dp(64), dp(64)));
+        row.addView(playLabel);
+        row.addView(stop, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        row.addView(stopLabel);
+        playerBox.addView(row);
+        LinearLayout.LayoutParams pbLp =
+                new LinearLayout.LayoutParams(-1, -2);
+        pbLp.setMargins(0, dp(4), 0, dp(10));
+        card.addView(playerBox, pbLp);
         startPodcastTicker();
         // feed list
         for (Podcast.Feed feed : Podcast.FEEDS) {
@@ -762,10 +959,20 @@ public class MainActivity extends Activity {
                             13, MUTED, false));
                 } else if (podcastEpisodes != null) {
                     for (Podcast.Episode ep : podcastEpisodes) {
-                        Button e = bigButton("▶️ " + ep.title, TEAL);
+                        LinearLayout epRow = new LinearLayout(this);
+                        epRow.setOrientation(LinearLayout.HORIZONTAL);
+                        epRow.setGravity(Gravity.CENTER_VERTICAL);
+                        PlayPauseView epIcon = new PlayPauseView(this, TEAL);
+                        epIcon.setContentDescription("پخش " + ep.title);
+                        epIcon.setOnClickListener(v -> playPodcast(ep));
+                        Button e = bigButton(ep.title, TEAL);
                         e.setTextSize(13);
                         e.setOnClickListener(v -> playPodcast(ep));
-                        card.addView(e);
+                        epRow.addView(epIcon,
+                                new LinearLayout.LayoutParams(dp(44), dp(44)));
+                        epRow.addView(e,
+                                new LinearLayout.LayoutParams(0, -2, 1));
+                        card.addView(epRow);
                     }
                 }
             }
@@ -842,21 +1049,21 @@ public class MainActivity extends Activity {
                 mp.start();
                 syncPodcastWidget();
                 toast("▶️ پخش شروع شد: " + ep.title);
-                if (tab == 0 && freePlayerOpen) showTab();
+                refreshPodcastControls();
             });
             podcastPlayer.setOnErrorListener((mp, what, extra) -> {
                 toast("پخش این قسمت روی اینترنتت نشد؛ قسمت یا پادکست دیگری را امتحان کن");
                 stopPodcastPlayer();
-                if (tab == 0 && freePlayerOpen) showTab();
+                refreshPodcastControls();
                 return true;
             });
             podcastPlayer.setOnCompletionListener(mp -> {
                 toast("✅ قسمت تمام شد");
                 stopPodcastPlayer();
-                if (tab == 0 && freePlayerOpen) showTab();
+                refreshPodcastControls();
             });
             podcastPlayer.prepareAsync();
-            showTab();
+            refreshPodcastControls();
         } catch (Exception e) {
             toast("پخش شروع نشد؛ اینترنت را بررسی کن");
         }
@@ -879,7 +1086,22 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             toast("پخش آماده نیست؛ چند لحظه صبر کن");
         }
-        showTab();
+        refreshPodcastControls();
+    }
+
+    /** Update now-playing title + play button in place (v0.1.59):
+     *  full rerender reset the episode list scroll and jumped. */
+    private void refreshPodcastControls() {
+        if (podcastNowView != null)
+            podcastNowView.setText(podcastNowTitle.isEmpty()
+                    ? "🎧 هنوز چیزی پخش نمی‌شود؛ یک پادکست را باز کن و قسمت را بزن"
+                    : "🎧 در حال پخش: " + podcastNowTitle);
+        if (podcastPlayBtn != null) {
+            podcastPlayBtn.playing = podcastPlaying();
+            podcastPlayBtn.setContentDescription(
+                    podcastPlaying() ? "توقف موقت" : "پخش");
+            podcastPlayBtn.invalidate();
+        }
     }
 
     private void stopPodcastPlayer() {
@@ -935,7 +1157,7 @@ public class MainActivity extends Activity {
     private void stopPodcast() {
         stopPodcastPlayer();
         toast("⏹ پخش قطع شد");
-        showTab();
+        refreshPodcastControls();
     }
 
     private void startPodcastTicker() {
@@ -961,55 +1183,12 @@ public class MainActivity extends Activity {
         }, 1000);
     }
 
-    /** Home Google prompt (Pouria's design 2026-12-27): sign-in card until
-     *  he signs in or chooses offline; after offline, only a small fixed
-     *  chip in the corner so sign-in stays easy to find; signed in, nothing. */
+    /** Home Google prompt (v0.1.59): the old card/chip became a
+     *  floating semi-transparent Google «G» at the bottom of home
+     *  (buildShell/updateGoogleFab). Tap signs in, long-press offers
+     *  the offline choice, signed in hides it. Nothing in content. */
     private void addGoogleHomePrompt() {
-        GoogleAuth.HomePrompt prompt = GoogleAuth.homePrompt(
-                GoogleAuth.isSignedIn(this), GoogleAuth.offlineChosen(this));
-        if (prompt == GoogleAuth.HomePrompt.NONE) return;
-        if (prompt == GoogleAuth.HomePrompt.CHIP) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.START);
-            Button chip = new Button(this);
-            chip.setText("🔐 گوگل");
-            chip.setTypeface(fontBold);
-            chip.setTextSize(13);
-            chip.setAllCaps(false);
-            int blue = Color.parseColor("#4285F4");
-            chip.setTextColor(onColor(blue));
-            chip.setBackground(pillBg(blue));
-            chip.setElevation(dp(4));
-            chip.setStateListAnimator(null);
-            chip.setMinHeight(dp(40));
-            chip.setPadding(dp(16), dp(6), dp(16), dp(6));
-            chip.setContentDescription("ورود با گوگل");
-            chip.setOnClickListener(v -> showGoogleSignInDialog());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMargins(0, dp(2), 0, dp(2));
-            row.addView(chip, lp);
-            content.addView(row);
-            return;
-        }
-        LinearLayout gCard = card();
-        gCard.addView(tv("🔐 ورود با گوگل", 18, TEAL_DARK, true));
-        gCard.addView(tv(GoogleAuth.homeCardFa(), 13, MUTED, false));
-        Button signIn = bigButton("🔐 ورود با گوگل", Color.parseColor("#4285F4"));
-        signIn.setOnClickListener(v -> GoogleAuth.startSignIn(this));
-        gCard.addView(signIn);
-        gCard.addView(caption("مرورگر باز می‌شود و حسابت را از فهرست انتخاب "
-                + "می‌کنی؛ رمز داخل برنامه نوشته نمی‌شود و برنامه آن را نمی‌بیند."));
-        Button offline = bigButton("فعلاً آفلاین ادامه بده", ORANGE);
-        offline.setOnClickListener(v -> {
-            GoogleAuth.setOfflineChosen(this);
-            toast("باشه، آفلاین ادامه می‌دهی؛ دکمه کوچک گوگل گوشه صفحه خانه می‌ماند");
-            showTab();
-        });
-        gCard.addView(offline);
-        gCard.addView(caption("بدون گوگل هم شمارش و پشتیبان فایلی کامل کار "
-                + "می‌کنند؛ هر وقت خواستی از دکمه کوچک گوشه صفحه خانه وارد شو."));
-        content.addView(gCard);
+        updateGoogleFab();
     }
 
     private void showGoogleSignInDialog() {
@@ -1017,6 +1196,11 @@ public class MainActivity extends Activity {
                 .setTitle("🔐 ورود با گوگل")
                 .setMessage(GoogleAuth.homeCardFa())
                 .setPositiveButton("ورود با گوگل", (d, w) -> GoogleAuth.startSignIn(this))
+                .setNeutralButton("فعلاً آفلاین ادامه بده", (d, w) -> {
+                    GoogleAuth.setOfflineChosen(this);
+                    toast("باشه، آفلاین ادامه می‌دهی؛ دکمه گوگل پایین صفحه خانه می‌ماند");
+                    updateGoogleFab();
+                })
                 .setNegativeButton("بعداً", null)
                 .show();
     }
@@ -1205,6 +1389,15 @@ public class MainActivity extends Activity {
 
     // ---------- history calendar + records ----------
     private void showHistory() {
+        // v0.1.59: a route left unfinished by a kill shows up here
+        // instead of waiting for the next recording to recover it
+        if (!StepService.routeRecordingActive
+                && StepService.activeRouteId <= 0) {
+            try {
+                db.recoverStaleRoutes(System.currentTimeMillis(),
+                        StepService.savedRouteMinSteps(this));
+            } catch (Exception ignored) {}
+        }
         Map<Long, Long> days = db.allDays();
         long today = Stats.todayEpochDay();
         int goal = StepService.savedGoal(this);
@@ -2787,7 +2980,7 @@ public class MainActivity extends Activity {
                 + "می‌شود؛ عددهای ذخیره‌شده عوض نمی‌شوند."));
         themeBody.addView(unitCard);
 
-        // --- sensitivity (default high, manually adjustable) ---
+        // --- sensitivity (default balanced, manually adjustable) ---
         LinearLayout sCard = card();
         sCard.addView(tv("🎚️ حساسیت تشخیص قدم", 18, TEAL_DARK, true));
         final int curSens = StepService.savedSensitivity(this);
@@ -2821,10 +3014,11 @@ public class MainActivity extends Activity {
         sCard.addView(sliderEndsRow("خیلی کم", "خیلی زیاد"));
         sCard.addView(caption("شتاب‌سنج همیشه کنار سنسور قدم و تشخیص قدم کار می‌کند تا اگر"
                 + " یکی از آن‌ها روی گوشی‌ات خوابید، قدم‌ها جا نیفتند؛ قدم هر منبع که"
-                + " اول برسد شمرده می‌شود و دوباره شمرده نمی‌شود. پیش‌فرض «زیاد» است"
-                + " تا قدم‌های آرام هم شمرده شوند. اگر حرکت‌های غیرقدم (مثل تکان خوردن"
-                + " گوشی در جیب) هم شمرده شد، حساسیت را کمتر کن؛ اگر قدم‌هایت جا"
-                + " می‌افتد، بیشترش کن. تغییر همان لحظه اعمال می‌شود. شتاب‌سنج هنگام"
+                + " اول برسد شمرده می‌شود و دوباره شمرده نمی‌شود. پیش‌فرض «متوسط» است"
+                + " تا تکان دادن گوشی قدم شمرده نشود. اگر با تکان خوردن گوشی در دست"
+                + " یا جیب باز هم قدم شمرده شد، نوار را به سمت چپ («خیلی کم») ببر تا"
+                + " حساسیت کمتر شود؛ اگر قدم‌های آرام جا می‌افتد، به سمت راست"
+                + " («خیلی زیاد») ببر. تغییر همان لحظه اعمال می‌شود. شتاب‌سنج هنگام"
                 + " شمارش کمی باتری مصرف می‌کند؛ با توقف شمارش خاموش می‌شود."));
         goalBody.addView(sCard);
 
@@ -3231,7 +3425,7 @@ public class MainActivity extends Activity {
             signOut.setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setTitle("از حساب گوگل خارج شوی؟")
                     .setMessage("نام و ایمیل و عکس و اجازه دسترسی از این گوشی "
-                            + "پاک می‌شود و کارت ورود به صفحه خانه برمی‌گردد. "
+                            + "پاک می‌شود و دکمه گوگل به پایین صفحه خانه برمی‌گردد. "
                             + "قدم‌ها و پشتیبان‌های قبلی در درایو دست نمی‌خورند.")
                     .setPositiveButton("بله، خارج شو", (d, w) -> {
                         GoogleAuth.signOut(this);

@@ -75,16 +75,16 @@ public final class GoogleAuth {
         return t != null && !t.isEmpty();
     }
 
-    /** What the home screen shows about Google (user's design 2026-12-27):
-     *  signed in -> nothing; chose offline -> small corner chip; otherwise
-     *  the sign-in card. Pure, unit-tested. */
+    /** What the home screen shows about Google: signed in -> nothing;
+     *  otherwise the floating «G» button (v0.1.59; CARD/CHIP kept as
+     *  the fresh/offline states). Pure, unit-tested. */
     public enum HomePrompt { CARD, CHIP, NONE }
     public static HomePrompt homePrompt(boolean signedIn, boolean offlineChosen) {
         if (signedIn) return HomePrompt.NONE;
         return offlineChosen ? HomePrompt.CHIP : HomePrompt.CARD;
     }
 
-    /** Sign out: forget account, tokens and photo; the home card returns. */
+    /** Sign out: forget account, tokens and photo; the floating G returns. */
     public static void signOut(Context ctx) {
         prefs(ctx).edit()
                 .remove(KEY_SIGNED_IN).remove(KEY_NAME).remove(KEY_EMAIL)

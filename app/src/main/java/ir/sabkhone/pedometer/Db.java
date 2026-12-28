@@ -246,6 +246,17 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().insert("route_points", null, v);
     }
 
+    /** Persist in-progress totals (v0.1.59) so a route killed
+     *  mid-recording recovers with its real step count instead of
+     *  being judged by GPS distance alone and deleted. */
+    public synchronized void updateRouteProgress(long routeId, long steps,
+                                                 double distanceM) {
+        ContentValues v = new ContentValues();
+        v.put("steps", steps); v.put("distanceM", distanceM);
+        getWritableDatabase().update("routes", v, "id=? AND endMs=0",
+                new String[]{String.valueOf(routeId)});
+    }
+
     public synchronized void finishRoute(long routeId, long endMs, long steps, double distanceM) {
         ContentValues v = new ContentValues();
         v.put("endMs", endMs); v.put("steps", steps); v.put("distanceM", distanceM);
@@ -287,18 +298,24 @@ public final class Db extends SQLiteOpenHelper {
      *  the rest. Called before a new route starts. Returns how many
      *  were recovered into history. */
     public synchronized int recoverStaleRoutes(long nowMs, int minSteps) {
-        java.util.List<Long> stale = new ArrayList<>();
+        java.util.List<long[]> stale = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id FROM routes WHERE endMs=0", null);
-        try { while (c.moveToNext()) stale.add(c.getLong(0)); }
-        finally { c.close(); }
+                "SELECT id,steps FROM routes WHERE endMs=0", null);
+        try {
+            while (c.moveToNext())
+                stale.add(new long[]{c.getLong(0), c.getLong(1)});
+        } finally { c.close(); }
         int recovered = 0;
-        for (long id : stale) {
+        for (long[] row : stale) {
+            long id = row[0];
+            // v0.1.59: stored in-progress steps decide too (either
+            // steps or distance enough, same OR gate as live close);
+            // older rows with 0 steps fall back to distance only
+            long steps = row[1] > 0 ? row[1] : -1;
             java.util.List<Route.Point> pts = routePoints(id);
-            // steps unknown for a recovered route (-1): distance gate only
-            if (Route.shouldSaveRoute(-1, Route.distanceM(pts), pts.size(), minSteps)) {
-                finishRoute(id, pts.get(pts.size() - 1).tsMs, 0,
-                        Route.distanceM(pts));
+            if (Route.shouldSaveRoute(steps, Route.distanceM(pts), pts.size(), minSteps)) {
+                finishRoute(id, pts.get(pts.size() - 1).tsMs,
+                        Math.max(0, steps), Route.distanceM(pts));
                 recovered++;
             } else deleteRoute(id);
         }

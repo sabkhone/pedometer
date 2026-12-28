@@ -67,8 +67,13 @@ public final class Route {
         }
     }
 
-    public static final double MAX_ACCURACY_M = 50.0;
-    public static final double MIN_MOVE_M = 3.0;
+    // v0.1.59: 50 m accuracy cap + 3 m min-move starved real walks
+    // indoors / weak GPS of points, so routes with >100 steps were
+    // deleted for having <2 accepted points. Caps relaxed; the
+    // first point may be rougher still so the map can start.
+    public static final double MAX_ACCURACY_M = 100.0;
+    public static final double FIRST_POINT_MAX_ACCURACY_M = 150.0;
+    public static final double MIN_MOVE_M = 2.0;
     public static final double MAX_SPEED_MS = 12.0; // ~43 km/h sanity cap
 
     /** Great-circle distance in meters. */
@@ -86,8 +91,9 @@ public final class Route {
      *  drops poor accuracy, duplicates/too-close and impossible jumps. */
     public static boolean accept(Point prev, Point cand) {
         if (cand == null || Math.abs(cand.lat) > 90 || Math.abs(cand.lon) > 180) return false;
+        if (prev == null)
+            return cand.accuracyM <= FIRST_POINT_MAX_ACCURACY_M;
         if (cand.accuracyM > MAX_ACCURACY_M) return false;
-        if (prev == null) return true;
         long dtMs = cand.tsMs - prev.tsMs;
         if (dtMs <= 0) return false;
         double d = haversineM(prev.lat, prev.lon, cand.lat, cand.lon);
@@ -236,6 +242,22 @@ public final class Route {
 
     public static final String TOO_SHORT_FA =
             "مسیر خیلی کوتاه بود و ذخیره نشد";
+
+    /** Why a finished route was discarded, plain Persian with the
+     *  numbers (v0.1.59: every discard toasts + logs its reason —
+     *  «نقشه ذخیره نشد» with no explanation is not acceptable). */
+    public static String discardReasonFa(long steps, double distanceM,
+                                         int pointCount, int minSteps) {
+        if (pointCount < 2)
+            return "مسیر ذخیره نشد؛ فقط " + Fa.num(pointCount)
+                    + " نقطه موقعیت رسید (" + Fa.num(steps) + " قدم)؛ "
+                    + "GPS ضعیف بود — در فضای باز راه برو تا نقطه‌ها برسند";
+        return TOO_SHORT_FA + " (" + Fa.num(steps) + " قدم، "
+                + Fa.num(Math.round(distanceM)) + " متر؛ برای ذخیره دست‌کم "
+                + minSaveLabelFa(minSteps) + " یا "
+                + Fa.num(Math.round(minSaveDistanceM(minSteps)))
+                + " متر لازم است)";
+    }
 
     public static long durationMs(List<Point> points) {
         if (points.size() < 2) return 0;

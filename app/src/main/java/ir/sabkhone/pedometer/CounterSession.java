@@ -186,6 +186,15 @@ public final class CounterSession {
             detectorCount++;
             if (nowMs > 0) lastDetectorMs = nowMs;
         } else {
+            // v0.1.59: the confirmation gate re-closes after a long
+            // silence, so a later shake bout must re-confirm with
+            // rhythmic peaks instead of crediting from the first one
+            if (accelGateOpen && nowMs > 0 && lastAccelMs > 0
+                    && nowMs - lastAccelMs > 8000) {
+                accelGateOpen = false;
+                accelPeaks = 0;
+                accelBase = creditedTotal;
+            }
             reanchorStale(nowMs, 2);
             if (accelEffective() < creditedTotal - GAP_REANCHOR)
                 accelBase = creditedTotal - (accelGateOpen ? accelPeaks : 0);

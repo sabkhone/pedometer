@@ -109,9 +109,9 @@ public class TestMain {
         System.out.println("synthetic slow walk detected=" + slowSteps + " (expect ~12)");
         check("slow walk ~12", slowSteps >= 9 && slowSteps <= 14);
 
-        // --- sensitivity levels (default high, adjustable) ---
-        check("default sensitivity high", StepDetector.DEFAULT_LEVEL == 8);
-        check("default label زیاد", StepDetector.labelFa(StepDetector.DEFAULT_LEVEL).equals("زیاد"));
+        // --- sensitivity levels (default balanced, adjustable) ---
+        check("default sensitivity balanced", StepDetector.DEFAULT_LEVEL == 6);
+        check("default label متوسط", StepDetector.labelFa(StepDetector.DEFAULT_LEVEL).equals("متوسط"));
         check("label low", StepDetector.labelFa(1).equals("خیلی کم"));
         check("label mid", StepDetector.labelFa(5).equals("متوسط"));
         check("label max", StepDetector.labelFa(10).equals("خیلی زیاد"));
@@ -185,7 +185,7 @@ public class TestMain {
         StepDetector ad = new StepDetector(8);
         countSynthetic(ad, 1.8, 0.75);
         check("adaptive threshold bounded",
-                ad.effectiveThreshold() >= StepDetector.thresholdFor(8) * 0.58 - 0.001
+                ad.effectiveThreshold() >= StepDetector.thresholdFor(8) * 0.70 - 0.001
                         && ad.effectiveThreshold() <= StepDetector.thresholdFor(8));
 
         // --- backup round-trip ---
@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.58", UpdateChecker.CURRENT_VERSION.equals("0.1.58"));
+        check("current version 0.1.59", UpdateChecker.CURRENT_VERSION.equals("0.1.59"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.59", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.60", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1440,8 +1440,16 @@ public class TestMain {
         check("haversine zero", Route.haversineM(35.7, 51.4, 35.7, 51.4) == 0);
         check("accept first", Route.accept(null, rp0));
         check("accept normal", Route.accept(rp0, rp1));
-        check("reject poor accuracy",
-                !Route.accept(rp0, new Route.Point(35.701, 51.4, 1060000, 80)));
+        check("reject very poor accuracy",
+                !Route.accept(rp0, new Route.Point(35.701, 51.4, 1060000, 180)));
+        // v0.1.59: weak-GPS points (80 m) accepted so real walks are
+        // not starved of points; first point may be rougher (140 m)
+        check("accept weak gps point",
+                Route.accept(rp0, new Route.Point(35.701, 51.4, 1060000, 80)));
+        check("accept rough first point",
+                Route.accept(null, new Route.Point(35.7, 51.4, 1000000, 140)));
+        check("reject hopeless first point",
+                !Route.accept(null, new Route.Point(35.7, 51.4, 1000000, 300)));
         check("reject duplicate/too close",
                 !Route.accept(rp0, new Route.Point(35.70001, 51.4, 1005000, 5)));
         check("reject impossible jump",
@@ -2020,8 +2028,9 @@ public class TestMain {
                                 > StepDetector.thresholdFor(8)
                         && StepDetector.thresholdFor(8)
                                 > StepDetector.thresholdFor(10));
-        check("sensitivity default high",
-                StepDetector.DEFAULT_LEVEL == 8
+        check("sensitivity default balanced",
+                StepDetector.DEFAULT_LEVEL == 6
+                        && StepDetector.labelFa(6).equals("متوسط")
                         && StepDetector.labelFa(8).equals("زیاد"));
         // health header: per-source comparison line
         String health42 = Diagnostics.healthFa(2, nowMs,
@@ -2379,6 +2388,106 @@ public class TestMain {
                         "app/src/main/assets/applause.wav")));
             } catch (Exception e) {
                 check("v0.1.58 source guards", false);
+            }
+        }
+
+
+        // --- v0.1.59: shake filter, podcast nested scroll, route
+        //     keep-open across idle, floating Google G ---
+        {
+            // shaking the phone (fast regular 4 Hz) is not walking
+            int shakeFast = countSynthetic(new StepDetector(), 4.0, 2.5);
+            check("shake 4Hz counts ~none", shakeFast <= 2);
+            int shake35 = countSynthetic(new StepDetector(8), 3.5, 3.0);
+            check("shake 3.5Hz at high sensitivity counts ~none",
+                    shake35 <= 2);
+            // irregular hand shake: random freq/amp + side jitter
+            for (int lvl : new int[]{6, 8, 10}) {
+                StepDetector sh = new StepDetector(lvl);
+                Random sr = new Random(11);
+                int shSteps = 0; double phase = 0;
+                for (int i = 0; i < 500; i++) {
+                    long t = i * 20L;
+                    double sf = 2.8 + sr.nextDouble() * 2.2;
+                    phase += 2 * Math.PI * sf * 0.02;
+                    double a = 1.8 + sr.nextDouble() * 2.4;
+                    double z = 9.81 + a * Math.sin(phase)
+                            + (sr.nextDouble() - 0.5) * 1.2;
+                    double xx = (sr.nextDouble() - 0.5) * 3;
+                    double yy = (sr.nextDouble() - 0.5) * 3;
+                    if (sh.onSample(t, xx, yy, z)) shSteps++;
+                }
+                check("irregular shake lvl" + lvl + " counts ~none",
+                        shSteps <= 3);
+            }
+            // regular walking/running still count at balanced default
+            check("walk counts at balanced default",
+                    countSynthetic(new StepDetector(), 1.8, 2.4) >= 15);
+            check("gentle walk counts at balanced default",
+                    countSynthetic(new StepDetector(), 1.8, 1.0) >= 14);
+            check("running counts at balanced default",
+                    countSynthetic(new StepDetector(), 2.8, 3.0) >= 24);
+            // accel confirmation gate re-closes after silence
+            CounterSession gate59 = new CounterSession();
+            gate59.begin(today, -1, today, false);
+            long g1 = 0;
+            for (int i = 0; i < 5; i++)
+                g1 += gate59.onWitnessStep(false, 1000 + i * 550L);
+            check("accel gate credits walk", g1 == 5);
+            long g2 = gate59.onWitnessStep(false, 1000 + 4 * 550L + 9000);
+            check("accel gate re-closed after silence", g2 == 0
+                    && gate59.witnessPending() == 1);
+            // route discard reasons are plain + numeric
+            String fewPts = Route.discardReasonFa(150, 0, 1, 100);
+            check("discard reason few points",
+                    fewPts.contains("نقطه موقعیت") && fewPts.contains("۱۵۰"));
+            String tooShort59 = Route.discardReasonFa(50, 20, 5, 100);
+            check("discard reason too short",
+                    tooShort59.contains(Route.TOO_SHORT_FA)
+                            && tooShort59.contains("۵۰"));
+            try {
+                String main59 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/MainActivity.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("podcast nested scroll wins touch",
+                        main59.contains("NestedScrollBox")
+                        && main59.contains("requestDisallowInterceptTouchEvent(true)")
+                        && main59.contains("podcastBoxScrollY"));
+                check("podcast controls refresh in place",
+                        main59.contains("refreshPodcastControls()"));
+                check("drawn play pause stop icons",
+                        main59.contains("PlayPauseView")
+                        && main59.contains("StopView")
+                        && main59.contains("drawPath(tri, paint)"));
+                check("floating google G wired",
+                        main59.contains("GoogleGView")
+                        && main59.contains("googleFab.setAlpha(0.28f)")
+                        && main59.contains("updateGoogleFab()")
+                        && main59.contains("Gravity.BOTTOM | Gravity.END"));
+                check("sensitivity caption direction explicit",
+                        main59.contains("به سمت چپ")
+                        && main59.contains("تکان دادن گوشی")
+                        || main59.contains("تکان خوردن گوشی"));
+                check("history recovers stale route",
+                        main59.contains("recoverStaleRoutes"));
+                String svc59 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/StepService.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("route kept open across idle",
+                        svc59.contains("suspendRouteForIdle()")
+                        && svc59.contains("resumeRouteAfterIdle()")
+                        && svc59.contains("routeSuspendedForIdle"));
+                check("route close logs reason + toasts discard",
+                        svc59.contains("stopRouteRecording(String reasonFa)")
+                        && svc59.contains("discardReasonFa")
+                        && svc59.contains("toastFa(why)"));
+                check("route progress persisted",
+                        svc59.contains("persistRouteProgress()")
+                        && svc59.contains("updateRouteProgress"));
+            } catch (Exception e) {
+                check("v0.1.59 source guards", false);
             }
         }
 
