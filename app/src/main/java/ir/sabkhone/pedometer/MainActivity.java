@@ -52,8 +52,19 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_PERM = 13, REQ_CSV = 14, REQ_BLE = 15;
     private static final int REQ_PERM_ROW = 16, REQ_ROUTE_PERM = 17;
     private static final int REQ_GALLERY = 18;
+    private static final int REQ_PHOTO_GALLERY = 19, REQ_PHOTO_CAMERA = 20;
     /** Route awaiting gallery permission on Android < 10 (v0.1.31). */
     private Route.Session pendingGalleryRoute;
+    // share-card state (v0.1.50): survives the photo picker round trip
+    private Route.Session shareCardRoute;
+    private java.util.List<Route.Point> shareCardPts;
+    private android.graphics.Bitmap shareCardPhoto;
+    private Route.ShareCardLayout shareCardLayout =
+            Route.ShareCardLayout.MAP_TOP;
+    private android.widget.ImageView shareCardPreview;
+    private Button shareCardPhotoBtn, shareCardRemoveBtn;
+    private final java.util.List<Button> shareCardLayoutBtns =
+            new ArrayList<>();
     private Typeface font, fontBold;
     private Db db;
     private Profile profile;
@@ -1255,51 +1266,193 @@ public class MainActivity extends Activity {
                 .setView(sv).setPositiveButton("بستن", null).show();
     }
 
-    /** «اشتراک» route dialog (v0.1.31, owner design): share image,
-     *  save image to gallery, or share the GPX file. Nothing leaves
-     *  the phone until the user picks one of these. */
+    /** «اشتراک» share-card flow (v0.1.50, owner design): live card
+     *  preview (route, stats incl. calories), ask whether to add an
+     *  own photo (gallery/camera, removable), layout choice, then
+     *  share/save/GPX. Nothing leaves the phone until a button tap. */
     private void showRouteShare(Route.Session s) {
-        // v0.1.47 root cause: AlertDialog setMessage + setItems shows
-        // the message and silently drops the item list on Android —
-        // the owner saw only «نه، بی‌خیال», no share action at all.
-        // Custom view: privacy note + three equal full-width buttons
-        // (scrollable, large-font safe), cancel stays as dialog button.
+        java.util.List<Route.Point> pts = db.routePoints(s.id);
+        if (pts.size() < 2) { toast("این مسیر نقطه کافی ندارد"); return; }
+        shareCardRoute = s; shareCardPts = pts;
+        shareCardPhoto = null;
+        shareCardLayout = Route.ShareCardLayout.MAP_TOP;
+        shareCardLayoutBtns.clear();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(16), dp(8), dp(16), dp(8));
-        box.addView(tv("عکس مسیر، شکل مسیرت و آمارش را نشان می‌دهد؛ "
+        box.addView(tv("کارت مسیرت این شکلی فرستاده می‌شود؛ "
                 + "فقط برای کسی بفرست که اشکالی ندارد مسیرت را ببیند.",
                 13, MUTED, false));
-        final AlertDialog[] dlg = new AlertDialog[1];
-        int[] colors = {TEAL, ORANGE, CORAL};
-        Route.ShareOption[] opts = Route.shareOptions();
-        for (int i = 0; i < opts.length; i++) {
-            final Route.ShareOption opt = opts[i];
-            Button b = bigButton(opt.labelFa, colors[i % colors.length]);
+        shareCardPreview = new android.widget.ImageView(this);
+        shareCardPreview.setAdjustViewBounds(true);
+        shareCardPreview.setScaleType(
+                android.widget.ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams pv = new LinearLayout.LayoutParams(
+                -1, dp(300));
+        pv.setMargins(dp(4), dp(8), dp(4), dp(8));
+        shareCardPreview.setLayoutParams(pv);
+        box.addView(shareCardPreview);
+        box.addView(tv(Route.SHARE_CARD_ASK_FA, 13, MUTED, false));
+        shareCardPhotoBtn = shareCardButton(Route.photoButtonFa(false), TEAL,
+                v -> pickSharePhoto());
+        box.addView(shareCardPhotoBtn);
+        Button camera = shareCardButton("📷 گرفتن عکس با دوربین", ORANGE,
+                v -> {
+                    try {
+                        startActivityForResult(new Intent(
+                                android.provider.MediaStore.ACTION_IMAGE_CAPTURE),
+                                REQ_PHOTO_CAMERA);
+                    } catch (Exception e) {
+                        toast("دوربین باز نشد؛ از گالری انتخاب کن");
+                    }
+                });
+        box.addView(camera);
+        shareCardRemoveBtn = shareCardButton("🗑️ برداشتن عکس", CORAL, v -> {
+            shareCardPhoto = null;
+            toast("عکس از کارت برداشته شد");
+            refreshShareCard();
+        });
+        box.addView(shareCardRemoveBtn);
+        box.addView(tv("چیدمان کارت:", 13, MUTED, true));
+        LinearLayout layoutRow = new LinearLayout(this);
+        layoutRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (Route.ShareCardLayout l : Route.shareCardLayouts()) {
+            Button b = bigButton(l.labelFa, TEAL);
             b.setSingleLine(true);
             b.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            autoFit(b, 10, 16);
+            autoFit(b, 9, 14);
             LinearLayout.LayoutParams lp =
-                    new LinearLayout.LayoutParams(-1, dp(60));
-            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+                    new LinearLayout.LayoutParams(0, dp(52), 1);
+            lp.setMargins(dp(3), dp(4), dp(3), dp(4));
             b.setLayoutParams(lp);
             b.setOnClickListener(v -> {
-                if (dlg[0] != null) dlg[0].dismiss();
-                switch (opt) {
-                    case IMAGE: shareRouteImage(s); break;
-                    case GALLERY: saveRouteImageToGallery(s); break;
-                    default: shareGpx(s.id); break;
-                }
+                shareCardLayout = l;
+                toast("چیدمان کارت: " + l.labelFa);
+                refreshShareCard();
             });
-            box.addView(b);
+            shareCardLayoutBtns.add(b);
+            layoutRow.addView(b);
         }
+        box.addView(layoutRow);
+        final AlertDialog[] dlg = new AlertDialog[1];
+        box.addView(shareCardButton("📤 اشتراک کارت", CORAL, v -> {
+            if (dlg[0] != null) dlg[0].dismiss();
+            shareRouteImage(s);
+        }));
+        box.addView(shareCardButton("🖼️ ذخیره کارت در گالری", ORANGE, v -> {
+            if (dlg[0] != null) dlg[0].dismiss();
+            saveRouteImageToGallery(s);
+        }));
+        box.addView(shareCardButton("📄 فایل مسیر (GPX)", TEAL, v -> {
+            if (dlg[0] != null) dlg[0].dismiss();
+            shareGpx(s.id);
+        }));
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         dlg[0] = new AlertDialog.Builder(this)
-                .setTitle("📤 اشتراک مسیر")
+                .setTitle("📤 کارت اشتراک مسیر")
                 .setView(sv)
                 .setNegativeButton("نه، بی‌خیال", null)
                 .show();
+        refreshShareCard();
+    }
+
+    private Button shareCardButton(String label, int color,
+            View.OnClickListener click) {
+        Button b = bigButton(label, color);
+        b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        autoFit(b, 10, 16);
+        LinearLayout.LayoutParams lp =
+                new LinearLayout.LayoutParams(-1, dp(56));
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        b.setLayoutParams(lp);
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private void pickSharePhoto() {
+        try {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.setType("image/*");
+            startActivityForResult(Intent.createChooser(i,
+                    "انتخاب عکس برای کارت مسیر"), REQ_PHOTO_GALLERY);
+        } catch (Exception e) {
+            toast("گالری باز نشد؛ با دوربین عکس بگیر");
+        }
+    }
+
+    /** Re-render preview + button states after photo/layout change. */
+    private void refreshShareCard() {
+        if (shareCardRoute == null || shareCardPreview == null) return;
+        try {
+            shareCardPreview.setImageBitmap(renderRouteImage(
+                    shareCardRoute, shareCardPts));
+        } catch (Exception ignored) {}
+        boolean has = shareCardPhoto != null;
+        if (shareCardPhotoBtn != null)
+            shareCardPhotoBtn.setText(Route.photoButtonFa(has));
+        if (shareCardRemoveBtn != null)
+            shareCardRemoveBtn.setVisibility(has ? View.VISIBLE : View.GONE);
+        Route.ShareCardLayout eff = Route.effectiveLayout(
+                shareCardLayout, has);
+        Route.ShareCardLayout[] all = Route.shareCardLayouts();
+        for (int i = 0; i < shareCardLayoutBtns.size() && i < all.length; i++)
+            shareCardLayoutBtns.get(i).setAlpha(all[i] == eff ? 1f : 0.45f);
+    }
+
+    private void handleSharePhotoResult(int req, int result, Intent data) {
+        if (result != RESULT_OK || data == null) return;
+        try {
+            android.graphics.Bitmap bmp = null;
+            if (req == REQ_PHOTO_GALLERY && data.getData() != null) {
+                try (InputStream in = getContentResolver()
+                        .openInputStream(data.getData())) {
+                    if (in != null) bmp = decodeDownsampled(in);
+                }
+            } else if (req == REQ_PHOTO_CAMERA
+                    && data.getExtras() != null) {
+                Object t = data.getExtras().get("data");
+                if (t instanceof android.graphics.Bitmap)
+                    bmp = (android.graphics.Bitmap) t;
+            } else return;
+            if (bmp == null) { toast("عکس خوانده نشد؛ یک عکس دیگر انتخاب کن"); return; }
+            shareCardPhoto = bmp;
+            if (shareCardLayout == Route.ShareCardLayout.STATS_ONLY)
+                shareCardLayout = Route.ShareCardLayout.PHOTO_TOP;
+            toast("عکس به کارت اضافه شد ✅");
+            refreshShareCard();
+        } catch (Exception e) {
+            toast("عکس خوانده نشد؛ یک عکس دیگر انتخاب کن");
+        }
+    }
+
+    /** Decode a picked photo bounded to ~1080px so a huge gallery
+     *  image cannot blow up memory while rendering the card. */
+    private android.graphics.Bitmap decodeDownsampled(InputStream in)
+            throws Exception {
+        byte[] bytes = readAll(in);
+        android.graphics.BitmapFactory.Options bounds =
+                new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0,
+                bytes.length, bounds);
+        int sample = 1;
+        while (bounds.outWidth / sample > 1080
+                || bounds.outHeight / sample > 1080) sample *= 2;
+        android.graphics.BitmapFactory.Options opts =
+                new android.graphics.BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0,
+                bytes.length, opts);
+    }
+
+    private byte[] readAll(InputStream in) throws Exception {
+        java.io.ByteArrayOutputStream out =
+                new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192]; int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        return out.toByteArray();
     }
 
     private String routeDateFa(Route.Session s) {
@@ -1312,8 +1465,29 @@ public class MainActivity extends Activity {
         return Math.max(1, (s.endMs - s.startMs) / 60000);
     }
 
-    /** Rendered share image: route shape (local polyline, no tiles)
-     *  + date/distance/steps/duration in the current theme. */
+    /** Draw photo center-cropped into a rounded rect (clip). */
+    private void drawPhotoCover(android.graphics.Canvas cv,
+            android.graphics.Bitmap photo, android.graphics.RectF dst,
+            float radius) {
+        if (photo == null) return;
+        cv.save();
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(dst, radius, radius,
+                android.graphics.Path.Direction.CW);
+        cv.clipPath(clip);
+        float scale = Math.max(dst.width() / photo.getWidth(),
+                dst.height() / photo.getHeight());
+        float w = photo.getWidth() * scale, h = photo.getHeight() * scale;
+        cv.drawBitmap(photo, null, new android.graphics.RectF(
+                dst.centerX() - w / 2, dst.centerY() - h / 2,
+                dst.centerX() + w / 2, dst.centerY() + h / 2),
+                new android.graphics.Paint(
+                        android.graphics.Paint.FILTER_BITMAP_FLAG));
+        cv.restore();
+    }
+
+    /** Rendered share card 1080x1080: layout (map top / photo top /
+     *  stats only), optional own photo, stats incl. calories, theme. */
     private android.graphics.Bitmap renderRouteImage(Route.Session s,
             java.util.List<Route.Point> pts) {
         int w = 1080, h = 1080;
@@ -1327,57 +1501,80 @@ public class MainActivity extends Activity {
                 android.graphics.Shader.TileMode.CLAMP));
         cv.drawRect(0, 0, w, h, p);
         p.setShader(null);
-        // white card holding the route shape
-        p.setStyle(android.graphics.Paint.Style.FILL);
-        p.setColor(theme.card);
-        cv.drawRoundRect(new android.graphics.RectF(60, 210, w - 60, 760),
-                48, 48, p);
-        float[][] xy = Route.thumbnailPoints(pts, w - 200, 470, 40);
-        p.setStyle(android.graphics.Paint.Style.STROKE);
-        p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-        p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-        // Solid walked segments; gap jumps dashed gray (v0.1.49).
-        for (int pass = 0; pass < 2; pass++) {
-            p.setColor(pass == 0 ? theme.softPrimary : theme.primary);
-            p.setStrokeWidth(pass == 0 ? 22f : 12f);
-            p.setPathEffect(null);
-            for (int i = 1; i < xy.length; i++) {
-                if (Route.isGap(pts.get(i - 1), pts.get(i))) continue;
-                cv.drawLine(xy[i - 1][0] + 100, xy[i - 1][1] + 250,
-                        xy[i][0] + 100, xy[i][1] + 250, p);
+        Route.ShareCardLayout layout = Route.effectiveLayout(
+                shareCardLayout, shareCardPhoto != null);
+        boolean showMap = layout != Route.ShareCardLayout.STATS_ONLY;
+        // visual area: photo-top splits photo/map, map-top photo is a
+        // corner overlay, stats-only photo (if any) is the visual
+        android.graphics.RectF visual =
+                new android.graphics.RectF(60, 210, w - 60, 700);
+        if (layout == Route.ShareCardLayout.PHOTO_TOP) {
+            drawPhotoCover(cv, shareCardPhoto,
+                    new android.graphics.RectF(60, 210, w - 60, 480), 48);
+            visual = new android.graphics.RectF(60, 500, w - 60, 700);
+        } else if (layout == Route.ShareCardLayout.STATS_ONLY
+                && shareCardPhoto != null) {
+            drawPhotoCover(cv, shareCardPhoto, visual, 48);
+        }
+        if (showMap) {
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(theme.card);
+            cv.drawRoundRect(visual, 48, 48, p);
+            int iw = (int) visual.width() - 80;
+            int ih = (int) visual.height() - 60;
+            float[][] xy = Route.thumbnailPoints(pts, iw, ih, 30);
+            float ox = visual.left + 40, oy = visual.top + 30;
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            for (int pass = 0; pass < 2; pass++) {
+                p.setColor(pass == 0 ? theme.softPrimary : theme.primary);
+                p.setStrokeWidth(pass == 0 ? 22f : 12f);
+                p.setPathEffect(null);
+                for (int i = 1; i < xy.length; i++) {
+                    if (Route.isGap(pts.get(i - 1), pts.get(i))) continue;
+                    cv.drawLine(xy[i - 1][0] + ox, xy[i - 1][1] + oy,
+                            xy[i][0] + ox, xy[i][1] + oy, p);
+                }
             }
-        }
-        p.setColor(Color.parseColor("#8A8A8A"));
-        p.setStrokeWidth(9f);
-        p.setPathEffect(new android.graphics.DashPathEffect(
-                new float[]{26f, 20f}, 0));
-        for (int i = 1; i < xy.length; i++) {
-            if (!Route.isGap(pts.get(i - 1), pts.get(i))) continue;
-            cv.drawLine(xy[i - 1][0] + 100, xy[i - 1][1] + 250,
-                    xy[i][0] + 100, xy[i][1] + 250, p);
-        }
-        p.setPathEffect(null);
-        p.setStyle(android.graphics.Paint.Style.FILL);
-        if (xy.length > 0) {
-            p.setColor(Color.parseColor("#2E9E5B"));
-            cv.drawCircle(xy[0][0] + 100, xy[0][1] + 250, 18f, p);
-            p.setColor(Color.parseColor("#D64550"));
-            cv.drawCircle(xy[xy.length - 1][0] + 100,
-                    xy[xy.length - 1][1] + 250, 18f, p);
+            p.setColor(Color.parseColor("#8A8A8A"));
+            p.setStrokeWidth(9f);
+            p.setPathEffect(new android.graphics.DashPathEffect(
+                    new float[]{26f, 20f}, 0));
+            for (int i = 1; i < xy.length; i++) {
+                if (!Route.isGap(pts.get(i - 1), pts.get(i))) continue;
+                cv.drawLine(xy[i - 1][0] + ox, xy[i - 1][1] + oy,
+                        xy[i][0] + ox, xy[i][1] + oy, p);
+            }
+            p.setPathEffect(null);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            if (xy.length > 0) {
+                p.setColor(Color.parseColor("#2E9E5B"));
+                cv.drawCircle(xy[0][0] + ox, xy[0][1] + oy, 18f, p);
+                p.setColor(Color.parseColor("#D64550"));
+                cv.drawCircle(xy[xy.length - 1][0] + ox,
+                        xy[xy.length - 1][1] + oy, 18f, p);
+            }
+            if (layout == Route.ShareCardLayout.MAP_TOP
+                    && shareCardPhoto != null)
+                drawPhotoCover(cv, shareCardPhoto,
+                        new android.graphics.RectF(w - 340, 440, w - 90, 680),
+                        36);
         }
         p.setColor(theme.onHeader);
         p.setTypeface(fontBold);
         p.setTextAlign(android.graphics.Paint.Align.CENTER);
         p.setTextSize(72);
         cv.drawText("مسیر پیاده‌روی 👟", w / 2f, 140, p);
-        String[] lines = Route.shareStatLines(routeDateFa(s),
+        double calories = s.steps > 0 && profile != null
+                ? profile.calories(s.steps) : 0;
+        String[] lines = Route.cardStatLines(routeDateFa(s),
                 fmtDist(Route.distanceM(pts) / 1000.0, 2), s.steps,
-                routeMinutes(s), Route.avgSpeedKmh(pts));
+                routeMinutes(s), Route.avgSpeedKmh(pts), calories);
         p.setTypeface(font);
-        // Up to 5 lines now (speed added v0.1.49): tighten to fit.
-        p.setTextSize(lines.length > 4 ? 42 : 46);
-        float y = lines.length > 4 ? 822 : 840;
-        float dy = lines.length > 4 ? 54 : 62;
+        p.setTextSize(lines.length > 5 ? 40 : 44);
+        float y = 762;
+        float dy = lines.length > 5 ? 50 : 56;
         for (String line : lines) { cv.drawText(line, w / 2f, y, p); y += dy; }
         p.setTextSize(34);
         cv.drawText("قدم‌شمار — نوشته‌شده توسط sabkhone", w / 2f, h - 36, p);
@@ -2715,6 +2912,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
+        if (req == REQ_PHOTO_GALLERY || req == REQ_PHOTO_CAMERA) {
+            handleSharePhotoResult(req, result, data);
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (req == REQ_EXPORT) {

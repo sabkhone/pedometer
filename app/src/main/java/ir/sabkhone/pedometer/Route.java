@@ -334,6 +334,56 @@ public final class Route {
         return "pedometer-route-" + routeId + ".png";
     }
 
+    // --- share card flow (v0.1.50): preview, optional own photo,
+    // layout choice, then share/save. Owner saw this in another app:
+    // ask whether to add a photo before sharing. ---
+    public enum ShareCardLayout {
+        MAP_TOP("🗺️ نقشه بالا"),
+        PHOTO_TOP("📷 عکس بالا"),
+        STATS_ONLY("🔢 فقط آمار");
+        public final String labelFa;
+        ShareCardLayout(String labelFa) { this.labelFa = labelFa; }
+    }
+
+    public static ShareCardLayout[] shareCardLayouts() {
+        return ShareCardLayout.values();
+    }
+
+    /** Effective layout: «عکس بالا» without a photo falls back to the
+     *  map so the card never renders an empty photo area. */
+    public static ShareCardLayout effectiveLayout(ShareCardLayout chosen,
+            boolean hasPhoto) {
+        if (chosen == null) return ShareCardLayout.MAP_TOP;
+        if (chosen == ShareCardLayout.PHOTO_TOP && !hasPhoto)
+            return ShareCardLayout.MAP_TOP;
+        return chosen;
+    }
+
+    /** Photo button label by state: add vs change. */
+    public static String photoButtonFa(boolean hasPhoto) {
+        return hasPhoto ? "🖼️ عوض کردن عکس" : "🖼️ افزودن عکس از گالری";
+    }
+
+    public static final String SHARE_CARD_ASK_FA =
+            "می‌خواهی عکسی از مسیرت هم روی کارت باشد؟ "
+            + "از گالری انتخاب کن یا با دوربین بگیر؛ بدون عکس هم کارت کامل است.";
+
+    /** Card stat lines: date, distance, steps, duration, average
+     *  speed, calories. Unknown values (steps<=0, speed<=0,
+     *  calories<=0) are omitted, never shown as fake zeros. */
+    public static String[] cardStatLines(String dateFa, String distFa,
+            long steps, long minutes, double avgSpeedKmh, double calories) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        lines.add("📅 " + dateFa);
+        lines.add("📏 مسافت: " + distFa);
+        if (steps > 0) lines.add("👟 " + Fa.num(steps) + " قدم");
+        lines.add("⏱️ مدت: " + durationFa(minutes));
+        if (avgSpeedKmh > 0) lines.add("🚶 " + avgSpeedFa(avgSpeedKmh));
+        if (calories > 0)
+            lines.add("🔥 کالری سوخته: " + Fa.num(calories, 0) + " کالری");
+        return lines.toArray(new String[0]);
+    }
+
     /** Project route points into a w x h thumbnail box (pure, tested):
      *  longitude scaled by cos(latitude) so the shape is not stretched,
      *  aspect preserved, centered, pad px margin. One point = center.

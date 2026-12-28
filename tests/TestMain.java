@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.49", UpdateChecker.CURRENT_VERSION.equals("0.1.49"));
+        check("current version 0.1.50", UpdateChecker.CURRENT_VERSION.equals("0.1.50"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.50", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.51", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1581,6 +1581,45 @@ public class TestMain {
                 Route.shareStatLines("امروز", "۱ کیلومتر", 0, 10, 0)
                         .length == 3);
 
+        // --- v0.1.50: share card flow (photo/layout/calories) ---
+        check("card layouts three", Route.shareCardLayouts().length == 3
+                && Route.shareCardLayouts()[0] == Route.ShareCardLayout.MAP_TOP
+                && Route.shareCardLayouts()[1] == Route.ShareCardLayout.PHOTO_TOP
+                && Route.shareCardLayouts()[2] == Route.ShareCardLayout.STATS_ONLY);
+        check("card layout labels fa",
+                Route.ShareCardLayout.MAP_TOP.labelFa.contains("نقشه بالا")
+                && Route.ShareCardLayout.PHOTO_TOP.labelFa.contains("عکس بالا")
+                && Route.ShareCardLayout.STATS_ONLY.labelFa.contains("فقط آمار"));
+        check("photo top without photo falls back to map",
+                Route.effectiveLayout(Route.ShareCardLayout.PHOTO_TOP, false)
+                        == Route.ShareCardLayout.MAP_TOP);
+        check("photo top with photo stays",
+                Route.effectiveLayout(Route.ShareCardLayout.PHOTO_TOP, true)
+                        == Route.ShareCardLayout.PHOTO_TOP);
+        check("stats only without photo stays",
+                Route.effectiveLayout(Route.ShareCardLayout.STATS_ONLY, false)
+                        == Route.ShareCardLayout.STATS_ONLY);
+        check("null layout defaults map",
+                Route.effectiveLayout(null, true)
+                        == Route.ShareCardLayout.MAP_TOP);
+        check("photo button add vs change",
+                Route.photoButtonFa(false).contains("افزودن عکس")
+                && Route.photoButtonFa(true).contains("عوض کردن عکس"));
+        check("share card ask fa", Route.SHARE_CARD_ASK_FA.contains("عکسی")
+                && Route.SHARE_CARD_ASK_FA.contains("بدون عکس"));
+        String[] cardLines = Route.cardStatLines("۲۰۲۶/۱۲/۲۸ ۱۸:۰۰",
+                "۲٫۵۰ کیلومتر", 3200, 45, 4.8, 210);
+        check("card stat lines full", cardLines.length == 6
+                && cardLines[2].contains("۳٬۲۰۰ قدم")
+                && cardLines[4].contains("سرعت متوسط: ۴٫۸")
+                && cardLines[5].contains("کالری سوخته: ۲۱۰ کالری"));
+        check("card stat lines unknowns omitted",
+                Route.cardStatLines("امروز", "۱ کیلومتر", 0, 10, 0, 0)
+                        .length == 3);
+        check("card stat lines calories only known",
+                Route.cardStatLines("امروز", "۱ کیلومتر", 1000, 10, 0, 65)
+                        .length == 5);
+
         // --- v0.1.32: route carousel batches (50 routes stay bounded) ---
         check("route batch first of 50", Route.routeBatchEnd(50, 0) == 10);
         check("route batch second of 50", Route.routeBatchEnd(50, 10) == 20);
@@ -2024,7 +2063,9 @@ public class TestMain {
             check("share dialog custom buttons, no setItems+message",
                     main47.contains("showRouteShare")
                             && !main47.contains(".setItems(labels")
-                            && main47.contains("opt.labelFa"));
+                            && main47.contains("کارت اشتراک مسیر")
+                            && main47.contains("REQ_PHOTO_GALLERY")
+                            && main47.contains("ACTION_IMAGE_CAPTURE"));
             check("map draws segments with fractional fit",
                     map47.contains("drawLine")
                             && map47.contains("fitZoomFloat")
