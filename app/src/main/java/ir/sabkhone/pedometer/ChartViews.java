@@ -41,6 +41,8 @@ final class Palette {
 
 /** Circular progress ring for today's steps vs goal, pastel gradient. */
 class RingView extends View {
+    /** Distinct second-lap colour (gold), same on home and widget. */
+    static final int GOLD_LAP = Color.parseColor("#F2A900");
     long steps = 0;
     long goal = 10000;
     Typeface font;
@@ -73,11 +75,32 @@ class RingView extends View {
         ring.setColor(Palette.PINK_SOFT);
         canvas.drawArc(rect, 0, 360, false, ring);
 
-        float frac = goal <= 0 ? 0 : Math.min(1f, (float) steps / goal);
+        // v0.1.62: past the goal a second lap in gold runs over the
+        // completed theme lap (150% = full lap + half gold lap);
+        // further laps alternate colours so progress stays visible.
+        int g = (int) Math.max(1, goal);
+        float frac = (float) Features.ringLapFraction(steps, g);
+        boolean goldLap = Features.ringLapIsGold(steps, g);
+        if (Features.ringBaseLaps(steps, g) > 0) {
+            // completed lap beneath, full circle in the other colour
+            if (goldLap) {
+                ring.setShader(new SweepGradient(cx, cy,
+                        new int[]{Palette.CORAL, Palette.PEACH, Palette.MINT, Palette.CORAL},
+                        new float[]{0f, 0.4f, 0.8f, 1f}));
+            } else {
+                ring.setColor(GOLD_LAP);
+            }
+            canvas.drawArc(rect, 0, 360, false, ring);
+            ring.setShader(null);
+        }
         if (frac > 0) {
-            ring.setShader(new SweepGradient(cx, cy,
-                    new int[]{Palette.CORAL, Palette.PEACH, Palette.MINT, Palette.CORAL},
-                    new float[]{0f, 0.4f, 0.8f, 1f}));
+            if (goldLap) {
+                ring.setColor(GOLD_LAP);
+            } else {
+                ring.setShader(new SweepGradient(cx, cy,
+                        new int[]{Palette.CORAL, Palette.PEACH, Palette.MINT, Palette.CORAL},
+                        new float[]{0f, 0.4f, 0.8f, 1f}));
+            }
             canvas.save();
             canvas.rotate(-90, cx, cy);
             canvas.drawArc(rect, 0, 360 * frac, false, ring);
@@ -96,10 +119,13 @@ class RingView extends View {
         text.setTextSize(dp(16));
         text.setColor(Palette.MUTED);
         canvas.drawText("قدم امروز 👟", cx, cy + dp(38), text);
-        if (frac >= 1f) {
+        if (steps >= g) {
             text.setTextSize(dp(14));
             text.setColor(Palette.MINT);
-            canvas.drawText("آفرین! به هدف رسیدی 🎉", cx, cy + dp(62), text);
+            canvas.drawText(steps > g
+                    ? "آفرین! از هدف رد شدی 🎉 "
+                            + Fa.num(Features.goalPercentRaw(steps, g)) + "٪"
+                    : "آفرین! به هدف رسیدی 🎉", cx, cy + dp(62), text);
         }
     }
 }

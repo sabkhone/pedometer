@@ -96,7 +96,7 @@ final class WidgetCard {
                     + (actKind == Movement.UNKNOWN ? ""
                             : " • " + Movement.labelFa(actKind)));
             rv.setImageViewBitmap(R.id.widget_ring,
-                    ringBitmap(WidgetSync.ringFraction(steps, goal), dark));
+                    ringBitmap(steps, goal, dark));
             rv.setTextColor(R.id.widget_goal_percent, theme.muted);
             rv.setTextViewText(R.id.widget_goal_percent,
                     Fa.num(Features.goalPercentRaw(steps, goal)) + "٪ هدف");
@@ -182,9 +182,13 @@ final class WidgetCard {
         return steps;
     }
 
+    private static final int GOLD_LAP = 0xFFF2A900;
+
     /** Thin ring toward goal, capped 180x180. Track is a faint circle;
-     *  the filled arc is accent red from the top, clockwise, round cap. */
-    private static Bitmap ringBitmap(double fraction, boolean dark) {
+     *  the filled arc is accent red from the top, clockwise, round cap.
+     *  v0.1.62: past the goal a gold second lap runs over the full red
+     *  lap (150% = full red + half gold), same as the home ring. */
+    private static Bitmap ringBitmap(long steps, int goal, boolean dark) {
         Bitmap bmp = Bitmap.createBitmap(RING_PX, RING_PX,
                 Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
@@ -197,9 +201,14 @@ final class WidgetCard {
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(dark ? 0x33FFFFFF : 0x1F000000);
         c.drawArc(oval, 0, 360, false, paint);
-        double f = Math.max(0, Math.min(1, fraction));
+        boolean goldLap = WidgetSync.ringLapIsGold(steps, goal);
+        if (Features.ringBaseLaps(steps, goal) > 0) {
+            paint.setColor(goldLap ? ACCENT_RED : GOLD_LAP);
+            c.drawArc(oval, 0, 360, false, paint);
+        }
+        double f = WidgetSync.ringFraction(steps, goal);
         if (f > 0) {
-            paint.setColor(ACCENT_RED);
+            paint.setColor(goldLap ? GOLD_LAP : ACCENT_RED);
             c.drawArc(oval, -90, (float) (360 * f), false, paint);
         }
         return bmp;

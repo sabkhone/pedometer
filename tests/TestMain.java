@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.61", UpdateChecker.CURRENT_VERSION.equals("0.1.61"));
+        check("current version 0.1.62", UpdateChecker.CURRENT_VERSION.equals("0.1.62"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -321,9 +321,32 @@ public class TestMain {
         check("weekday pre-epoch floor mod",
                 WidgetSync.weekdayIndex(-1) == 4);
         near("ring fraction half", WidgetSync.ringFraction(5000, 10000), 0.5, 0.001);
-        near("ring fraction rescaled past goal",
-                WidgetSync.ringFraction(25000, 10000), 0.833, 0.001);
-        near("ring fraction 150pct", WidgetSync.ringFraction(15000, 10000), 0.75, 0.001);
+        // v0.1.62 second lap: 150% = half gold lap, 250% = half of
+        // the third (theme) lap over the full gold lap
+        near("ring lap fraction 250pct",
+                WidgetSync.ringFraction(25000, 10000), 0.5, 0.001);
+        near("ring lap fraction 150pct half gold",
+                WidgetSync.ringFraction(15000, 10000), 0.5, 0.001);
+        near("ring lap fraction exactly goal full",
+                WidgetSync.ringFraction(10000, 10000), 1.0, 0.001);
+        near("ring lap fraction exactly 2x full gold",
+                WidgetSync.ringFraction(20000, 10000), 1.0, 0.001);
+        near("ring lap fraction just past goal",
+                WidgetSync.ringFraction(10100, 10000), 0.01, 0.001);
+        check("ring lap under goal not gold",
+                !WidgetSync.ringLapIsGold(5000, 10000)
+                && !WidgetSync.ringLapIsGold(10000, 10000));
+        check("ring second lap gold",
+                WidgetSync.ringLapIsGold(15000, 10000)
+                && WidgetSync.ringLapIsGold(20000, 10000));
+        check("ring third lap theme again",
+                !WidgetSync.ringLapIsGold(25000, 10000));
+        check("ring base laps count",
+                Features.ringBaseLaps(5000, 10000) == 0
+                && Features.ringBaseLaps(15000, 10000) == 1
+                && Features.ringBaseLaps(25000, 10000) == 2);
+        check("ring percent label uncapped stays",
+                Features.goalPercentRaw(15000, 10000) == 150);
         near("ring fraction zero", WidgetSync.ringFraction(0, 10000), 0.0, 0.001);
         check("widget distance km fa",
                 WidgetSync.distanceFa(7.26, false).equals("۷٫۲۶ کیلومتر"));
@@ -500,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.62", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.63", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2445,11 +2468,35 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.61 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.61\"")
-                    && manifest61.contains("android:versionCode=\"62\""));
+            check("version 0.1.62 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.62\"")
+                    && manifest61.contains("android:versionCode=\"63\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
+        }
+
+        // --- v0.1.62: gold second lap on home + widget rings ---
+        try {
+            String chart62 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/ChartViews.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String widget62 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/WidgetCard.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("home ring gold second lap",
+                    chart62.contains("GOLD_LAP")
+                    && chart62.contains("ringLapIsGold")
+                    && chart62.contains("ringBaseLaps"));
+            check("widget ring gold second lap",
+                    widget62.contains("GOLD_LAP")
+                    && widget62.contains("ringLapIsGold"));
+            check("home ring percent past goal",
+                    chart62.contains("از هدف رد شدی")
+                    && chart62.contains("goalPercentRaw"));
+        } catch (Exception e) {
+            check("v0.1.62 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

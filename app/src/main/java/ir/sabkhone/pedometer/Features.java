@@ -247,6 +247,34 @@ public final class Features {
         return Math.max(0, Math.min(1, f));
     }
 
+    // --- progress ring laps (v0.1.62, owner approved): past the goal
+    // the ring starts a second lap in a different (gold) colour over
+    // the completed first lap — 150% = full theme lap + half gold lap.
+    // Further laps keep alternating so the ring never sits still.
+    /** Completed goal laps under the current overlay (0 under goal). */
+    public static long ringBaseLaps(long steps, int goal) {
+        long g = Math.max(1, clampGoal(goal));
+        long s = Math.max(0, steps);
+        if (s <= g) return 0;
+        return (s - 1) / g;
+    }
+
+    /** Current lap fill 0..1: 50% goal = 0.5, exactly goal = 1,
+     *  150% = 0.5 (second lap half), exactly 2x = 1. */
+    public static double ringLapFraction(long steps, int goal) {
+        long g = Math.max(1, clampGoal(goal));
+        long s = Math.max(0, steps);
+        if (s == 0) return 0;
+        long inLap = s - ringBaseLaps(steps, goal) * g;
+        return Math.max(0, Math.min(1, (double) inLap / g));
+    }
+
+    /** True when the current lap is an even lap (2nd, 4th…) drawn in
+     *  the distinct gold colour over the completed lap beneath. */
+    public static boolean ringLapIsGold(long steps, int goal) {
+        return ringBaseLaps(steps, goal) % 2 == 1;
+    }
+
     /** Steps still needed to reach today's goal; 0 once reached/passed. */
     public static long remainingToGoal(long steps, int goal) {
         return Math.max(0, clampGoal(goal) - Math.max(0, steps));

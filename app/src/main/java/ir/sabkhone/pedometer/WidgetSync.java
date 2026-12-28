@@ -52,10 +52,15 @@ public final class WidgetSync {
         return (int) Math.floorMod(epochDay + 5, 7);
     }
 
-    /** Ring fill, 0..1, rescaled past the goal (v0.1.45): 150% of
-     *  goal fills the ring three-quarters toward 2x goal. */
+    /** Ring current-lap fill, 0..1 (v0.1.62 second lap): 150% of
+     *  goal = half of the gold second lap over the full first lap. */
     public static double ringFraction(long steps, int goal) {
-        return Features.goalFractionScaled(steps, goal);
+        return Features.ringLapFraction(steps, goal);
+    }
+
+    /** True when the widget ring's current lap is the gold lap. */
+    public static boolean ringLapIsGold(long steps, int goal) {
+        return Features.ringLapIsGold(steps, goal);
     }
 
     /** Large-widget stat values, Persian digits, same estimates as app. */
