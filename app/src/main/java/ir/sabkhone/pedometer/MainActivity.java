@@ -1050,7 +1050,8 @@ public class MainActivity extends Activity {
         podcastDialog = new AlertDialog.Builder(this)
                 .setTitle(feed.labelFa)
                 .setView(scroll)
-                .setNegativeButton("بستن", null)
+                // clear close button (v0.1.60)
+                .setPositiveButton("✖ بستن پنجره", null)
                 .show();
         new Thread(() -> {
             String xml = null;
@@ -1098,15 +1099,30 @@ public class MainActivity extends Activity {
                         if (podcastDialog != null) podcastDialog.dismiss();
                         playPodcast(ep);
                     });
-                    Button e = bigButton(ep.title, TEAL);
-                    e.setTextSize(13);
-                    e.setOnClickListener(v -> {
+                    // title + topic/description subtitle (v0.1.60)
+                    LinearLayout epText = new LinearLayout(this);
+                    epText.setOrientation(LinearLayout.VERTICAL);
+                    epText.setClickable(true);
+                    epText.setContentDescription("پخش " + ep.title);
+                    epText.setOnClickListener(v -> {
                         if (podcastDialog != null) podcastDialog.dismiss();
                         playPodcast(ep);
                     });
+                    TextView epTitle = tv(ep.title, 14, TEAL_DARK, true);
+                    epTitle.setMaxLines(2);
+                    epTitle.setEllipsize(
+                            android.text.TextUtils.TruncateAt.END);
+                    epText.addView(epTitle);
+                    if (!ep.descFa.isEmpty()) {
+                        TextView epDesc = tv(ep.descFa, 12, MUTED, false);
+                        epDesc.setMaxLines(3);
+                        epDesc.setEllipsize(
+                                android.text.TextUtils.TruncateAt.END);
+                        epText.addView(epDesc);
+                    }
                     epRow.addView(epIcon,
                             new LinearLayout.LayoutParams(dp(44), dp(44)));
-                    epRow.addView(e,
+                    epRow.addView(epText,
                             new LinearLayout.LayoutParams(0, -2, 1));
                     podcastDialogList.addView(epRow);
                 }

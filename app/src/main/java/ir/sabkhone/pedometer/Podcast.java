@@ -49,9 +49,17 @@ public final class Podcast {
     public static final class Episode {
         public final String title;
         public final String audioUrl;
+        /** Topic/description shown as subtitle under the title
+         *  in the episode popup (v0.1.60); empty when the feed
+         *  carries none — never invented. */
+        public final String descFa;
         Episode(String title, String audioUrl) {
+            this(title, audioUrl, "");
+        }
+        Episode(String title, String audioUrl, String descFa) {
             this.title = title;
             this.audioUrl = audioUrl;
+            this.descFa = descFa == null ? "" : descFa;
         }
     }
 
@@ -61,6 +69,13 @@ public final class Podcast {
             Pattern.compile("(?s)<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>");
     private static final Pattern ENCLOSURE = Pattern.compile(
             "<enclosure[^>]*url=\"([^\"]+)\"[^>]*>");
+    // episode topic/description (v0.1.60): subtitle/summary first,
+    // plain description as fallback
+    private static final Pattern[] DESC_PATTERNS = {
+        Pattern.compile("(?s)<itunes:subtitle>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</itunes:subtitle>"),
+        Pattern.compile("(?s)<itunes:summary>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</itunes:summary>"),
+        Pattern.compile("(?s)<description>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</description>"),
+    };
 
     /** Latest episodes with a direct audio enclosure, newest first
      *  as published in the feed. Items without audio are skipped. */
@@ -78,9 +93,26 @@ public final class Podcast {
             Matcher t = TITLE.matcher(item);
             String title = t.find() ? unescape(t.group(1).trim()) : "";
             if (title.isEmpty()) title = "قسمت بدون عنوان";
-            out.add(new Episode(title, url));
+            out.add(new Episode(title, url, episodeDesc(item)));
         }
         return out;
+    }
+
+    /** Clean episode description for the popup subtitle: HTML
+     *  stripped, whitespace folded, capped so the row stays tidy. */
+    static String episodeDesc(String item) {
+        for (Pattern pat : DESC_PATTERNS) {
+            Matcher m = pat.matcher(item);
+            if (!m.find()) continue;
+            String text = unescape(m.group(1))
+                    .replaceAll("(?s)<[^>]+>", " ")
+                    .replaceAll("\\s+", " ").trim();
+            if (text.isEmpty()) continue;
+            if (text.length() > 160)
+                text = text.substring(0, 160).trim() + "…";
+            return text;
+        }
+        return "";
     }
 
     static String unescape(String s) {

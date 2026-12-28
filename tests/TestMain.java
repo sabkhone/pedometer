@@ -2492,6 +2492,26 @@ public class TestMain {
         }
 
         // --- v0.1.60: podcast/music tiles + episode popup ---
+// episode description subtitle + clear close (v0.1.60)
+        String rssDesc = "<rss><channel>"
+                + "<item><title>قسمت موضوع‌دار</title>"
+                + "<itunes:subtitle><![CDATA[موضوع این قسمت &amp; ادامه]]></itunes:subtitle>"
+                + "<enclosure url=\"https://example.com/c.mp3\"/></item>"
+                + "<item><title>قسمت دوم</title>"
+                + "<description>&lt;p&gt;توضیح &lt;b&gt;HTML&lt;/b&gt; قسمت&lt;/p&gt;</description>"
+                + "<enclosure url=\"https://example.com/d.mp3\"/></item>"
+                + "<item><title>بدون توضیح</title>"
+                + "<enclosure url=\"https://example.com/e.mp3\"/></item>"
+                + "</channel></rss>";
+        java.util.List<Podcast.Episode> epsDesc =
+                Podcast.parseEpisodes(rssDesc, 10);
+        check("episode subtitle parsed", epsDesc.size() == 3
+                && epsDesc.get(0).descFa.contains("موضوع این قسمت"));
+        check("episode description html stripped",
+                epsDesc.get(1).descFa.contains("توضیح")
+                && !epsDesc.get(1).descFa.contains("<"));
+        check("episode no description stays empty",
+                epsDesc.get(2).descFa.isEmpty());
         check("podcast caption mentions tile popup",
                 Podcast.playerCaptionFa().contains("کاشی")
                 && Podcast.playerCaptionFa().contains("پنجره"));
@@ -2513,6 +2533,11 @@ public class TestMain {
             check("episode tap plays and closes popup",
                     main60.contains("podcastDialog.dismiss()")
                     && main60.contains("playPodcast(ep)"));
+            check("popup clear close button",
+                    main60.contains("✖ بستن پنجره"));
+            check("episode subtitle under title",
+                    main60.contains("ep.descFa")
+                    && main60.contains("epText.addView(epDesc)"));
             check("no inline episode list on card",
                     !main60.contains("if (podcastOpenFeed == feed) {\n                if (podcastLoading)"));
         } catch (Exception e) {
