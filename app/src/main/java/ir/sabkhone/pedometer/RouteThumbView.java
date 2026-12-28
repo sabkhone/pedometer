@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.View;
 
@@ -38,20 +37,29 @@ public class RouteThumbView extends View {
         if (points.isEmpty()) return;
         int pad = (int) (14 * getResources().getDisplayMetrics().density);
         float[][] xy = Route.thumbnailPoints(points, w, h, pad);
-        Path path = new Path();
-        for (int i = 0; i < xy.length; i++) {
-            if (i == 0) path.moveTo(xy[i][0], xy[i][1]);
-            else path.lineTo(xy[i][0], xy[i][1]);
-        }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setColor(Color.WHITE);
-        p.setStrokeWidth(9f);
-        cv.drawPath(path, p);
-        p.setColor(theme.primary);
-        p.setStrokeWidth(5f);
-        cv.drawPath(path, p);
+        // Solid walked segments; gap jumps dashed gray (v0.1.49).
+        for (int pass = 0; pass < 2; pass++) {
+            p.setColor(pass == 0 ? Color.WHITE : theme.primary);
+            p.setStrokeWidth(pass == 0 ? 9f : 5f);
+            p.setPathEffect(null);
+            for (int i = 1; i < xy.length; i++) {
+                if (Route.isGap(points.get(i - 1), points.get(i))) continue;
+                cv.drawLine(xy[i - 1][0], xy[i - 1][1],
+                        xy[i][0], xy[i][1], p);
+            }
+        }
+        p.setColor(Color.parseColor("#8A8A8A"));
+        p.setStrokeWidth(4f);
+        p.setPathEffect(new android.graphics.DashPathEffect(
+                new float[]{10f, 8f}, 0));
+        for (int i = 1; i < xy.length; i++) {
+            if (!Route.isGap(points.get(i - 1), points.get(i))) continue;
+            cv.drawLine(xy[i - 1][0], xy[i - 1][1], xy[i][0], xy[i][1], p);
+        }
+        p.setPathEffect(null);
         p.setStyle(Paint.Style.FILL);
         dot(cv, xy[0], Color.parseColor("#2E9E5B"));
         dot(cv, xy[xy.length - 1], Color.parseColor("#D64550"));

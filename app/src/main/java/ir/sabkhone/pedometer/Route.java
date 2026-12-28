@@ -95,13 +95,94 @@ public final class Route {
         return d / (dtMs / 1000.0) <= MAX_SPEED_MS;
     }
 
+    // --- route gaps (v0.1.49): pause / taxi / lost GPS must not draw
+    // a fake straight walking line or inflate distance/speed ---
+    /** Long silence then a moved position = recording gap (paused,
+     *  app killed, GPS lost): 3+ minutes and 40+ meters away. */
+    public static final long GAP_TIME_MS = 180_000;
+    public static final double GAP_MIN_MOVE_M = 40.0;
+    /** Faster than any walk/run between two fixes over a real jump
+     *  = vehicle segment (taxi/bus), even without a time silence. */
+    public static final double GAP_SPEED_MS = 4.0; // 14.4 km/h
+    public static final double GAP_JUMP_M = 80.0;
+
+    /** Is the step from a to b a gap (not walked)? A rest in place
+     *  (long time, barely moved) is not a gap; normal walking fixes
+     *  (seconds apart, walking speed) never are. */
+    public static boolean isGap(Point a, Point b) {
+        if (a == null || b == null) return false;
+        long dtMs = b.tsMs - a.tsMs;
+        double d = haversineM(a.lat, a.lon, b.lat, b.lon);
+        if (dtMs >= GAP_TIME_MS && d >= GAP_MIN_MOVE_M) return true;
+        return dtMs > 0 && d >= GAP_JUMP_M
+                && d / (dtMs / 1000.0) > GAP_SPEED_MS;
+    }
+
+    public static int gapCount(List<Point> points) {
+        int n = 0;
+        for (int i = 1; i < points.size(); i++)
+            if (isGap(points.get(i - 1), points.get(i))) n++;
+        return n;
+    }
+
+    /** Walked segments split at gaps; each segment is drawn solid,
+     *  the jump between segments dashed (or omitted in GPX as a
+     *  separate trkseg). Empty route = no segments. */
+    public static java.util.List<java.util.List<Point>> segments(
+            List<Point> points) {
+        java.util.List<java.util.List<Point>> out =
+                new java.util.ArrayList<>();
+        java.util.List<Point> cur = null;
+        for (int i = 0; i < points.size(); i++) {
+            if (cur == null || isGap(points.get(i - 1), points.get(i))) {
+                cur = new java.util.ArrayList<>();
+                out.add(cur);
+            }
+            cur.add(points.get(i));
+        }
+        return out;
+    }
+
+    /** Walked distance: gap jumps (taxi ride, resumed elsewhere)
+     *  never count toward the route distance. */
     public static double distanceM(List<Point> points) {
         double s = 0;
         for (int i = 1; i < points.size(); i++) {
             Point a = points.get(i - 1), b = points.get(i);
-            s += haversineM(a.lat, a.lon, b.lat, b.lon);
+            if (!isGap(a, b)) s += haversineM(a.lat, a.lon, b.lat, b.lon);
         }
         return s;
+    }
+
+    /** Moving time: gap silences/rides excluded, so average speed
+     *  reflects the walk itself. */
+    public static long movingDurationMs(List<Point> points) {
+        long s = 0;
+        for (int i = 1; i < points.size(); i++) {
+            Point a = points.get(i - 1), b = points.get(i);
+            if (!isGap(a, b) && b.tsMs > a.tsMs) s += b.tsMs - a.tsMs;
+        }
+        return s;
+    }
+
+    /** Average walking speed km/h from points (gap-free distance /
+     *  moving time); 0 when unknown (too few points / no duration),
+     *  callers omit the speed then instead of showing a fake 0. */
+    public static double avgSpeedKmh(List<Point> points) {
+        long ms = movingDurationMs(points);
+        if (points.size() < 2 || ms <= 0) return 0;
+        return distanceM(points) / (ms / 1000.0) * 3.6;
+    }
+
+    /** Average speed km/h from stored session totals; 0 = unknown. */
+    public static double avgSpeedKmh(double distanceM, long durationMs) {
+        if (distanceM <= 0 || durationMs <= 0) return 0;
+        return distanceM / (durationMs / 1000.0) * 3.6;
+    }
+
+    /** «سرعت متوسط: ۴٫۸ کیلومتر بر ساعت» (Persian digits, labeled). */
+    public static String avgSpeedFa(double kmh) {
+        return "سرعت متوسط: " + Fa.num(kmh, 1) + " کیلومتر بر ساعت";
     }
 
     /** Minimum for a finished route to be saved as a map (v0.1.48,
@@ -169,16 +250,22 @@ public final class Route {
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<gpx version=\"1.1\" creator=\"sabkhone pedometer\"")
           .append(" xmlns=\"http://www.topografix.com/GPX/1/1\">\n");
-        sb.append("<trk><name>").append(xmlEscape(name)).append("</name><trkseg>\n");
+        sb.append("<trk><name>").append(xmlEscape(name)).append("</name>");
         java.text.SimpleDateFormat fmt =
                 new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
         fmt.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-        for (Point p : points) {
-            sb.append(String.format(Locale.US,
-                    "<trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time></trkpt>\n",
-                    p.lat, p.lon, fmt.format(new java.util.Date(p.tsMs))));
+        // One trkseg per walked segment (v0.1.49): a gap (pause/taxi)
+        // must not become a straight line in other map apps either.
+        for (java.util.List<Point> seg : segments(points)) {
+            sb.append("<trkseg>\n");
+            for (Point p : seg) {
+                sb.append(String.format(Locale.US,
+                        "<trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time></trkpt>\n",
+                        p.lat, p.lon, fmt.format(new java.util.Date(p.tsMs))));
+            }
+            sb.append("</trkseg>");
         }
-        sb.append("</trkseg></trk></gpx>\n");
+        sb.append("</trk></gpx>\n");
         return sb.toString();
     }
 
@@ -211,18 +298,32 @@ public final class Route {
      *  Steps line omitted when unknown (route recovered after a kill). */
     public static String[] shareStatLines(String dateFa, String distFa,
             long steps, long minutes) {
+        return shareStatLines(dateFa, distFa, steps, minutes, 0);
+    }
+
+    /** With average speed (v0.1.49); speed line omitted when unknown
+     *  (kmh <= 0) rather than showing a fake zero. */
+    public static String[] shareStatLines(String dateFa, String distFa,
+            long steps, long minutes, double avgSpeedKmh) {
         java.util.List<String> lines = new java.util.ArrayList<>();
         lines.add("📅 " + dateFa);
         lines.add("📏 مسافت: " + distFa);
         if (steps > 0) lines.add("👟 " + Fa.num(steps) + " قدم");
         lines.add("⏱️ مدت: " + durationFa(minutes));
+        if (avgSpeedKmh > 0) lines.add("🚶 " + avgSpeedFa(avgSpeedKmh));
         return lines.toArray(new String[0]);
     }
 
     public static String shareTextFa(String dateFa, String distFa,
             long steps, long minutes) {
+        return shareTextFa(dateFa, distFa, steps, minutes, 0);
+    }
+
+    public static String shareTextFa(String dateFa, String distFa,
+            long steps, long minutes, double avgSpeedKmh) {
         StringBuilder sb = new StringBuilder("مسیر پیاده‌روی من 👟");
-        for (String line : shareStatLines(dateFa, distFa, steps, minutes))
+        for (String line : shareStatLines(dateFa, distFa, steps, minutes,
+                avgSpeedKmh))
             sb.append("\n").append(line);
         sb.append("\n— قدم‌شمار sabkhone");
         return sb.toString();

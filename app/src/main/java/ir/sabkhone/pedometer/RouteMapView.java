@@ -298,12 +298,29 @@ public class RouteMapView extends View {
         for (int pass = 0; pass < 2; pass++) {
             p.setColor(pass == 0 ? Color.WHITE : theme.primary);
             p.setStrokeWidth(pass == 0 ? 18f : 11f);
-            for (int i = 1; i < points.size(); i++)
+            p.setPathEffect(null);
+            for (int i = 1; i < points.size(); i++) {
+                if (Route.isGap(points.get(i - 1), points.get(i))) continue;
                 cv.drawLine(screenX(points.get(i - 1).lon, w),
                         screenY(points.get(i - 1).lat, h),
                         screenX(points.get(i).lon, w),
                         screenY(points.get(i).lat, h), p);
+            }
         }
+        // Gap jumps (pause/taxi, v0.1.49): dashed gray, never a solid
+        // fake walking line; excluded from distance/speed too.
+        p.setColor(Color.parseColor("#8A8A8A"));
+        p.setStrokeWidth(7f);
+        p.setPathEffect(new android.graphics.DashPathEffect(
+                new float[]{18f, 14f}, 0));
+        for (int i = 1; i < points.size(); i++) {
+            if (!Route.isGap(points.get(i - 1), points.get(i))) continue;
+            cv.drawLine(screenX(points.get(i - 1).lon, w),
+                    screenY(points.get(i - 1).lat, h),
+                    screenX(points.get(i).lon, w),
+                    screenY(points.get(i).lat, h), p);
+        }
+        p.setPathEffect(null);
         p.setStyle(Paint.Style.FILL);
         marker(cv, points.get(0), w, h, Color.parseColor("#2E9E5B"));
         marker(cv, points.get(points.size() - 1), w, h,

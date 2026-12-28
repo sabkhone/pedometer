@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.48", UpdateChecker.CURRENT_VERSION.equals("0.1.48"));
+        check("current version 0.1.49", UpdateChecker.CURRENT_VERSION.equals("0.1.49"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.49", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.50", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -1521,6 +1521,65 @@ public class TestMain {
                         && stext.contains("sabkhone"));
         check("share image name ascii png",
                 Route.shareImageName(7).equals("pedometer-route-7.png"));
+
+        // --- v0.1.49: route gaps + average speed ---
+        // walk, 10-min silence, resume 1.1 km away (taxi), walk again
+        java.util.List<Route.Point> gapped = java.util.Arrays.asList(
+                new Route.Point(35.7000, 51.4000, 0, 5),
+                new Route.Point(35.7010, 51.4000, 60000, 5),
+                new Route.Point(35.7110, 51.4000, 660000, 5),
+                new Route.Point(35.7120, 51.4000, 720000, 5));
+        check("gap silence+jump", Route.isGap(gapped.get(1), gapped.get(2)));
+        check("gap normal walk not gap",
+                !Route.isGap(gapped.get(0), gapped.get(1))
+                && !Route.isGap(gapped.get(2), gapped.get(3)));
+        check("gap rest in place not gap", !Route.isGap(
+                new Route.Point(35.7, 51.4, 0, 5),
+                new Route.Point(35.7001, 51.4, 600000, 5)));
+        check("gap vehicle speed no silence", Route.isGap(
+                new Route.Point(35.7000, 51.4, 0, 5),
+                new Route.Point(35.7050, 51.4, 60000, 5))); // 556m/60s
+        check("gap fast short not gap", !Route.isGap(
+                new Route.Point(35.7000, 51.4, 0, 5),
+                new Route.Point(35.7005, 51.4, 10000, 5))); // 56m < jump
+        check("gap boundary time", Route.isGap(
+                new Route.Point(35.7000, 51.4, 0, 5),
+                new Route.Point(35.7005, 51.4, Route.GAP_TIME_MS, 5))
+                && !Route.isGap(new Route.Point(35.7000, 51.4, 0, 5),
+                        new Route.Point(35.7005, 51.4,
+                                Route.GAP_TIME_MS - 1, 5)));
+        check("gap count", Route.gapCount(gapped) == 1
+                && Route.gapCount(route) == 0);
+        check("gap segments split", Route.segments(gapped).size() == 2
+                && Route.segments(gapped).get(0).size() == 2
+                && Route.segments(gapped).get(1).size() == 2
+                && Route.segments(route).size() == 1
+                && Route.segments(new ArrayList<>()).isEmpty());
+        near("gap distance excludes jump", Route.distanceM(gapped),
+                2 * Route.haversineM(35.7, 51.4, 35.701, 51.4), 0.01);
+        check("gap moving time excludes silence",
+                Route.movingDurationMs(gapped) == 120000);
+        // 222.4 m in 120 s moving = 6.67 km/h
+        near("avg speed points", Route.avgSpeedKmh(gapped), 6.67, 0.05);
+        near("avg speed totals", Route.avgSpeedKmh(1000, 600000), 6.0, 0.01);
+        check("avg speed unknown zero",
+                Route.avgSpeedKmh(new ArrayList<>()) == 0
+                && Route.avgSpeedKmh(0, 60000) == 0
+                && Route.avgSpeedKmh(1000, 0) == 0);
+        check("avg speed fa", Route.avgSpeedFa(4.8)
+                .equals("سرعت متوسط: ۴٫۸ کیلومتر بر ساعت"));
+        String ggpx = Route.toGpx("مسیر", gapped);
+        check("gpx gap trkseg split",
+                ggpx.split("<trkseg>").length - 1 == 2);
+        check("gpx no gap one trkseg",
+                gpx.split("<trkseg>").length - 1 == 1);
+        String[] speedLines = Route.shareStatLines("امروز",
+                "۲٫۵۰ کیلومتر", 3200, 45, 4.8);
+        check("share stat lines speed", speedLines.length == 5
+                && speedLines[4].contains("سرعت متوسط: ۴٫۸"));
+        check("share stat lines no speed unknown",
+                Route.shareStatLines("امروز", "۱ کیلومتر", 0, 10, 0)
+                        .length == 3);
 
         // --- v0.1.32: route carousel batches (50 routes stay bounded) ---
         check("route batch first of 50", Route.routeBatchEnd(50, 0) == 10);

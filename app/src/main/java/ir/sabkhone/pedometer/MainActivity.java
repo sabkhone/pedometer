@@ -1070,14 +1070,18 @@ public class MainActivity extends Activity {
         item.setLayoutParams(lp);
         long mins = Math.max(1, (s.endMs - s.startMs) / 60000);
         final long routeId = s.id;
-        RouteThumbView thumb = new RouteThumbView(this,
-                db.routePoints(routeId), theme);
+        java.util.List<Route.Point> routePts = db.routePoints(routeId);
+        RouteThumbView thumb = new RouteThumbView(this, routePts, theme);
         thumb.setContentDescription("پیش‌نمایش مسیر؛ برای نقشه کامل بزن");
         thumb.setOnClickListener(v -> showRouteMap(routeId));
         item.addView(thumb, new LinearLayout.LayoutParams(-1, dp(100)));
+        // Average speed on the card (v0.1.49), from points so gap
+        // jumps never inflate it; omitted when unknown.
+        double avgKmh = Route.avgSpeedKmh(routePts);
         Button open = bigButton("🗺️ " + Fa.digits(fmt.format(new java.util.Date(s.startMs)))
-                + "\n" + fmtDist(s.distanceM / 1000.0, 2)
-                + " • " + Fa.num(mins) + " دقیقه • " + Fa.num(s.steps) + " قدم", TEAL);
+                + "\n" + fmtDist(Route.distanceM(routePts) / 1000.0, 2)
+                + " • " + Fa.num(mins) + " دقیقه • " + Fa.num(s.steps) + " قدم"
+                + (avgKmh > 0 ? "\n🚶 " + Route.avgSpeedFa(avgKmh) : ""), TEAL);
         open.setTextSize(13);
         open.setOnClickListener(v -> showRouteMap(routeId));
         item.addView(open);
@@ -1233,8 +1237,14 @@ public class MainActivity extends Activity {
             share.setOnClickListener(v -> showRouteShare(fs));
             box.addView(share);
         }
+        double mapAvgKmh = Route.avgSpeedKmh(pts);
+        int mapGaps = Route.gapCount(pts);
         TextView info = tv("مسافت GPS: " + fmtDist(Route.distanceM(pts) / 1000.0, 2)
                 + " • مدت: " + Fa.num(Math.max(1, Route.durationMs(pts) / 60000)) + " دقیقه"
+                + (mapAvgKmh > 0 ? " • " + Route.avgSpeedFa(mapAvgKmh) : "")
+                + (mapGaps > 0 ? "\nخط‌چین خاکستری یعنی گسست در ثبت مسیر "
+                        + "(توقف یا جابه‌جایی با وسیله)؛ در مسافت و سرعت شمرده نشده."
+                        : "")
                 + "\nنقطه سبز شروع و نقطه قرمز پایان است. نقشه: © OpenStreetMap contributors"
                 + " (تایل‌ها روی گوشی ذخیره می‌شوند تا بعداً آفلاین هم دیده شوند؛ "
                 + "بدون اینترنت مسیر به‌صورت شماتیک کشیده می‌شود).", 12, MUTED, false);
@@ -1323,20 +1333,30 @@ public class MainActivity extends Activity {
         cv.drawRoundRect(new android.graphics.RectF(60, 210, w - 60, 760),
                 48, 48, p);
         float[][] xy = Route.thumbnailPoints(pts, w - 200, 470, 40);
-        android.graphics.Path path = new android.graphics.Path();
-        for (int i = 0; i < xy.length; i++) {
-            float x = xy[i][0] + 100, y = xy[i][1] + 250;
-            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-        }
         p.setStyle(android.graphics.Paint.Style.STROKE);
         p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
         p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-        p.setColor(theme.softPrimary);
-        p.setStrokeWidth(22f);
-        cv.drawPath(path, p);
-        p.setColor(theme.primary);
-        p.setStrokeWidth(12f);
-        cv.drawPath(path, p);
+        // Solid walked segments; gap jumps dashed gray (v0.1.49).
+        for (int pass = 0; pass < 2; pass++) {
+            p.setColor(pass == 0 ? theme.softPrimary : theme.primary);
+            p.setStrokeWidth(pass == 0 ? 22f : 12f);
+            p.setPathEffect(null);
+            for (int i = 1; i < xy.length; i++) {
+                if (Route.isGap(pts.get(i - 1), pts.get(i))) continue;
+                cv.drawLine(xy[i - 1][0] + 100, xy[i - 1][1] + 250,
+                        xy[i][0] + 100, xy[i][1] + 250, p);
+            }
+        }
+        p.setColor(Color.parseColor("#8A8A8A"));
+        p.setStrokeWidth(9f);
+        p.setPathEffect(new android.graphics.DashPathEffect(
+                new float[]{26f, 20f}, 0));
+        for (int i = 1; i < xy.length; i++) {
+            if (!Route.isGap(pts.get(i - 1), pts.get(i))) continue;
+            cv.drawLine(xy[i - 1][0] + 100, xy[i - 1][1] + 250,
+                    xy[i][0] + 100, xy[i][1] + 250, p);
+        }
+        p.setPathEffect(null);
         p.setStyle(android.graphics.Paint.Style.FILL);
         if (xy.length > 0) {
             p.setColor(Color.parseColor("#2E9E5B"));
@@ -1351,11 +1371,14 @@ public class MainActivity extends Activity {
         p.setTextSize(72);
         cv.drawText("مسیر پیاده‌روی 👟", w / 2f, 140, p);
         String[] lines = Route.shareStatLines(routeDateFa(s),
-                fmtDist(s.distanceM / 1000.0, 2), s.steps, routeMinutes(s));
+                fmtDist(Route.distanceM(pts) / 1000.0, 2), s.steps,
+                routeMinutes(s), Route.avgSpeedKmh(pts));
         p.setTypeface(font);
-        p.setTextSize(46);
-        float y = 840;
-        for (String line : lines) { cv.drawText(line, w / 2f, y, p); y += 62; }
+        // Up to 5 lines now (speed added v0.1.49): tighten to fit.
+        p.setTextSize(lines.length > 4 ? 42 : 46);
+        float y = lines.length > 4 ? 822 : 840;
+        float dy = lines.length > 4 ? 54 : 62;
+        for (String line : lines) { cv.drawText(line, w / 2f, y, p); y += dy; }
         p.setTextSize(34);
         cv.drawText("قدم‌شمار — نوشته‌شده توسط sabkhone", w / 2f, h - 36, p);
         return bmp;
@@ -1422,7 +1445,8 @@ public class MainActivity extends Activity {
             }
             if (out.length() == 0) throw new Exception("empty image");
             shareFile(out, "image/png", Route.shareTextFa(routeDateFa(s),
-                    fmtDist(s.distanceM / 1000.0, 2), s.steps, routeMinutes(s)),
+                    fmtDist(Route.distanceM(pts) / 1000.0, 2), s.steps,
+                    routeMinutes(s), Route.avgSpeedKmh(pts)),
                     "اشتراک عکس مسیر");
         } catch (Exception e) {
             toast("فرستادن عکس مسیر نشد؛ دوباره بزن یا ذخیره در گالری را انتخاب کن");

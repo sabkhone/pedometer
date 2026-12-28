@@ -1308,9 +1308,12 @@ public class StepService extends Service implements SensorEventListener {
             if (Route.shouldSaveRoute(routeSteps, routeDistM, pts.size(), minSteps)) {
                 Db.get(this).finishRoute(routeId, System.currentTimeMillis(),
                         routeSteps, routeDistM);
+                int routeGaps = Route.gapCount(pts);
                 Diagnostics.log(this, "مسیر ذخیره شد: " + pts.size()
-                        + " نقطه، " + Math.round(routeDistM) + " متر؛ "
-                        + "از تاریخچه روی نقشه دیده می‌شود");
+                        + " نقطه، " + Math.round(routeDistM) + " متر"
+                        + (routeGaps > 0 ? "، " + routeGaps
+                                + " گسست (خط‌چین، در مسافت شمرده نشده)" : "")
+                        + "؛ از تاریخچه روی نقشه دیده می‌شود");
             } else if (pts.size() >= 2) {
                 // v0.1.48: under 100 steps or 50 m — not saved as a map.
                 Db.get(this).deleteRoute(routeId);
