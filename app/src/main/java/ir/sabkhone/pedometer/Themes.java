@@ -68,6 +68,16 @@ public final class Themes {
             c("#2A3750"), c("#1E3A36"), c("#24314D"), c("#3B2E5E"), c("#FFFFFF")),
     };
 
+    /** Map frame (v0.1.56): the owner asked «کادر نقشه‌ها چی شد؟» —
+     *  thumbnail/full/live maps had no visible border and their bg is
+     *  near the card color (worse on the floral card), so the map box
+     *  vanished. Every map surface now draws this frame: theme primary,
+     *  3dp, 20dp rounded corners. Contrast vs card/bg/floral-worst is
+     *  audited >= 3 (WCAG UI) in tests for all five themes. */
+    public static final int MAP_FRAME_DP = 3;
+    public static final int MAP_CORNER_DP = 20;
+    public static int mapFrameColor(Theme t) { return t.primary; }
+
     /** WCAG contrast ratio between two ARGB colors (1..21). Theme values
      *  are audited in tests: small text pairs >= 4.5, large/UI >= 3.
      *  Muted strengthened again in v0.1.53 so floral card pattern keeps AA.

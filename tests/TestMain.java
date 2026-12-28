@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.55", UpdateChecker.CURRENT_VERSION.equals("0.1.55"));
+        check("current version 0.1.56", UpdateChecker.CURRENT_VERSION.equals("0.1.56"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.56", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.57", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2225,6 +2225,49 @@ public class TestMain {
                 || Podcast.playerCaptionFa().contains("همین‌جا"));
         check("podcast fail honest",
                 Podcast.feedFailFa().contains("باز نشد"));
+
+        // --- map frame visible (v0.1.56): owner «کادر نقشه‌ها چی شد؟»
+        check("map frame thick enough", Themes.MAP_FRAME_DP >= 3);
+        check("map frame rounded", Themes.MAP_CORNER_DP >= 16);
+        for (Themes.Theme t : Themes.ALL) {
+            int frame = Themes.mapFrameColor(t);
+            check(t.id + " map frame/card UI",
+                    Themes.contrastRatio(frame, t.card) >= 3.0);
+            check(t.id + " map frame/bg UI",
+                    Themes.contrastRatio(frame, t.bg) >= 3.0);
+            int floralWorst = Floral.blend(t.card, t.primary,
+                    Floral.CARD_ALPHA + 18);
+            check(t.id + " map frame/floral UI",
+                    Themes.contrastRatio(frame, floralWorst) >= 3.0);
+        }
+        try {
+            String thumb = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/sabkhone/"
+                    + "pedometer/RouteThumbView.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String map = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/sabkhone/"
+                    + "pedometer/RouteMapView.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String main56 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/sabkhone/"
+                    + "pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("thumb draws map frame",
+                    thumb.contains("Themes.mapFrameColor")
+                    && thumb.contains("clipPath"));
+            check("full/live map draws frame",
+                    map.contains("Themes.mapFrameColor")
+                    && map.contains("clipPath"));
+            check("routes slider framed",
+                    main56.contains("sliderFrame.setStroke"));
+            check("map card watermark", main56.contains(
+                    "new MapWatermarkDrawable"));
+            check("share preview framed",
+                    main56.contains("previewFrame.setStroke"));
+        } catch (Exception e) {
+            check("map frame source guards", false);
+        }
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) System.exit(1);

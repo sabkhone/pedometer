@@ -1297,6 +1297,17 @@ public class MainActivity extends Activity {
         rc.addView(position);
         HorizontalScrollView slider = new HorizontalScrollView(this);
         slider.setHorizontalScrollBarEnabled(false);
+        // Framed routes box (v0.1.56): clearly bordered like the
+        // player frame, so the maps area reads as its own box on
+        // the floral card instead of blending into it.
+        GradientDrawable sliderFrame = new GradientDrawable();
+        sliderFrame.setColor(theme.dark ? CARD : lighten(CARD));
+        sliderFrame.setCornerRadius(dp(Themes.MAP_CORNER_DP));
+        sliderFrame.setStroke(dp(2), TEAL);
+        slider.setBackground(new LayerDrawable(new Drawable[]{
+                sliderFrame, new MapWatermarkDrawable(TEAL,
+                        dp(Themes.MAP_CORNER_DP))}));
+        slider.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.HORIZONTAL);
         slider.addView(strip);
@@ -1393,8 +1404,11 @@ public class MainActivity extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(20));
         bg.setColor(CARD);
-        bg.setStroke(dp(1), PINK_SOFT);
-        item.setBackground(bg);
+        bg.setStroke(dp(2), TEAL);
+        // faint pin watermark on the map card background (v0.1.56);
+        // frame stroke above stays clearly visible
+        item.setBackground(new LayerDrawable(new Drawable[]{bg,
+                new MapWatermarkDrawable(TEAL, dp(20))}));
         LinearLayout.LayoutParams lp =
                 new LinearLayout.LayoutParams(cardW, -2);
         lp.setMargins(dp(6), dp(6), dp(6), dp(6));
@@ -1405,7 +1419,10 @@ public class MainActivity extends Activity {
         RouteThumbView thumb = new RouteThumbView(this, routePts, theme);
         thumb.setContentDescription("پیش‌نمایش مسیر؛ برای نقشه کامل بزن");
         thumb.setOnClickListener(v -> showRouteMap(routeId));
-        item.addView(thumb, new LinearLayout.LayoutParams(-1, dp(100)));
+        LinearLayout.LayoutParams thumbLp =
+                new LinearLayout.LayoutParams(-1, dp(100));
+        thumbLp.setMargins(dp(2), dp(2), dp(2), dp(6));
+        item.addView(thumb, thumbLp);
         // Average speed on the card (v0.1.49), from points so gap
         // jumps never inflate it; omitted when unknown.
         double avgKmh = Route.avgSpeedKmh(routePts);
@@ -1469,6 +1486,7 @@ public class MainActivity extends Activity {
         Route.MapState state = mapState();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(8), dp(14), dp(8));
         TextView guide = tv(Route.guidanceFa(state), 13, TEAL_DARK, true);
         box.addView(guide);
         long active = StepService.activeRouteId > 0
@@ -1476,7 +1494,10 @@ public class MainActivity extends Activity {
         java.util.List<Route.Point> pts = active > 0
                 ? db.routePoints(active) : new java.util.ArrayList<>();
         RouteMapView map = new RouteMapView(this, pts, theme);
-        box.addView(map, new LinearLayout.LayoutParams(-1, dp(380)));
+        LinearLayout.LayoutParams liveMapLp =
+                new LinearLayout.LayoutParams(-1, dp(380));
+        liveMapLp.setMargins(0, dp(4), 0, dp(6));
+        box.addView(map, liveMapLp);
         TextView info = tv("", 12, MUTED, false);
         box.addView(info);
         Button zin = bigButton("➕ بزرگ‌تر", TEAL);
@@ -1546,8 +1567,12 @@ public class MainActivity extends Activity {
         // "current location, no route").
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(8));
         RouteMapView map = new RouteMapView(this, pts, theme);
-        box.addView(map, new LinearLayout.LayoutParams(-1, dp(380)));
+        LinearLayout.LayoutParams mapLp =
+                new LinearLayout.LayoutParams(-1, dp(380));
+        mapLp.setMargins(0, dp(2), 0, dp(6));
+        box.addView(map, mapLp);
         Button zin = bigButton("➕ بزرگ‌تر", TEAL);
         zin.setOnClickListener(v -> map.zoomBy(1));
         Button zout = bigButton("➖ کوچک‌تر", ORANGE);
@@ -1612,6 +1637,12 @@ public class MainActivity extends Activity {
                 -1, dp(300));
         pv.setMargins(dp(4), dp(8), dp(4), dp(8));
         shareCardPreview.setLayoutParams(pv);
+        GradientDrawable previewFrame = new GradientDrawable();
+        previewFrame.setColor(theme.dark ? CARD : lighten(CARD));
+        previewFrame.setCornerRadius(dp(Themes.MAP_CORNER_DP));
+        previewFrame.setStroke(dp(Themes.MAP_FRAME_DP), TEAL);
+        shareCardPreview.setBackground(previewFrame);
+        shareCardPreview.setPadding(dp(6), dp(6), dp(6), dp(6));
         box.addView(shareCardPreview);
         box.addView(tv(Route.SHARE_CARD_ASK_FA, 13, MUTED, false));
         shareCardPhotoBtn = shareCardButton(Route.photoButtonFa(false), TEAL,

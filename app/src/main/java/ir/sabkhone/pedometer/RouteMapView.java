@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -246,8 +247,30 @@ public class RouteMapView extends View {
 
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        // Visible frame (v0.1.56): rounded clip + primary border on
+        // top of tiles, so the map box is delineated in the dialog
+        // even when tiles are pale or still loading. Empty live map
+        // gets the same framed box, never a blank strip.
+        float d = getResources().getDisplayMetrics().density;
+        float r = Themes.MAP_CORNER_DP * d;
+        cv.save();
+        Path clip = new Path();
+        clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+        cv.clipPath(clip);
         cv.drawColor(theme.bg);
-        if (points.isEmpty() || w <= 0 || h <= 0) return;
+        if (!points.isEmpty()) drawMap(cv, w, h);
+        cv.restore();
+        float inset = Themes.MAP_FRAME_DP * d / 2f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setPathEffect(null);
+        p.setStrokeWidth(Themes.MAP_FRAME_DP * d);
+        p.setColor(Themes.mapFrameColor(theme));
+        cv.drawRoundRect(new RectF(inset, inset, w - inset, h - inset),
+                r, r, p);
+    }
+
+    private void drawMap(Canvas cv, int w, int h) {
         if (zoom < 0) {
             zoom = Route.fitZoomFloat(points, w, h);
             double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
@@ -288,6 +311,24 @@ public class RouteMapView extends View {
                         top + (float) tilePx + 1);
                 cv.drawBitmap(b, null, dest, p);
             }
+
+        // Faint map-pin watermark (v0.1.56): above tiles, under the
+        // route, low alpha — decoration only, line stays readable.
+        {
+            float d = getResources().getDisplayMetrics().density;
+            float cx = 38 * d, cy = 34 * d, r = 16 * d;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(theme.primary);
+            p.setAlpha(34);
+            cv.drawCircle(cx, cy, r, p);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(r * 1.15f);
+            cv.drawLine(cx, cy + r * 0.4f, cx, cy + r * 1.9f, p);
+            p.setColor(Color.WHITE);
+            p.setAlpha(52);
+            cv.drawCircle(cx, cy, r * 0.42f, p);
+            p.setAlpha(255);
+        }
 
         // route polyline with white casing, start/end markers.
         // Drawn as segments, not a Path (v0.1.47): a stroked Path can

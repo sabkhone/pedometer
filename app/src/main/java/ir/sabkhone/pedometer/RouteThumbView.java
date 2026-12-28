@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.View;
 
@@ -29,13 +30,50 @@ public class RouteThumbView extends View {
     @Override protected void onDraw(Canvas cv) {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-        float r = 16f * getResources().getDisplayMetrics().density;
+        float d = getResources().getDisplayMetrics().density;
+        float r = Themes.MAP_CORNER_DP * d;
         RectF box = new RectF(0, 0, w, h);
+        // Visible frame (v0.1.56): clip content to the rounded box and
+        // stroke it in theme primary — bg alone matched the card and
+        // the preview box disappeared, floral card included.
+        cv.save();
+        Path clip = new Path();
+        clip.addRoundRect(box, r, r, Path.Direction.CW);
+        cv.clipPath(clip);
         p.setStyle(Paint.Style.FILL);
         p.setColor(theme.bg);
-        cv.drawRoundRect(box, r, r, p);
-        if (points.isEmpty()) return;
-        int pad = (int) (14 * getResources().getDisplayMetrics().density);
+        cv.drawRect(box, p);
+        drawPinWatermark(cv, w, h, d);
+        if (!points.isEmpty()) drawRoute(cv, w, h, d);
+        cv.restore();
+        float inset = Themes.MAP_FRAME_DP * d / 2f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setPathEffect(null);
+        p.setStrokeWidth(Themes.MAP_FRAME_DP * d);
+        p.setColor(Themes.mapFrameColor(theme));
+        cv.drawRoundRect(new RectF(inset, inset, w - inset, h - inset),
+                r, r, p);
+    }
+
+    /** Faint map-pin watermark (v0.1.56, owner request): drawn under
+     *  the route at low alpha so the line stays fully readable. */
+    private void drawPinWatermark(Canvas cv, int w, int h, float d) {
+        float cx = w - 34 * d, cy = 30 * d, r = 15 * d;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(theme.primary);
+        p.setAlpha(30);
+        cv.drawCircle(cx, cy, r, p);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(r * 1.15f);
+        cv.drawLine(cx, cy + r * 0.4f, cx, cy + r * 1.9f, p);
+        p.setColor(theme.bg);
+        p.setAlpha(46);
+        cv.drawCircle(cx, cy, r * 0.42f, p);
+        p.setAlpha(255);
+    }
+
+    private void drawRoute(Canvas cv, int w, int h, float d) {
+        int pad = (int) (14 * d);
         float[][] xy = Route.thumbnailPoints(points, w, h, pad);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
