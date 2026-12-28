@@ -225,7 +225,43 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.43", UpdateChecker.CURRENT_VERSION.equals("0.1.43"));
+        check("current version 0.1.44", UpdateChecker.CURRENT_VERSION.equals("0.1.44"));
+        // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
+        // minimum, right = maximum), so end labels are {left=low,
+        // right=high}. Owner photo: sensitivity 9/10 thumb near right
+        // with «خیلی کم» wrongly rendered on the right (RTL label row).
+        String[] sensEnds = Features.sliderEndsFa("خیلی کم", "خیلی زیاد");
+        check("sensitivity slider left end is low",
+                sensEnds[0].equals("خیلی کم"));
+        check("sensitivity slider right end is high",
+                sensEnds[1].equals("خیلی زیاد"));
+        check("sensitivity 9 sits near right (high) end",
+                (9 - StepDetector.MIN_LEVEL) * 10
+                        > (StepDetector.MAX_LEVEL - StepDetector.MIN_LEVEL) * 8);
+        String[] goalEnds = Features.sliderEndsFa(
+                Fa.num(Features.GOAL_MIN), Fa.num(Features.GOAL_MAX));
+        check("goal slider left end is min",
+                goalEnds[0].equals(Fa.num(1000)));
+        check("goal slider right end is max",
+                goalEnds[1].equals(Fa.num(30000)));
+        check("goal slider min position is leftmost",
+                Features.goalToSlider(Features.GOAL_MIN) == 0);
+        check("goal slider max position is rightmost",
+                Features.sliderToGoal(Features.goalToSlider(
+                        Features.GOAL_MAX)) == Features.GOAL_MAX);
+        try {
+            String main = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/ir/sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("both sliders forced LTR",
+                    main.split("LAYOUT_DIRECTION_LTR").length - 1 >= 3);
+            check("slider label rows use LTR helper",
+                    main.contains("sliderEndsRow(\"خیلی کم\", \"خیلی زیاد\")")
+                    && main.contains("sliderEndsRow(Fa.num(Features.GOAL_MIN)"));
+        } catch (Exception e) {
+            check("slider direction source guards", false);
+        }
         // v0.1.25: widget showed 0 while app counted — steps source,
         // throttle, day rollover (WidgetSync pure logic)
         check("widget renders DB steps",
@@ -447,7 +483,7 @@ public class TestMain {
                 .equals("https://api.github.com/repos/sabkhone/pedometer/releases?per_page=30"));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.44", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.45", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));

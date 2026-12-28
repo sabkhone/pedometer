@@ -2024,14 +2024,7 @@ public class MainActivity extends Activity {
             }
         });
         sCard.addView(seek);
-        LinearLayout ends = new LinearLayout(this);
-        ends.setOrientation(LinearLayout.HORIZONTAL);
-        TextView lo = tv("خیلی کم", 11, MUTED, false);
-        TextView hi = tv("خیلی زیاد", 11, MUTED, false);
-        hi.setGravity(Gravity.END);
-        ends.addView(lo, new LinearLayout.LayoutParams(0, -2, 1));
-        ends.addView(hi, new LinearLayout.LayoutParams(0, -2, 1));
-        sCard.addView(ends);
+        sCard.addView(sliderEndsRow("خیلی کم", "خیلی زیاد"));
         sCard.addView(caption("شتاب‌سنج همیشه کنار سنسور قدم و تشخیص قدم کار می‌کند تا اگر"
                 + " یکی از آن‌ها روی گوشی‌ات خوابید، قدم‌ها جا نیفتند؛ قدم هر منبع که"
                 + " اول برسد شمرده می‌شود و دوباره شمرده نمی‌شود. پیش‌فرض «زیاد» است"
@@ -2095,14 +2088,8 @@ public class MainActivity extends Activity {
             }
         });
         goalCard.addView(goalSeek);
-        LinearLayout goalEnds = new LinearLayout(this);
-        goalEnds.setOrientation(LinearLayout.HORIZONTAL);
-        TextView gLo = tv(Fa.num(Features.GOAL_MIN), 11, MUTED, false);
-        TextView gHi = tv(Fa.num(Features.GOAL_MAX), 11, MUTED, false);
-        gHi.setGravity(Gravity.END);
-        goalEnds.addView(gLo, new LinearLayout.LayoutParams(0, -2, 1));
-        goalEnds.addView(gHi, new LinearLayout.LayoutParams(0, -2, 1));
-        goalCard.addView(goalEnds);
+        goalCard.addView(sliderEndsRow(Fa.num(Features.GOAL_MIN),
+                Fa.num(Features.GOAL_MAX)));
         LinearLayout goalRow = new LinearLayout(this);
         goalRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int g : new int[]{5000, 8000, 10000, 12000, 15000}) {
@@ -2896,6 +2883,25 @@ public class MainActivity extends Activity {
         TextView t = tv("ℹ️ " + text, 11, MUTED, false);
         t.setPadding(dp(8), 0, dp(8), dp(10));
         return t;
+    }
+
+    /** End labels under a slider. Sliders are forced LTR (minimum thumb
+     *  at left, maximum at right — see Features.sliderEndsFa), so this
+     *  row is LTR too: low label at the left end, high label at the
+     *  right end, matching the thumb. Inheriting the app RTL direction
+     *  here swapped the labels (v0.1.44 fix). */
+    private LinearLayout sliderEndsRow(String lowLabel, String highLabel) {
+        String[] ends = Features.sliderEndsFa(lowLabel, highLabel);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        TextView lo = tv(ends[0], 11, MUTED, false);
+        lo.setGravity(Gravity.LEFT);
+        TextView hi = tv(ends[1], 11, MUTED, false);
+        hi.setGravity(Gravity.RIGHT);
+        row.addView(lo, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(hi, new LinearLayout.LayoutParams(0, -2, 1));
+        return row;
     }
 
     private boolean isBatteryExempt() {

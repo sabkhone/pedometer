@@ -45,6 +45,19 @@ public final class Features {
                 (GOAL_MAX - GOAL_MIN) / GOAL_STEP, pos)) * GOAL_STEP;
     }
 
+    /** Slider direction convention (v0.1.44): every SeekBar is forced
+     *  LAYOUT_DIRECTION_LTR, so the thumb sits at the LEFT for the
+     *  minimum value and moves RIGHT as the value rises — deterministic
+     *  on every OEM, no RTL mirroring surprises. The end-label row under
+     *  a slider must therefore also be LTR with the low label first
+     *  (left) and the high label last (right); before this fix the row
+     *  inherited the app's RTL direction and rendered «خیلی کم» on the
+     *  right under a near-max thumb (owner photo, sensitivity 9/10).
+     *  Returns {leftLabel, rightLabel} for an LTR label row. */
+    public static String[] sliderEndsFa(String lowLabel, String highLabel) {
+        return new String[]{lowLabel, highLabel};
+    }
+
     // --- auto-start vs manual pause (v0.1.12) ---
     /** Counting auto-starts on app open only when the activity permission
      *  is already granted, it is not already running, and the user has not
