@@ -2026,6 +2026,35 @@ public class MainActivity extends Activity {
                         + "خودت از تاریخچه حذفشان کنی."
                 : "روشنش کنی اول اجازه موقعیت خواسته می‌شود و فقط هنگام شمارش، مسیرت "
                         + "روی گوشی ذخیره می‌شود؛ آپلود نمی‌شود و داخل پشتیبان هم نمی‌رود."));
+        // --- minimum route to save (v0.1.48, adjustable) ---
+        int curMin = StepService.savedRouteMinSteps(this);
+        routeCard.addView(tv("📏 حداقل مسیر برای ذخیره نقشه: "
+                + Route.minSaveLabelFa(curMin), 15, TEAL_DARK, true));
+        LinearLayout minRow = new LinearLayout(this);
+        minRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int opt : Route.MIN_SAVE_OPTIONS) {
+            Button b = segButton(Route.minSaveLabelFa(opt), opt == curMin);
+            b.setOnClickListener(v -> {
+                if (opt == StepService.savedRouteMinSteps(this)) {
+                    toast("حداقل مسیر همین حالا «"
+                            + Route.minSaveLabelFa(opt) + "» است");
+                    return;
+                }
+                StepService.saveRouteMinSteps(this, opt);
+                toast("حداقل مسیر برای ذخیره نقشه: «"
+                        + Route.minSaveLabelFa(opt) + "» شد ✅");
+                rerenderPreservingScroll();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(3), dp(4), dp(3), dp(4));
+            minRow.addView(b, lp);
+        }
+        routeCard.addView(minRow);
+        routeCard.addView(caption("مسیر کوتاه‌تر از این اندازه در تاریخچه ذخیره "
+                + "نمی‌شود تا نقشه‌های ریز و بی‌فایده جمع نشوند؛ مثلاً روی "
+                + "«۱۰۰ قدم» مسیر کمتر از ۱۰۰ قدم یا ۵۰ متر ذخیره نمی‌شود و "
+                + "برنامه همان لحظه می‌گوید «مسیر خیلی کوتاه بود و ذخیره نشد». "
+                + "«خاموش» یعنی هر مسیری ذخیره شود. مسیرهای قبلی دست نمی‌خورند."));
         if (routeOn) {
             routeCard.addView(tv(Route.guidanceFa(mapState()), 13, TEAL_DARK, true));
             Button liveMap = bigButton("🗺️ دیدن نقشه مسیر زنده", TEAL);
@@ -2822,7 +2851,7 @@ public class MainActivity extends Activity {
             TextView h = tv(head, 16, TEAL_DARK, true);
             h.setPadding(0, dp(14), 0, dp(2));
             box.addView(h);
-            // v0.1.45 owner request: changelog text hidden, hash only.
+            // v0.1.48: readable changelog notes, not hashed.
             box.addView(tv(e.displayNotes(), 13, TEAL_DARK, false));
         }
         sv.addView(box);

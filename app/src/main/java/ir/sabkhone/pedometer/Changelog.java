@@ -38,11 +38,12 @@ public final class Changelog {
             if (v.startsWith("v") || v.startsWith("V")) v = v.substring(1);
             return "نسخه " + Fa.digits(v);
         }
-        /** Display notes (v0.1.45, owner request): readable changelog
-         *  text is hidden; only a short hash code of the notes shows,
-         *  so the log means nothing to anyone else. Version/date stay. */
+        /** Display notes: readable Persian changelog text (v0.1.48 —
+         *  owner reversed the v0.1.45 hash-only display: show this
+         *  version's changes readable, do not hash them). */
         public String displayNotes() {
-            return "🔒 " + hashCode12(tag + "\n" + notes);
+            return notes == null || notes.trim().isEmpty()
+                    ? "تغییرات این نسخه نوشته نشده است." : notes.trim();
         }
         /** ISO date -> Persian digits yyyy/mm/dd, or empty. */
         public String dateFa() {

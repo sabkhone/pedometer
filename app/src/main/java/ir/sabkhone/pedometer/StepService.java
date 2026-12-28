@@ -280,6 +280,19 @@ public class StepService extends Service implements SensorEventListener {
                 .getBoolean("route_recording", false);
     }
 
+    /** «حداقل مسیر برای ذخیره نقشه» (0/50/100/200 قدم, default 100). */
+    public static int savedRouteMinSteps(Context ctx) {
+        return Route.normalizeMinSaveSteps(
+                ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .getInt("route_min_steps", Route.DEFAULT_MIN_SAVE_STEPS));
+    }
+
+    public static void saveRouteMinSteps(Context ctx, int minSteps) {
+        ctx.getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                .putInt("route_min_steps",
+                        Route.normalizeMinSaveSteps(minSteps)).apply();
+    }
+
     /** Location services on at all (GPS or network provider)? */
     public static boolean gpsOn(Context ctx) {
         try {
@@ -1209,7 +1222,7 @@ public class StepService extends Service implements SensorEventListener {
             locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
             if (locationManager == null) return;
             int recovered = Db.get(this).recoverStaleRoutes(
-                    System.currentTimeMillis());
+                    System.currentTimeMillis(), savedRouteMinSteps(this));
             if (recovered > 0)
                 Diagnostics.log(this, "مسیر ناتمام قبلی به تاریخچه برگشت ("
                         + recovered + " مسیر)");
@@ -1289,12 +1302,24 @@ public class StepService extends Service implements SensorEventListener {
         activeRouteId = -1;
         if (routeId > 0) {
             java.util.List<Route.Point> pts = Db.get(this).routePoints(routeId);
-            if (pts.size() >= 2) {
+            long routeSteps = Math.max(0, todaySteps - routeStartSteps);
+            double routeDistM = Route.distanceM(pts);
+            int minSteps = savedRouteMinSteps(this);
+            if (Route.shouldSaveRoute(routeSteps, routeDistM, pts.size(), minSteps)) {
                 Db.get(this).finishRoute(routeId, System.currentTimeMillis(),
-                        Math.max(0, todaySteps - routeStartSteps), Route.distanceM(pts));
+                        routeSteps, routeDistM);
                 Diagnostics.log(this, "مسیر ذخیره شد: " + pts.size()
-                        + " نقطه، " + Math.round(Route.distanceM(pts)) + " متر؛ "
+                        + " نقطه، " + Math.round(routeDistM) + " متر؛ "
                         + "از تاریخچه روی نقشه دیده می‌شود");
+            } else if (pts.size() >= 2) {
+                // v0.1.48: under 100 steps or 50 m — not saved as a map.
+                Db.get(this).deleteRoute(routeId);
+                Diagnostics.log(this, Route.TOO_SHORT_FA + " (" + routeSteps
+                        + " قدم، " + Math.round(routeDistM) + " متر؛ "
+                        + "برای ذخیره دست‌کم " + Route.minSaveLabelFa(minSteps)
+                        + " و " + Math.round(Route.minSaveDistanceM(minSteps))
+                        + " متر لازم است)");
+                toastFa(Route.TOO_SHORT_FA);
             } else {
                 Db.get(this).deleteRoute(routeId); // too short to be a route
                 Diagnostics.log(this, "مسیر ذخیره نشد؛ فقط " + pts.size()

@@ -15,7 +15,7 @@ public final class UpdateChecker {
     // ====== تنظیم مخزن به‌روزرسانی (تنها جای تغییر) ======
     public static final String GITHUB_OWNER = "sabkhone";
     public static final String GITHUB_REPO = "pedometer";
-    public static final String CURRENT_VERSION = "0.1.47";
+    public static final String CURRENT_VERSION = "0.1.48";
     public static final String GITHUB_PROFILE_URL = "https://github.com/sabkhone";
     // =====================================================
 
@@ -140,10 +140,9 @@ public final class UpdateChecker {
         StringBuilder sb = new StringBuilder();
         sb.append("مستقیم به تازه‌ترین نسخه می‌روی؛ لازم نیست نسخه‌های "
                 + "میانی را یکی‌یکی نصب کنی.");
-        // v0.1.45 owner request: changelog text hidden, hash code only.
+        // v0.1.48: readable changelog in the offer, not hashed.
         if (rel != null && rel.notes != null && !rel.notes.trim().isEmpty())
-            sb.append("\n\n🔒 ").append(Changelog.hashCode12(
-                    rel.tag + "\n" + Changelog.cleanNotes(rel.notes)));
+            sb.append("\n\n").append(Changelog.cleanNotes(rel.notes));
         return sb.toString();
     }
 

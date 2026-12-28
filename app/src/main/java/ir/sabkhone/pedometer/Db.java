@@ -286,7 +286,7 @@ public final class Db extends SQLiteOpenHelper {
      *  with enough points (distance real, steps unknown = 0), delete
      *  the rest. Called before a new route starts. Returns how many
      *  were recovered into history. */
-    public synchronized int recoverStaleRoutes(long nowMs) {
+    public synchronized int recoverStaleRoutes(long nowMs, int minSteps) {
         java.util.List<Long> stale = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT id FROM routes WHERE endMs=0", null);
@@ -295,7 +295,8 @@ public final class Db extends SQLiteOpenHelper {
         int recovered = 0;
         for (long id : stale) {
             java.util.List<Route.Point> pts = routePoints(id);
-            if (pts.size() >= 2) {
+            // steps unknown for a recovered route (-1): distance gate only
+            if (Route.shouldSaveRoute(-1, Route.distanceM(pts), pts.size(), minSteps)) {
                 finishRoute(id, pts.get(pts.size() - 1).tsMs, 0,
                         Route.distanceM(pts));
                 recovered++;

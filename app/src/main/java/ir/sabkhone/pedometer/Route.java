@@ -104,6 +104,55 @@ public final class Route {
         return s;
     }
 
+    /** Minimum for a finished route to be saved as a map (v0.1.48,
+     *  owner-approved): shorter walks are noise in history. Existing
+     *  saved routes are never touched by this gate. */
+    public static final long MIN_SAVE_STEPS = 100;
+    public static final double MIN_SAVE_DISTANCE_M = 50.0;
+
+    /** User-adjustable minimum (settings «حداقل مسیر برای ذخیره
+     *  نقشه»): 0 = off (any route with 2+ points saves), else the
+     *  step minimum; distance minimum scales with it (100 قدم =
+     *  ۵۰ متر, so 50 -> 25 m, 200 -> 100 m). Default 100. */
+    public static final int[] MIN_SAVE_OPTIONS = {0, 50, 100, 200};
+    public static final int DEFAULT_MIN_SAVE_STEPS = 100;
+
+    public static int normalizeMinSaveSteps(int v) {
+        for (int o : MIN_SAVE_OPTIONS) if (o == v) return v;
+        return DEFAULT_MIN_SAVE_STEPS;
+    }
+
+    public static double minSaveDistanceM(int minSteps) {
+        return normalizeMinSaveSteps(minSteps) * (MIN_SAVE_DISTANCE_M / MIN_SAVE_STEPS);
+    }
+
+    public static String minSaveLabelFa(int minSteps) {
+        int v = normalizeMinSaveSteps(minSteps);
+        return v == 0 ? "خاموش" : Fa.num(v) + " قدم";
+    }
+
+    /** Save gate with the user's minimum: at least 2 points, the
+     *  chosen steps AND its scaled distance. steps < 0 means unknown
+     *  (route recovered after a process kill, where the step count
+     *  was never stored) — then only point/distance gates apply, so
+     *  a real recovered walk is kept. */
+    public static boolean shouldSaveRoute(long steps, double distanceM,
+                                          int pointCount, int minSteps) {
+        if (pointCount < 2) return false;
+        int min = normalizeMinSaveSteps(minSteps);
+        if (distanceM < minSaveDistanceM(min)) return false;
+        return steps < 0 || steps >= min;
+    }
+
+    public static boolean shouldSaveRoute(long steps, double distanceM,
+                                          int pointCount) {
+        return shouldSaveRoute(steps, distanceM, pointCount,
+                DEFAULT_MIN_SAVE_STEPS);
+    }
+
+    public static final String TOO_SHORT_FA =
+            "مسیر خیلی کوتاه بود و ذخیره نشد";
+
     public static long durationMs(List<Point> points) {
         if (points.size() < 2) return 0;
         return points.get(points.size() - 1).tsMs - points.get(0).tsMs;
