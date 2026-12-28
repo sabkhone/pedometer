@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.60", UpdateChecker.CURRENT_VERSION.equals("0.1.60"));
+        check("current version 0.1.61", UpdateChecker.CURRENT_VERSION.equals("0.1.61"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -500,7 +500,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.61", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.62", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2198,86 +2198,6 @@ public class TestMain {
                 Movement.routeLineFa(0, 0, 0).isEmpty());
         check("explain thresholds", Movement.explainFa().contains("تخمینی"));
 
-        // --- free player link hub (v0.1.51) ---
-        check("player sources", FreePlayer.SOURCES.length >= 4);
-        boolean allHttps = true;
-        for (FreePlayer.Source src : FreePlayer.SOURCES)
-            if (!src.url.startsWith("https://")) allHttps = false;
-        check("player links https", allHttps);
-        check("player caption honest", FreePlayer.captionFa().contains("لینک")
-                && FreePlayer.captionFa().contains("در برنامه پخش می‌شوند"));
-        check("player header", FreePlayer.headerFa().contains("رایگان"));
-        check("player iran first", FreePlayer.SOURCES[0].url.contains("shenoto.com")
-                && FreePlayer.SOURCES[1].url.contains("aparat.com")
-                && FreePlayer.SOURCES[2].url.contains("namasha.com"));
-        boolean noBlocked = true;
-        for (FreePlayer.Source src : FreePlayer.SOURCES)
-            if (src.url.contains("radiofarda") || src.url.contains("spotify")
-                    || src.url.contains("youtube")) noBlocked = false;
-        check("player no blocked sources", noBlocked);
-        check("player caption iran", FreePlayer.captionFa().contains("ایرانی اول"));
-        // audiobook section (v0.1.53): Iranian legal first, paid labelled
-        check("audiobook sources", FreePlayer.AUDIOBOOK_SOURCES.length >= 5);
-        check("audiobook iran first",
-                FreePlayer.AUDIOBOOK_SOURCES[0].url.contains("shenoto.com")
-                && FreePlayer.AUDIOBOOK_SOURCES[1].url.contains("taaghche.com")
-                && FreePlayer.AUDIOBOOK_SOURCES[2].url.contains("iranseda.ir"));
-        boolean abHttps = true, paidLabelled = true, librivoxLabelled = false;
-        for (FreePlayer.Source src : FreePlayer.AUDIOBOOK_SOURCES) {
-            if (!src.url.startsWith("https://")) abHttps = false;
-            if ((src.url.contains("fidibo") || src.url.contains("navaar"))
-                    && !src.descFa.contains("پولی")) paidLabelled = false;
-            if (src.url.contains("librivox")
-                    && src.descFa.contains("ممکن است")) librivoxLabelled = true;
-        }
-        check("audiobook links https", abHttps);
-        check("audiobook paid labelled honest", paidLabelled);
-        check("audiobook librivox labelled", librivoxLabelled);
-        check("audiobook header", FreePlayer.audiobookHeaderFa().contains("کتاب صوتی"));
-
-        // --- in-app podcast player (v0.1.55) ---
-        check("podcast feeds persian", Podcast.FEEDS.length >= 4
-                && Podcast.FEEDS[0].labelFa.contains("چنل‌بی"));
-        boolean feedsHttps = true;
-        for (Podcast.Feed pf : Podcast.FEEDS)
-            if (!pf.feedUrl.startsWith("https://")) feedsHttps = false;
-        check("podcast feeds https", feedsHttps);
-        String rss = "<rss><channel><title>چنل‌بی</title>"
-                + "<item><title><![CDATA[قسمت یک &amp; دو]]></title>"
-                + "<enclosure url=\"https://example.com/a.mp3?x=1&amp;y=2\" "
-                + "length=\"10\" type=\"audio/mpeg\"/></item>"
-                + "<item><title>بدون صدا</title></item>"
-                + "<item><title>قسمت سه</title>"
-                + "<enclosure url=\"https://example.com/b.mp3\"/></item>"
-                + "</channel></rss>";
-        java.util.List<Podcast.Episode> eps = Podcast.parseEpisodes(rss, 10);
-        check("podcast parse episodes", eps.size() == 2
-                && eps.get(0).title.contains("قسمت یک")
-                && eps.get(0).audioUrl.equals(
-                        "https://example.com/a.mp3?x=1&y=2")
-                && eps.get(1).audioUrl.endsWith("b.mp3"));
-        check("podcast parse max", Podcast.parseEpisodes(rss, 1).size() == 1);
-        check("podcast parse empty", Podcast.parseEpisodes(null, 10).isEmpty()
-                && Podcast.parseEpisodes("<rss/>", 10).isEmpty());
-        check("podcast time fa", Podcast.timeFa(0).equals("۰:۰۰")
-                && Podcast.timeFa(65_000).equals("۱:۰۵")
-                && Podcast.timeFa(3_725_000).equals("۱:۰۲:۰۵"));
-        check("podcast caption honest",
-                Podcast.playerCaptionFa().contains("داخل")
-                || Podcast.playerCaptionFa().contains("همین‌جا"));
-        check("podcast fail honest",
-                Podcast.feedFailFa().contains("باز نشد"));
-        // widget playback controls (v0.1.57)
-        check("widget player hidden when idle",
-                !Podcast.widgetRowVisible("") && !Podcast.widgetRowVisible(null)
-                && !Podcast.widgetRowVisible("  "));
-        check("widget player shown with episode",
-                Podcast.widgetRowVisible("قسمت یک"));
-        check("widget player title/icon",
-                Podcast.widgetTitleFa("قسمت یک", true).startsWith("🎧")
-                && Podcast.widgetToggleFa(true).equals("⏸")
-                && Podcast.widgetToggleFa(false).equals("▶️"));
-
         // --- map frame visible (v0.1.56): owner «کادر نقشه‌ها چی شد؟»
         check("map frame thick enough", Themes.MAP_FRAME_DP >= 3);
         check("map frame rounded", Themes.MAP_CORNER_DP >= 16);
@@ -2392,7 +2312,7 @@ public class TestMain {
         }
 
 
-        // --- v0.1.59: shake filter, podcast nested scroll, route
+        // --- v0.1.59: shake filter, route
         //     keep-open across idle, floating Google G ---
         {
             // shaking the phone (fast regular 4 Hz) is not walking
@@ -2450,16 +2370,6 @@ public class TestMain {
                         java.nio.file.Paths.get("app/src/main/java/ir/"
                         + "sabkhone/pedometer/MainActivity.java")),
                         java.nio.charset.StandardCharsets.UTF_8);
-                check("podcast nested scroll wins touch",
-                        main59.contains("NestedScrollBox")
-                        && main59.contains("requestDisallowInterceptTouchEvent(true)")
-                        && main59.contains("podcastBoxScrollY"));
-                check("podcast controls refresh in place",
-                        main59.contains("refreshPodcastControls()"));
-                check("drawn play pause stop icons",
-                        main59.contains("PlayPauseView")
-                        && main59.contains("StopView")
-                        && main59.contains("drawPath(tri, paint)"));
                 check("floating google G wired",
                         main59.contains("GoogleGView")
                         && main59.contains("googleFab.setAlpha(0.28f)")
@@ -2491,57 +2401,55 @@ public class TestMain {
             }
         }
 
-        // --- v0.1.60: podcast/music tiles + episode popup ---
-// episode description subtitle + clear close (v0.1.60)
-        String rssDesc = "<rss><channel>"
-                + "<item><title>قسمت موضوع‌دار</title>"
-                + "<itunes:subtitle><![CDATA[موضوع این قسمت &amp; ادامه]]></itunes:subtitle>"
-                + "<enclosure url=\"https://example.com/c.mp3\"/></item>"
-                + "<item><title>قسمت دوم</title>"
-                + "<description>&lt;p&gt;توضیح &lt;b&gt;HTML&lt;/b&gt; قسمت&lt;/p&gt;</description>"
-                + "<enclosure url=\"https://example.com/d.mp3\"/></item>"
-                + "<item><title>بدون توضیح</title>"
-                + "<enclosure url=\"https://example.com/e.mp3\"/></item>"
-                + "</channel></rss>";
-        java.util.List<Podcast.Episode> epsDesc =
-                Podcast.parseEpisodes(rssDesc, 10);
-        check("episode subtitle parsed", epsDesc.size() == 3
-                && epsDesc.get(0).descFa.contains("موضوع این قسمت"));
-        check("episode description html stripped",
-                epsDesc.get(1).descFa.contains("توضیح")
-                && !epsDesc.get(1).descFa.contains("<"));
-        check("episode no description stays empty",
-                epsDesc.get(2).descFa.isEmpty());
-        check("podcast caption mentions tile popup",
-                Podcast.playerCaptionFa().contains("کاشی")
-                && Podcast.playerCaptionFa().contains("پنجره"));
-        check("player caption mentions tiles",
-                FreePlayer.captionFa().contains("کاشی"));
+        // --- v0.1.61: podcast/music player removed entirely ---
+        // Owner: the section kept sending him to external sites, so
+        // the card, tiles, episode popup, external service links and
+        // widget playback row are gone; counting/widgets stay.
+        check("privacy no podcast/music section",
+                !Privacy.fullTextFa().contains("پادکست")
+                && !Privacy.fullTextFa().contains("موسیقی و پادکست"));
         try {
-            String main60 = new String(java.nio.file.Files.readAllBytes(
+            String main61 = new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get("app/src/main/java/ir/"
                     + "sabkhone/pedometer/MainActivity.java")),
                     java.nio.charset.StandardCharsets.UTF_8);
-            check("tile grid two columns",
-                    main60.contains("addTileGrid(card, tiles)")
-                    && main60.contains("tileView(feed.labelFa")
-                    && main60.contains("tileView(src.labelFa"));
-            check("podcast tile opens episode popup",
-                    main60.contains("podcastDialog = new AlertDialog.Builder(this)")
-                    && main60.contains("podcastDialogList")
-                    && main60.contains("scroll.addView(podcastDialogList)"));
-            check("episode tap plays and closes popup",
-                    main60.contains("podcastDialog.dismiss()")
-                    && main60.contains("playPodcast(ep)"));
-            check("popup clear close button",
-                    main60.contains("✖ بستن پنجره"));
-            check("episode subtitle under title",
-                    main60.contains("ep.descFa")
-                    && main60.contains("epText.addView(epDesc)"));
-            check("no inline episode list on card",
-                    !main60.contains("if (podcastOpenFeed == feed) {\n                if (podcastLoading)"));
+            String widget61 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/WidgetCard.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String manifest61 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/AndroidManifest.xml")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String layout61 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/res/layout/widget_pedometer_large.xml")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("home player card removed",
+                    !main61.contains("addFreePlayerCard")
+                    && !main61.contains("FreePlayer")
+                    && !main61.contains("Podcast"));
+            check("episode popup removed",
+                    !main61.contains("podcastDialog")
+                    && !main61.contains("playPodcast"));
+            check("widget playback row removed",
+                    !widget61.contains("widget_player")
+                    && !layout61.contains("widget_player"));
+            check("podcast receiver removed from manifest",
+                    !manifest61.contains("PodcastWidgetReceiver"));
+            check("player source files removed",
+                    !java.nio.file.Files.exists(java.nio.file.Paths.get(
+                        "app/src/main/java/ir/sabkhone/pedometer/Podcast.java"))
+                    && !java.nio.file.Files.exists(java.nio.file.Paths.get(
+                        "app/src/main/java/ir/sabkhone/pedometer/FreePlayer.java"))
+                    && !java.nio.file.Files.exists(java.nio.file.Paths.get(
+                        "app/src/main/java/ir/sabkhone/pedometer/"
+                        + "PodcastWidgetReceiver.java")));
+            check("version 0.1.61 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.61\"")
+                    && manifest61.contains("android:versionCode=\"62\""));
         } catch (Exception e) {
-            check("v0.1.60 source guards", false);
+            check("v0.1.61 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

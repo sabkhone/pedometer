@@ -78,12 +78,8 @@ final class WidgetCard {
         int actKind = Movement.classify(StepService.liveCadenceSpm(), 0);
         String actIcon = actKind == Movement.UNKNOWN
                 ? "🚶" : Movement.iconFa(actKind);
-        String nowTitle = prefs.getString(Podcast.PREF_NOW_TITLE, "");
-        boolean nowPlaying = prefs.getBoolean(Podcast.PREF_NOW_PLAYING, false);
         if (!large) {
-            rv.setTextViewText(R.id.widget_label,
-                    (Podcast.widgetRowVisible(nowTitle) && nowPlaying
-                            ? "🎧 " : "") + actIcon + " قدم‌ها");
+            rv.setTextViewText(R.id.widget_label, actIcon + " قدم‌ها");
             rv.setProgressBar(R.id.widget_progress, 1000,
                     WidgetSync.progressPermille(steps, goal), false);
             rv.setTextViewTextSize(R.id.widget_steps,
@@ -174,30 +170,6 @@ final class WidgetCard {
             rv.setTextViewTextSize(R.id.widget_reset,
                     TypedValue.COMPLEX_UNIT_DIP,
                     FontSize.widgetTextDp(10f, fontId));
-            // playback controls (v0.1.57): episode title + play/pause,
-            // only while an episode is loaded in the in-app player
-            boolean showPlayer = Podcast.widgetRowVisible(nowTitle);
-            rv.setViewVisibility(R.id.widget_player_row, showPlayer
-                    ? android.view.View.VISIBLE : android.view.View.GONE);
-            if (showPlayer) {
-                rv.setTextViewText(R.id.widget_player_title,
-                        Podcast.widgetTitleFa(nowTitle, nowPlaying));
-                rv.setTextColor(R.id.widget_player_title, theme.muted);
-                rv.setTextViewTextSize(R.id.widget_player_title,
-                        TypedValue.COMPLEX_UNIT_DIP,
-                        FontSize.widgetTextDp(10f, fontId));
-                rv.setTextViewText(R.id.widget_player_toggle,
-                        Podcast.widgetToggleFa(nowPlaying));
-                rv.setInt(R.id.widget_player_toggle, "setBackgroundResource",
-                        dark ? R.drawable.widget_reset_bg_dark
-                                : R.drawable.widget_reset_bg_light);
-                Intent toggle = new Intent(ctx, PodcastWidgetReceiver.class)
-                        .setAction(Podcast.ACTION_WIDGET_TOGGLE);
-                rv.setOnClickPendingIntent(R.id.widget_player_toggle,
-                        PendingIntent.getBroadcast(ctx, 2000 + id, toggle,
-                                PendingIntent.FLAG_UPDATE_CURRENT
-                                        | PendingIntent.FLAG_IMMUTABLE));
-            }
         }
 
         Intent open = new Intent(ctx, MainActivity.class);
