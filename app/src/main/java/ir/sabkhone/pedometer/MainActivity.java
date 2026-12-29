@@ -1765,8 +1765,28 @@ public class MainActivity extends Activity {
             cv.drawRoundRect(visual, 48, 48, p);
             int iw = (int) visual.width() - 80;
             int ih = (int) visual.height() - 60;
-            float[][] xy = Route.thumbnailPoints(pts, iw, ih, 30);
+            // Same Mercator viewport as the map (v0.1.65): cached OSM
+            // tiles under the route at true scale; no network here,
+            // schematic only when no tile is cached yet.
+            Route.MapViewport vp = Route.fitViewport(pts, iw, ih);
             float ox = visual.left + 40, oy = visual.top + 30;
+            int[] tr = Route.tileRange(vp, iw, ih);
+            boolean anyTile = false;
+            for (int tx = tr[1]; tx <= tr[3]; tx++)
+                for (int ty = tr[2]; ty <= tr[4]; ty++) {
+                    android.graphics.Bitmap tb =
+                            MapTiles.cached(this, tr[0], tx, ty);
+                    if (tb == null) continue;
+                    anyTile = true;
+                    float[] r = Route.tileRect(vp, tr[0], tx, ty, iw, ih);
+                    cv.drawBitmap(tb, null, new android.graphics.RectF(
+                            ox + r[0], oy + r[1],
+                            ox + r[0] + r[2] + 1, oy + r[1] + r[2] + 1), p);
+                }
+            float[][] xy = new float[pts.size()][2];
+            for (int i = 0; i < pts.size(); i++)
+                xy[i] = Route.project(vp, pts.get(i).lat, pts.get(i).lon,
+                        iw, ih);
             p.setStyle(android.graphics.Paint.Style.STROKE);
             p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
             p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
@@ -1797,6 +1817,30 @@ public class MainActivity extends Activity {
                 p.setColor(Color.parseColor("#D64550"));
                 cv.drawCircle(xy[xy.length - 1][0] + ox,
                         xy[xy.length - 1][1] + oy, 18f, p);
+            }
+            // scale bar + tile attribution on the card (v0.1.65)
+            {
+                double[] bar = Route.scaleBar(vp.zoom,
+                        pts.get(pts.size() / 2).lat, 220);
+                float bx = ox + 16, by = oy + ih - 18;
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                p.setColor(Color.argb(200, 255, 255, 255));
+                cv.drawRect(bx - 10, by - 46, bx + (float) bar[1] + 10,
+                        by + 14, p);
+                p.setColor(Color.parseColor("#333333"));
+                p.setStrokeWidth(6f);
+                cv.drawLine(bx, by, bx + (float) bar[1], by, p);
+                p.setTextSize(30);
+                p.setTextAlign(android.graphics.Paint.Align.CENTER);
+                cv.drawText(Route.scaleLabelFa(bar[0]),
+                        bx + (float) bar[1] / 2, by - 14, p);
+                if (anyTile) {
+                    p.setTextSize(24);
+                    p.setTextAlign(android.graphics.Paint.Align.RIGHT);
+                    cv.drawText("© OpenStreetMap contributors",
+                            ox + iw - 10, oy + ih - 12, p);
+                }
+                p.setTextAlign(android.graphics.Paint.Align.CENTER);
             }
             if (layout == Route.ShareCardLayout.MAP_TOP
                     && shareCardPhoto != null)

@@ -1319,7 +1319,8 @@ public class StepService extends Service implements SensorEventListener {
             @Override public void onLocationChanged(Location loc) {
                 Route.Point pt = new Route.Point(loc.getLatitude(), loc.getLongitude(),
                         loc.getTime(), loc.hasAccuracy() ? loc.getAccuracy() : 999);
-                if (routeId > 0 && Route.accept(lastRoutePoint, pt)) {
+                if (routeId > 0 && Route.acceptFrom(lastRoutePoint, pt,
+                        loc.getProvider())) {
                     Db.get(StepService.this).addRoutePoint(routeId, pt);
                     if (lastRoutePoint == null)
                         Diagnostics.log(StepService.this,
@@ -1416,14 +1417,17 @@ public class StepService extends Service implements SensorEventListener {
             }
             routeRecordingActive = true;
             Diagnostics.log(this, "ثبت مسیر روی نقشه شروع شد");
-            // Seed with a recent last-known fix so the live map shows
-            // the current position immediately instead of blank.
-            for (String provider : new String[]{LocationManager.GPS_PROVIDER,
-                    LocationManager.NETWORK_PROVIDER}) {
+            // Seed with a FRESH, tight GPS fix only (v0.1.65): a
+            // stale/coarse last-known point (home cell tower, up to
+            // 10 min old) anchored saved routes to the house while
+            // the walk happened elsewhere. No seed is better than a
+            // wrong start point; the first real fix starts the map.
+            for (String provider : new String[]{LocationManager.GPS_PROVIDER}) {
                 try {
                     Location last = locationManager.getLastKnownLocation(provider);
-                    if (last != null
-                            && System.currentTimeMillis() - last.getTime() < 600000) {
+                    if (last != null && last.hasAccuracy()
+                            && last.getAccuracy() <= 50
+                            && System.currentTimeMillis() - last.getTime() < 120000) {
                         locationListener.onLocationChanged(last);
                         if (routePointCount > 0) break;
                     }
@@ -1450,8 +1454,11 @@ public class StepService extends Service implements SensorEventListener {
             long routeSteps = Math.max(0, routeStepsCount);
             double routeDistM = Route.distanceM(pts);
             int minSteps = savedRouteMinSteps(this);
+            double[] spanM = Route.boundsSpanM(pts);
             String facts = routeSteps + " قدم، " + pts.size() + " نقطه، "
-                    + Math.round(routeDistM) + " متر";
+                    + Math.round(routeDistM) + " متر، گستره نقشه "
+                    + Math.round(spanM[0]) + "×" + Math.round(spanM[1])
+                    + " متر";
             if (Route.shouldSaveRoute(routeSteps, routeDistM, pts.size(), minSteps)) {
                 Db.get(this).finishRoute(routeId, System.currentTimeMillis(),
                         routeSteps, routeDistM);

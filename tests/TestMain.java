@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.64", UpdateChecker.CURRENT_VERSION.equals("0.1.64"));
+        check("current version 0.1.65", UpdateChecker.CURRENT_VERSION.equals("0.1.65"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.65", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.66", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2138,8 +2138,9 @@ public class TestMain {
                 mpInside = false;
         }
         check("map fit triangle inside viewport", mpInside);
-        check("map fit triangle fills viewport (not a speck)",
-                (maxX - minX) > 450 || (maxY - minY) > 550);
+        check("map fit triangle visible but true scale (v0.1.65)",
+                (maxX - minX) > 80 && (maxX - minX) < 450
+                && (maxY - minY) < 550);
         check("map fit zoom beyond old 17 cap for short route",
                 Route.fitZoomFloat(tri47, 900, 1100) > 17f);
         float[][] mpWide = Route.mapFitPoints(wide, 900, 1100);
@@ -2167,7 +2168,7 @@ public class TestMain {
                             && main47.contains("ACTION_IMAGE_CAPTURE"));
             check("map draws segments with fractional fit",
                     map47.contains("drawLine")
-                            && map47.contains("fitZoomFloat")
+                            && map47.contains("fitViewport")
                             && !map47.contains("drawPath"));
             String smallW = new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get(
@@ -2468,9 +2469,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.64 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.64\"")
-                    && manifest61.contains("android:versionCode=\"65\""));
+            check("version 0.1.65 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.65\"")
+                    && manifest61.contains("android:versionCode=\"66\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2575,6 +2576,135 @@ public class TestMain {
                     && svc64.contains("در حال وصل شدن دوباره"));
         } catch (Exception e) {
             check("v0.1.64 source guards", false);
+        }
+
+        // --- v0.1.65: map scale/place truth (owner: «کارت نقشه‌ها
+        // شکل رو میکشه ولی نه روی نقشه مسیری که رفته… انگار تو خونه
+        // دور خودم گشتم») — one Mercator viewport for tiles+route,
+        // bounds center (never current location), min-span floor,
+        // zoom cap, scale bar; thumbnail/share get real tiles. ---
+        // synthetic Tehran rectangle ~500 m (E-W) x ~300 m (N-S)
+        double mLat = 1.0 / 111320.0;
+        double mLon = 1.0 / (111320.0 * Math.cos(Math.toRadians(35.7)));
+        java.util.List<Route.Point> rect = java.util.Arrays.asList(
+                new Route.Point(35.7, 51.4, 0, 5),
+                new Route.Point(35.7, 51.4 + 500 * mLon, 60000, 5),
+                new Route.Point(35.7 + 300 * mLat, 51.4 + 500 * mLon, 120000, 5),
+                new Route.Point(35.7 + 300 * mLat, 51.4, 180000, 5));
+        double[] span65 = Route.boundsSpanM(rect);
+        near("rect span width 500m", span65[0], 500, 5);
+        near("rect span height 300m", span65[1], 300, 5);
+        Route.MapViewport vp65 = Route.fitViewport(rect, 900, 1100);
+        double[] center65 = Route.unproject(vp65, 450, 550, 900, 1100);
+        near("viewport center lat = bounds center", center65[0],
+                35.7 + 150 * mLat, 1e-6);
+        near("viewport center lon = bounds center", center65[1],
+                51.4 + 250 * mLon, 1e-6);
+        float[][] rp65 = Route.mapFitPoints(rect, 900, 1100);
+        boolean rectInside = true;
+        for (float[] xy : rp65)
+            if (xy[0] < 0 || xy[0] > 900 || xy[1] < 0 || xy[1] > 1100)
+                rectInside = false;
+        check("rect corners inside frame", rectInside);
+        double pxEW = Math.abs(rp65[1][0] - rp65[0][0]);
+        double pxNS = Math.abs(rp65[3][1] - rp65[0][1]);
+        near("px per meter E-W matches mpp", pxEW * Route.metersPerPixel(
+                vp65.zoom, 35.7), 500, 15);
+        near("px per meter N-S matches mpp", pxNS * Route.metersPerPixel(
+                vp65.zoom, 35.7), 300, 15);
+        check("rect fills most of tighter axis",
+                pxEW > 0.6 * 900 && pxEW <= 0.85 * 900);
+        // tile range covers the route bounds at tile zoom
+        int[] tr65 = Route.tileRange(vp65, 900, 1100);
+        int across65 = 1 << tr65[0];
+        int needTx0 = (int) (Route.lonToWorldX(51.4, 0) / 256.0 * across65);
+        int needTx1 = (int) (Route.lonToWorldX(51.4 + 500 * mLon, 0)
+                / 256.0 * across65);
+        int needTy0 = (int) (Route.latToWorldY(35.7 + 300 * mLat, 0)
+                / 256.0 * across65);
+        int needTy1 = (int) (Route.latToWorldY(35.7, 0) / 256.0 * across65);
+        check("tile range covers route bounds",
+                tr65[1] <= needTx0 && tr65[3] >= needTx1
+                && tr65[2] <= needTy0 && tr65[4] >= needTy1);
+        // a route point projects inside its own tile rect (registered)
+        float[] tileR = Route.tileRect(vp65, tr65[0], needTx0, needTy1,
+                900, 1100);
+        check("start point inside its tile rect",
+                rp65[0][0] >= tileR[0] - 1
+                && rp65[0][0] <= tileR[0] + tileR[2] + 1
+                && rp65[0][1] >= tileR[1] - 1
+                && rp65[0][1] <= tileR[1] + tileR[2] + 1);
+        // tiny jitter route: honest scale, never house-filling
+        java.util.List<Route.Point> jitter = java.util.Arrays.asList(
+                new Route.Point(35.7, 51.4, 0, 40),
+                new Route.Point(35.7 + 25 * mLat, 51.4 + 20 * mLon, 60000, 60),
+                new Route.Point(35.7 + 5 * mLat, 51.4 + 30 * mLon, 120000, 55));
+        Route.MapViewport vpJ = Route.fitViewport(jitter, 900, 1100);
+        check("jitter zoom capped", vpJ.zoom <= Route.MAX_FIT_ZOOM);
+        float[][] jp = Route.mapFitPoints(jitter, 900, 1100);
+        float jMinX = 1e9f, jMaxX = -1e9f;
+        for (float[] xy : jp) {
+            jMinX = Math.min(jMinX, xy[0]); jMaxX = Math.max(jMaxX, xy[0]);
+        }
+        check("jitter route does not fill frame",
+                (jMaxX - jMinX) < 0.4 * 900);
+        // thumbnail uses the same viewport (same px span ratio)
+        float[][] th65 = Route.thumbnailPoints(rect, 900, 1100, 14);
+        near("thumbnail = map projection", th65[1][0] - th65[0][0], pxEW, 1);
+        // scale bar: round meters, px consistent with mpp
+        double[] bar65 = Route.scaleBar(vp65.zoom, 35.7, 220);
+        near("scale bar px*mpp = meters",
+                bar65[1] * Route.metersPerPixel(vp65.zoom, 35.7),
+                bar65[0], 1);
+        check("scale label fa", Route.scaleLabelFa(100).contains("متر")
+                && Route.scaleLabelFa(2000).contains("کیلومتر"));
+        // network fixes looser than 50 m never enter the route;
+        // GPS keeps the relaxed cap so real walks are not starved
+        check("network coarse point rejected",
+                !Route.acceptFrom(rp0,
+                        new Route.Point(35.701, 51.4, 1060000, 80),
+                        "network"));
+        check("network tight point accepted",
+                Route.acceptFrom(rp0,
+                        new Route.Point(35.701, 51.4, 1060000, 30),
+                        "network"));
+        check("gps weak point still accepted",
+                Route.acceptFrom(rp0,
+                        new Route.Point(35.701, 51.4, 1060000, 80), "gps"));
+        try {
+            String thumb65 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/RouteThumbView.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String map65 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/RouteMapView.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String main65 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String svc65 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/StepService.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("thumbnail draws real tiles + scale bar",
+                    thumb65.contains("MapTiles.tile")
+                    && thumb65.contains("Route.fitViewport")
+                    && thumb65.contains("Route.scaleBar"));
+            check("full map tiles+route one viewport + scale bar",
+                    map65.contains("MapTiles.tile")
+                    && map65.contains("Route.tileRange")
+                    && map65.contains("Route.scaleBar"));
+            check("share card cached tiles + scale bar",
+                    main65.contains("MapTiles.cached")
+                    && main65.contains("Route.scaleBar"));
+            check("service provider-aware + tight seed + span log",
+                    svc65.contains("Route.acceptFrom")
+                    && svc65.contains("getAccuracy() <= 50")
+                    && svc65.contains("boundsSpanM"));
+        } catch (Exception e) {
+            check("v0.1.65 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

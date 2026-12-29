@@ -1,6 +1,7 @@
 package ir.sabkhone.pedometer;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -10,14 +11,19 @@ import android.view.View;
 
 import java.util.List;
 
-/** Mini route preview for the history card (v0.1.30): the recorded
- *  polyline drawn locally on canvas from the points themselves —
- *  no map tiles, no network, works offline. Green dot = start,
- *  red dot = end, same as the full map. Tap opens the full map. */
+/** Mini route preview for the history card: the recorded polyline
+ *  over real OpenStreetMap tiles (v0.1.65 — before, the card drew
+ *  the shape on a blank box at any scale: «شکل رو میکشه ولی نه روی
+ *  نقشه»). Same Route.MapViewport projection as the full map, so
+ *  thumbnail and full map agree on place and scale; tiles come
+ *  from the shared MapTiles cache (fetched on demand, then
+ *  offline). Without tiles the route is schematic, never blank.
+ *  Green dot = start, red dot = end. Tap opens the full map. */
 public class RouteThumbView extends View {
     private final List<Route.Point> points;
     private final Themes.Theme theme;
-    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG
+            | Paint.FILTER_BITMAP_FLAG);
 
     public RouteThumbView(Context c, List<Route.Point> points,
                           Themes.Theme theme) {
@@ -73,8 +79,25 @@ public class RouteThumbView extends View {
     }
 
     private void drawRoute(Canvas cv, int w, int h, float d) {
-        int pad = (int) (14 * d);
-        float[][] xy = Route.thumbnailPoints(points, w, h, pad);
+        Route.MapViewport vp = Route.fitViewport(points, w, h);
+        // real map under the shape, same projection as the full map
+        int[] tr = Route.tileRange(vp, w, h);
+        RectF dest = new RectF();
+        boolean anyTile = false;
+        for (int tx = tr[1]; tx <= tr[3]; tx++)
+            for (int ty = tr[2]; ty <= tr[4]; ty++) {
+                Bitmap b = MapTiles.tile(getContext(), tr[0], tx, ty,
+                        () -> post(this::invalidate));
+                if (b == null) continue;
+                anyTile = true;
+                float[] r = Route.tileRect(vp, tr[0], tx, ty, w, h);
+                dest.set(r[0], r[1], r[0] + r[2] + 1, r[1] + r[2] + 1);
+                cv.drawBitmap(b, null, dest, p);
+            }
+        float[][] xy = new float[points.size()][2];
+        for (int i = 0; i < points.size(); i++)
+            xy[i] = Route.project(vp, points.get(i).lat,
+                    points.get(i).lon, w, h);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
@@ -101,6 +124,30 @@ public class RouteThumbView extends View {
         p.setStyle(Paint.Style.FILL);
         dot(cv, xy[0], Color.parseColor("#2E9E5B"));
         dot(cv, xy[xy.length - 1], Color.parseColor("#D64550"));
+        // scale bar + attribution: scale must be readable on the card
+        double midLat = points.get(points.size() / 2).lat;
+        double[] bar = Route.scaleBar(vp.zoom, midLat, 90 * d);
+        float bx = 10 * d, by = h - 10 * d;
+        p.setColor(Color.argb(190, 255, 255, 255));
+        cv.drawRect(bx - 4 * d, by - 16 * d,
+                bx + (float) bar[1] + 4 * d, by + 4 * d, p);
+        p.setColor(Color.parseColor("#333333"));
+        p.setStrokeWidth(2.5f * d);
+        cv.drawLine(bx, by, bx + (float) bar[1], by, p);
+        p.setTextSize(9 * d);
+        p.setTextAlign(Paint.Align.CENTER);
+        cv.drawText(Route.scaleLabelFa(bar[0]),
+                bx + (float) bar[1] / 2, by - 4 * d, p);
+        p.setTextAlign(Paint.Align.LEFT);
+        if (anyTile) {
+            p.setTextSize(8 * d);
+            String attr = "© OpenStreetMap";
+            float tw = p.measureText(attr);
+            p.setColor(Color.argb(170, 255, 255, 255));
+            cv.drawRect(w - tw - 8 * d, h - 13 * d, w, h, p);
+            p.setColor(Color.parseColor("#333333"));
+            cv.drawText(attr, w - tw - 4 * d, h - 4 * d, p);
+        }
     }
 
     private void dot(Canvas cv, float[] xy, int color) {

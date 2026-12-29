@@ -13,16 +13,7 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Route map: OpenStreetMap raster tiles (© OpenStreetMap contributors,
  *  https://www.openstreetmap.org/copyright) fetched on demand for the
@@ -40,8 +31,6 @@ public class RouteMapView extends View {
     private float zoom = -1; // fractional; -1 = fit on next draw
     private double centerNx = 0.5, centerNy = 0.5; // normalized world
     private boolean userMoved = false;
-    private final Map<String, Bitmap> tiles = new HashMap<>();
-    private final Set<String> fetching = new HashSet<>();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final ScaleGestureDetector scaleDetector;
     private final GestureDetector tapDetector;
@@ -193,48 +182,6 @@ public class RouteMapView extends View {
         return super.performClick();
     }
 
-    private File tileFile(int z, int x, int y) {
-        File dir = new File(getContext().getFilesDir(), "tiles/" + z + "/" + x);
-        return new File(dir, y + ".png");
-    }
-
-    private Bitmap tile(int z, int x, int y) {
-        String key = z + "/" + x + "/" + y;
-        if (tiles.containsKey(key)) return tiles.get(key);
-        File f = tileFile(z, x, y);
-        if (f.exists()) {
-            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
-            tiles.put(key, b);
-            return b;
-        }
-        if (!fetching.contains(key)) {
-            fetching.add(key);
-            new Thread(() -> {
-                try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(
-                            "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png")
-                            .openConnection();
-                    c.setConnectTimeout(6000);
-                    c.setReadTimeout(6000);
-                    c.setRequestProperty("User-Agent",
-                            "sabkhone-pedometer/0.1.30 (Android; github.com/sabkhone/pedometer)");
-                    if (c.getResponseCode() == 200) {
-                        f.getParentFile().mkdirs();
-                        try (InputStream in = c.getInputStream();
-                             FileOutputStream out = new FileOutputStream(f)) {
-                            byte[] buf = new byte[8192];
-                            int n;
-                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        }
-                        post(() -> { tiles.remove(key); invalidate(); });
-                    }
-                } catch (Exception ignored) { /* offline: schematic fallback */ }
-                fetching.remove(key);
-            }).start();
-        }
-        return null;
-    }
-
     private float screenX(double lon, int w) {
         double nx = Route.lonToWorldX(lon, 0) / 256.0;
         return (float) ((nx - centerNx) * worldSize(zoom) + w / 2.0);
@@ -272,43 +219,29 @@ public class RouteMapView extends View {
 
     private void drawMap(Canvas cv, int w, int h) {
         if (zoom < 0) {
-            zoom = Route.fitZoomFloat(points, w, h);
-            double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
-            for (Route.Point pt : points) {
-                minLat = Math.min(minLat, pt.lat); maxLat = Math.max(maxLat, pt.lat);
-                minLon = Math.min(minLon, pt.lon); maxLon = Math.max(maxLon, pt.lon);
-            }
-            centerNx = (Route.lonToWorldX(minLon, 0)
-                    + Route.lonToWorldX(maxLon, 0)) / 512.0;
-            centerNy = (Route.latToWorldY(minLat, 0)
-                    + Route.latToWorldY(maxLat, 0)) / 512.0;
+            // Fit to the ROUTE bounds (v0.1.65): center is the bounds
+            // center, never the current location; minimum-span floor
+            // + zoom cap keep scale honest on tiny/jitter routes.
+            Route.MapViewport vp = Route.fitViewport(points, w, h);
+            zoom = vp.zoom;
+            centerNx = vp.centerNx;
+            centerNy = vp.centerNy;
         }
-        double world = worldSize(zoom);
+        Route.MapViewport vp = new Route.MapViewport(centerNx, centerNy, zoom);
 
         // OSM tiles at nearest integer zoom, drawn scaled so fractional
-        // pinch zoom stays smooth and registered with the polyline.
-        int tileZoom = (int) Math.round(Math.max(3f, Math.min(19f, zoom)));
-        int tilesAcross = 1 << tileZoom;
-        double tilePx = world / tilesAcross;
-        int tx0 = Math.max(0, (int) Math.floor(
-                (centerNx - (w / 2.0) / world) * tilesAcross));
-        int ty0 = Math.max(0, (int) Math.floor(
-                (centerNy - (h / 2.0) / world) * tilesAcross));
-        int tx1 = Math.min(tilesAcross - 1, (int) Math.floor(
-                (centerNx + (w / 2.0) / world) * tilesAcross));
-        int ty1 = Math.min(tilesAcross - 1, (int) Math.floor(
-                (centerNy + (h / 2.0) / world) * tilesAcross));
+        // pinch zoom stays smooth. Tiles and polyline project through
+        // the SAME viewport, so the route lands on its own streets.
+        int[] tr = Route.tileRange(vp, w, h);
+        int tileZoom = tr[0];
         RectF dest = new RectF();
-        for (int tx = tx0; tx <= tx1; tx++)
-            for (int ty = ty0; ty <= ty1; ty++) {
-                Bitmap b = tile(tileZoom, tx, ty);
+        for (int tx = tr[1]; tx <= tr[3]; tx++)
+            for (int ty = tr[2]; ty <= tr[4]; ty++) {
+                Bitmap b = MapTiles.tile(getContext(), tileZoom, tx, ty,
+                        () -> post(this::invalidate));
                 if (b == null) continue;
-                float left = (float) ((tx / (double) tilesAcross - centerNx)
-                        * world + w / 2.0);
-                float top = (float) ((ty / (double) tilesAcross - centerNy)
-                        * world + h / 2.0);
-                dest.set(left, top, left + (float) tilePx + 1,
-                        top + (float) tilePx + 1);
+                float[] r = Route.tileRect(vp, tileZoom, tx, ty, w, h);
+                dest.set(r[0], r[1], r[0] + r[2] + 1, r[1] + r[2] + 1);
                 cv.drawBitmap(b, null, dest, p);
             }
 
@@ -366,6 +299,28 @@ public class RouteMapView extends View {
         marker(cv, points.get(0), w, h, Color.parseColor("#2E9E5B"));
         marker(cv, points.get(points.size() - 1), w, h,
                 Color.parseColor("#D64550"));
+
+        // scale bar (v0.1.65): the map scale must be readable, so a
+        // short route never masquerades as a long one
+        {
+            double midLat = points.get(points.size() / 2).lat;
+            double[] bar = Route.scaleBar(zoom, midLat, 220);
+            float bx = w - 24 - (float) bar[1], by = h - 44;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.argb(200, 255, 255, 255));
+            cv.drawRect(bx - 8, by - 34, w - 12, by + 12, p);
+            p.setColor(Color.parseColor("#333333"));
+            p.setStrokeWidth(5f);
+            cv.drawLine(bx, by, bx + (float) bar[1], by, p);
+            cv.drawLine(bx, by - 8, bx, by + 8, p);
+            cv.drawLine(bx + (float) bar[1], by - 8,
+                    bx + (float) bar[1], by + 8, p);
+            p.setTextSize(22f);
+            p.setTextAlign(Paint.Align.CENTER);
+            cv.drawText(Route.scaleLabelFa(bar[0]),
+                    bx + (float) bar[1] / 2, by - 12, p);
+            p.setTextAlign(Paint.Align.LEFT);
+        }
 
         // attribution (required by OSM tile policy)
         p.setColor(Color.argb(200, 255, 255, 255));

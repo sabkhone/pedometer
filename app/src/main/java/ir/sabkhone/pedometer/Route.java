@@ -73,6 +73,12 @@ public final class Route {
     // first point may be rougher still so the map can start.
     public static final double MAX_ACCURACY_M = 100.0;
     public static final double FIRST_POINT_MAX_ACCURACY_M = 150.0;
+    /** Network (cell/Wi-Fi) fixes cluster around home with big error
+     *  circles; accepting them at 100 m made saved routes a jitter
+     *  loop around the house while the owner had walked elsewhere
+     *  (v0.1.65 report: «انگار تو خونه دور خودم گشتم»). Network
+     *  points must be reasonably tight; GPS keeps the relaxed cap. */
+    public static final double NETWORK_MAX_ACCURACY_M = 50.0;
     public static final double MIN_MOVE_M = 2.0;
     public static final double MAX_SPEED_MS = 12.0; // ~43 km/h sanity cap
 
@@ -85,6 +91,16 @@ public final class Route {
                 + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
                 * Math.sin(dLon / 2) * Math.sin(dLon / 2);
         return 2 * r * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+
+    /** Provider-aware accept (v0.1.65): same gates, but a network
+     *  fix looser than NETWORK_MAX_ACCURACY_M never enters the route
+     *  — it is usually the home cell tower, not where he walked. */
+    public static boolean acceptFrom(Point prev, Point cand,
+                                     String provider) {
+        if (cand != null && "network".equals(provider)
+                && cand.accuracyM > NETWORK_MAX_ACCURACY_M) return false;
+        return accept(prev, cand);
     }
 
     /** Accept a candidate point after prev (null prev = first point):
@@ -409,38 +425,20 @@ public final class Route {
         return lines.toArray(new String[0]);
     }
 
-    /** Project route points into a w x h thumbnail box (pure, tested):
-     *  longitude scaled by cos(latitude) so the shape is not stretched,
-     *  aspect preserved, centered, pad px margin. One point = center.
-     *  Drawn locally on canvas — no tiles, no network (v0.1.30). */
+    /** Project route points into a w x h box with the SAME Web-
+     *  Mercator viewport the full map uses (v0.1.65): bounds center,
+     *  true scale, minimum-span floor. The old per-axis normalization
+     *  stretched any shape to fill the box, so a 30 m GPS jitter loop
+     *  around home looked like a 2 km walk — «مقیاس نقشه با مقیاس
+     *  رفته یکی نیست». pad is kept for call-site compatibility; the
+     *  fit itself leaves margin. One point = center. */
     public static float[][] thumbnailPoints(List<Point> points,
             int w, int h, int pad) {
         float[][] out = new float[points.size()][2];
         if (points.isEmpty() || w <= 0 || h <= 0) return out;
-        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
-        for (Point p : points) {
-            minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
-            minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
-        }
-        if (maxLat == minLat && maxLon == minLon) {
-            for (int i = 0; i < points.size(); i++) {
-                out[i][0] = w / 2f; out[i][1] = h / 2f;
-            }
-            return out;
-        }
-        double cosLat = Math.max(0.2,
-                Math.cos(Math.toRadians((minLat + maxLat) / 2)));
-        double spanX = Math.max(1e-9, (maxLon - minLon) * cosLat);
-        double spanY = Math.max(1e-9, maxLat - minLat);
-        double scale = Math.min((w - 2.0 * pad) / spanX,
-                (h - 2.0 * pad) / spanY);
-        double drawnW = spanX * scale, drawnH = spanY * scale;
-        double offX = (w - drawnW) / 2, offY = (h - drawnH) / 2;
-        for (int i = 0; i < points.size(); i++) {
-            Point p = points.get(i);
-            out[i][0] = (float) (offX + (p.lon - minLon) * cosLat * scale);
-            out[i][1] = (float) (offY + (maxLat - p.lat) * scale);
-        }
+        MapViewport vp = fitViewport(points, w, h);
+        for (int i = 0; i < points.size(); i++)
+            out[i] = project(vp, points.get(i).lat, points.get(i).lon, w, h);
         return out;
     }
 
@@ -509,59 +507,171 @@ public final class Route {
         return Math.max(0, Math.min(1, center - dragPx / worldSizePx));
     }
 
-    /** Fractional zoom at which the route bounds fill ~78% of the
-     *  tighter viewport axis (v0.1.47). Integer fitZoom capped at 17
-     *  left a short route (a few dozen meters) as a sub-marker speck
-     *  on the full map — the owner saw only the red end dot, no line,
-     *  while the thumbnail (which always fills its box) was correct.
-     *  Fractional fit up to 19 makes even a tiny triangle fill the
-     *  map like the thumbnail does. */
-    public static float fitZoomFloat(List<Point> points, int w, int h) {
-        if (points.isEmpty() || w <= 0 || h <= 0) return MIN_MAP_ZOOM;
+    // --- one projection for tiles + polyline + markers (v0.1.65) ---
+    /** Owner report: map cards drew the route shape but not over the
+     *  map of where he walked; the map always showed his current
+     *  place and the scale did not match the walk («انگار تو خونه
+     *  دور خودم گشتم»). Causes: the card thumbnail/share image had
+     *  NO map under the shape at all and normalized the shape to
+     *  fill its box at any scale, and the full map fit-zoomed up to
+     *  21 on tiny point spans (GPS jitter / coarse network fixes
+     *  around home), so a few meters filled the screen over the
+     *  house. Fix: ONE Web-Mercator viewport — center = route bounds
+     *  center (never current location for a saved route), zoom fits
+     *  the route bounds with a minimum-span floor and a zoom cap so
+     *  scale stays honest — shared by thumbnail, full map, live map
+     *  and share card, plus a drawn scale bar. */
+    public static final double MIN_FIT_SPAN_M = 100.0;
+    public static final float MAX_FIT_ZOOM = 19f;
+
+    /** Fitted map viewport: normalized world center + fractional
+     *  zoom. Tiles, polyline and markers all project through this. */
+    public static final class MapViewport {
+        public final double centerNx, centerNy;
+        public final float zoom;
+        public MapViewport(double centerNx, double centerNy, float zoom) {
+            this.centerNx = centerNx; this.centerNy = centerNy;
+            this.zoom = zoom;
+        }
+        public double worldSizePx() { return 256.0 * Math.pow(2, zoom); }
+    }
+
+    /** Route bounds {minLat,maxLat,minLon,maxLon}; null when empty. */
+    public static double[] bounds(List<Point> points) {
+        if (points == null || points.isEmpty()) return null;
         double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
         for (Point p : points) {
             minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
             minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
         }
-        double spanX0 = Math.abs(lonToWorldX(maxLon, 0)
-                - lonToWorldX(minLon, 0)); // px at zoom 0
-        double spanY0 = Math.abs(latToWorldY(minLat, 0)
-                - latToWorldY(maxLat, 0));
-        double z = 21;
-        if (spanX0 > 1e-9)
-            z = Math.min(z, Math.log(0.78 * w / spanX0) / Math.log(2));
-        if (spanY0 > 1e-9)
-            z = Math.min(z, Math.log(0.78 * h / spanY0) / Math.log(2));
-        if (spanX0 <= 1e-9 && spanY0 <= 1e-9) z = 18;
-        // fit may pass the tile zoom cap (19): tiles are drawn scaled
-        // up, slightly soft, but the route fills the map (v0.1.47)
-        return Math.max(MIN_MAP_ZOOM, Math.min(21f, (float) z));
+        return new double[]{minLat, maxLat, minLon, maxLon};
+    }
+
+    /** Bounds size in meters {widthM, heightM} (0,0 when empty). */
+    public static double[] boundsSpanM(List<Point> points) {
+        double[] b = bounds(points);
+        if (b == null) return new double[]{0, 0};
+        double midLat = (b[0] + b[1]) / 2;
+        return new double[]{
+                haversineM(midLat, b[2], midLat, b[3]),
+                haversineM(b[0], b[2], b[1], b[2])};
+    }
+
+    /** Ground meters per screen pixel at a zoom/latitude (Mercator). */
+    public static double metersPerPixel(double zoom, double lat) {
+        return 156543.03392 * Math.cos(Math.toRadians(lat))
+                / Math.pow(2, zoom);
+    }
+
+    /** Viewport fitting the ROUTE bounds into w x h: center is the
+     *  bounds center, route fills ~78% of the tighter axis, but the
+     *  effective span never goes under MIN_FIT_SPAN_M and zoom never
+     *  passes MAX_FIT_ZOOM — a tiny/jitter route stays small on a
+     *  truthful map instead of filling the frame at house scale. */
+    public static MapViewport fitViewport(List<Point> points, int w, int h) {
+        double[] b = bounds(points);
+        if (b == null || w <= 0 || h <= 0)
+            return new MapViewport(0.5, 0.5, MIN_MAP_ZOOM);
+        double centerNx = (lonToWorldX(b[2], 0) + lonToWorldX(b[3], 0)) / 512.0;
+        double centerNy = (latToWorldY(b[0], 0) + latToWorldY(b[1], 0)) / 512.0;
+        double midLat = (b[0] + b[1]) / 2;
+        double[] span = boundsSpanM(points);
+        double needMpp = Math.max(
+                Math.max(span[0], MIN_FIT_SPAN_M) / (0.78 * w),
+                Math.max(span[1], MIN_FIT_SPAN_M) / (0.78 * h));
+        double z = Math.log(156543.03392
+                * Math.cos(Math.toRadians(midLat)) / needMpp) / Math.log(2);
+        float zoom = Math.max(MIN_MAP_ZOOM,
+                Math.min(MAX_FIT_ZOOM, (float) z));
+        return new MapViewport(centerNx, centerNy, zoom);
+    }
+
+    /** Project lat/lon to screen px through a viewport (the one
+     *  projection tiles and route share). */
+    public static float[] project(MapViewport vp, double lat, double lon,
+                                  int w, int h) {
+        double world = vp.worldSizePx();
+        return new float[]{
+                (float) ((lonToWorldX(lon, 0) / 256.0 - vp.centerNx)
+                        * world + w / 2.0),
+                (float) ((latToWorldY(lat, 0) / 256.0 - vp.centerNy)
+                        * world + h / 2.0)};
+    }
+
+    /** Inverse of project: lat/lon under a screen px. */
+    public static double[] unproject(MapViewport vp, double x, double y,
+                                     int w, int h) {
+        double world = vp.worldSizePx();
+        double nx = vp.centerNx + (x - w / 2.0) / world;
+        double ny = vp.centerNy + (y - h / 2.0) / world;
+        double lon = nx * 360.0 - 180.0;
+        double lat = Math.toDegrees(Math.atan(Math.sinh(
+                Math.PI * (1 - 2 * ny))));
+        return new double[]{lat, lon};
+    }
+
+    /** Tile range covering the viewport: {tileZoom, tx0, ty0, tx1,
+     *  ty1} at the nearest integer zoom (tiles drawn scaled). */
+    public static int[] tileRange(MapViewport vp, int w, int h) {
+        int tileZoom = (int) Math.round(
+                Math.max(3f, Math.min(19f, vp.zoom)));
+        int across = 1 << tileZoom;
+        double world = vp.worldSizePx();
+        int tx0 = Math.max(0, (int) Math.floor(
+                (vp.centerNx - (w / 2.0) / world) * across));
+        int ty0 = Math.max(0, (int) Math.floor(
+                (vp.centerNy - (h / 2.0) / world) * across));
+        int tx1 = Math.min(across - 1, (int) Math.floor(
+                (vp.centerNx + (w / 2.0) / world) * across));
+        int ty1 = Math.min(across - 1, (int) Math.floor(
+                (vp.centerNy + (h / 2.0) / world) * across));
+        return new int[]{tileZoom, tx0, ty0, tx1, ty1};
+    }
+
+    /** Screen rect {left, top, sizePx} of one tile in the viewport —
+     *  same projection as project(), so a route point lands on its
+     *  own street, not on the current-location map. */
+    public static float[] tileRect(MapViewport vp, int tileZoom,
+                                   int tx, int ty, int w, int h) {
+        int across = 1 << tileZoom;
+        double world = vp.worldSizePx();
+        return new float[]{
+                (float) ((tx / (double) across - vp.centerNx) * world + w / 2.0),
+                (float) ((ty / (double) across - vp.centerNy) * world + h / 2.0),
+                (float) (world / across)};
+    }
+
+    /** Nice round scale bar near targetPx: {meters, px}. */
+    public static double[] scaleBar(double zoom, double lat, double targetPx) {
+        double mpp = metersPerPixel(zoom, lat);
+        double[] nice = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000,
+                10000, 20000, 50000, 100000};
+        double best = nice[0];
+        for (double m : nice)
+            if (Math.abs(m / mpp - targetPx)
+                    < Math.abs(best / mpp - targetPx)) best = m;
+        return new double[]{best, best / mpp};
+    }
+
+    /** Scale-bar label: «۱۰۰ متر» / «۲ کیلومتر». */
+    public static String scaleLabelFa(double meters) {
+        if (meters >= 1000) return Fa.num(meters / 1000, 0) + " کیلومتر";
+        return Fa.num(meters, 0) + " متر";
+    }
+
+    /** Fractional fit zoom for the route bounds (viewport zoom). */
+    public static float fitZoomFloat(List<Point> points, int w, int h) {
+        return fitViewport(points, w, h).zoom;
     }
 
     /** Route points projected to screen px for a fitted map of w x h
-     *  (same math RouteMapView draws with): bounds centered, route
-     *  filling the viewport. Pure, so the «only a red dot» regression
-     *  is testable without a phone. */
+     *  (same viewport RouteMapView/thumbnail/share draw with). */
     public static float[][] mapFitPoints(List<Point> points, int w, int h) {
         float[][] out = new float[points.size()][2];
         if (points.isEmpty() || w <= 0 || h <= 0) return out;
-        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
-        for (Point p : points) {
-            minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
-            minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon);
-        }
-        double centerNx = (lonToWorldX(minLon, 0)
-                + lonToWorldX(maxLon, 0)) / 512.0;
-        double centerNy = (latToWorldY(minLat, 0)
-                + latToWorldY(maxLat, 0)) / 512.0;
-        double world = 256.0 * Math.pow(2, fitZoomFloat(points, w, h));
-        for (int i = 0; i < points.size(); i++) {
-            Point p = points.get(i);
-            out[i][0] = (float) ((lonToWorldX(p.lon, 0) / 256.0 - centerNx)
-                    * world + w / 2.0);
-            out[i][1] = (float) ((latToWorldY(p.lat, 0) / 256.0 - centerNy)
-                    * world + h / 2.0);
-        }
+        MapViewport vp = fitViewport(points, w, h);
+        for (int i = 0; i < points.size(); i++)
+            out[i] = project(vp, points.get(i).lat, points.get(i).lon, w, h);
         return out;
     }
 
