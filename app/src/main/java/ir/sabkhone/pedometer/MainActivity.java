@@ -98,7 +98,14 @@ public class MainActivity extends Activity {
     private LinearLayout permOnboardRows;
     private Button permOnboardMainBtn;
     private boolean permFlowActive = false;
-    private Permissions.Step permFlowAwaitingReturn = null; // 0 daily(7d), 1 weekly summary, 2 monthly
+    private Permissions.Step permFlowAwaitingReturn = null;
+    /** Settings permission toggle awaiting return from system
+     *  settings (v0.1.69): label, permission (or install/battery),
+     *  and the direction the user asked for, for a truthful toast. */
+    private String permSettingsAwaitLabel = null;
+    private String permSettingsAwaitPermission = null;
+    private boolean permSettingsWantOn = false;
+    private String permRowLabel = null; // 0 daily(7d), 1 weekly summary, 2 monthly
 
     // theme-driven palette (selectable in settings, persisted)
     private Themes.Theme theme = Themes.byId(null);
@@ -266,6 +273,24 @@ public class MainActivity extends Activity {
                                 + ": فعال نشد؛ بعداً از تنظیمات ← دسترسی‌ها می‌شود");
                 if (permFlowActive) advancePermissionFlow();
             }
+        }
+        if (permSettingsAwaitLabel != null) {
+            String label = permSettingsAwaitLabel;
+            String perm = permSettingsAwaitPermission;
+            boolean wantOn = permSettingsWantOn;
+            permSettingsAwaitLabel = null;
+            permSettingsAwaitPermission = null;
+            boolean nowOn = "install".equals(perm)
+                    ? Build.VERSION.SDK_INT < 26
+                            || getPackageManager().canRequestPackageInstalls()
+                    : "battery".equals(perm) ? isBatteryExempt()
+                    : checkSelfPermission(perm)
+                            == PackageManager.PERMISSION_GRANTED;
+            toast(nowOn && wantOn ? label + ": روشن شد ✅"
+                    : !nowOn && !wantOn ? label + ": خاموش شد"
+                    : nowOn ? label + ": هنوز روشن است"
+                    : label + ": هنوز خاموش است؛ آن بخش کار نمی‌کند");
+            if (tab == 4) rerenderPreservingScroll();
         }
         if (batteryExemptionAsked) {
             batteryExemptionAsked = false;
@@ -1117,8 +1142,12 @@ public class MainActivity extends Activity {
         } else if (req == REQ_PERM_ROW) {
             boolean granted = grants.length > 0
                     && grants[0] == PackageManager.PERMISSION_GRANTED;
-            toast(granted ? "اجازه داده شد ✅"
-                    : "اجازه داده نشد؛ این بخش بدون اجازه فعال نمی‌شود");
+            toast(granted
+                    ? (permRowLabel == null ? "اجازه" : permRowLabel)
+                            + ": روشن شد ✅"
+                    : (permRowLabel == null ? "اجازه" : permRowLabel)
+                            + ": روشن نشد؛ آن بخش بدون اجازه کار نمی‌کند");
+            permRowLabel = null;
             if (tab == 4) rerenderPreservingScroll();
         } else if (req == REQ_GALLERY) {
             boolean granted = grants.length > 0
@@ -3216,43 +3245,89 @@ public class MainActivity extends Activity {
                 + "با توضیحش و تیک وضعیتش، و یک دکمه برای تأیید همه به ترتیب."));
         permCard.addView(permRow("تشخیص فعالیت بدنی", Manifest.permission.ACTIVITY_RECOGNITION,
                 "برای شمردن قدم با سنسور گوشی",
-                "ندهی هم شمارش با شتاب‌سنج ادامه دارد، شاید کم‌دقت‌تر؛ قدم‌ها فقط روی گوشی‌اند."));
+                "شمارش با شتاب‌سنج ادامه دارد ولی شاید کم‌دقت‌تر شود؛ قدم‌ها فقط روی گوشی‌اند."));
         permCard.addView(permRow("موقعیت مکانی (GPS)", Manifest.permission.ACCESS_FINE_LOCATION,
                 "فقط برای ثبت مسیر، آن هم وقتی خودت روشنش کرده باشی",
-                "ندهی شمارش عادی کار می‌کند و فقط مسیر ثبت نمی‌شود؛ موقعیتت هیچ‌جا آپلود نمی‌شود."));
+                "شمارش عادی کار می‌کند و فقط مسیر روی نقشه ثبت نمی‌شود؛ موقعیتت هیچ‌جا آپلود نمی‌شود."));
+        if (Build.VERSION.SDK_INT >= 29)
+            permCard.addView(permRow("موقعیت «همیشه» (ثبت با صفحه خاموش)",
+                    Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                    "ثبت مسیر در پیاده‌روی طولانی با صفحه خاموش قطع نشود؛ "
+                            + "موقعیت فقط روی گوشی و هنگام شمارش ثبت می‌شود",
+                    "ثبت مسیر با صفحه خاموش ممکن است قطع شود و نقشه فقط یک "
+                            + "نقطه شود؛ شمارش قدم ادامه دارد.",
+                    true));
         permCard.addView(permRow("اعلان‌ها", Manifest.permission.POST_NOTIFICATIONS,
                 "برای اعلان شمارش، هدف و یادآوری",
-                "ندهی شمارش ادامه دارد ولی اعلان‌ها را نمی‌بینی؛ اعلان‌ها روی گوشی ساخته می‌شوند."));
+                "شمارش ادامه دارد ولی اعلان شمارش و هدف و یادآوری را نمی‌بینی؛ اعلان‌ها روی گوشی ساخته می‌شوند."));
         if (Build.VERSION.SDK_INT >= 31) {
             permCard.addView(permRow("اسکن بلوتوث", Manifest.permission.BLUETOOTH_SCAN,
                     "برای پیدا کردن گجت سلامتی نزدیک (موقعیت مکانی نیست)",
-                    "فقط وقتی دکمه جستجوی گجت را بزنی استفاده می‌شود؛ ندهی گجت پیدا نمی‌شود ولی شمارش کار می‌کند."));
+                    "گجت سلامتی نزدیک پیدا نمی‌شود؛ شمارش قدم کار می‌کند و این اجازه فقط وقتی دکمه جستجوی گجت را بزنی استفاده می‌شود."));
             permCard.addView(permRow("اتصال بلوتوث", Manifest.permission.BLUETOOTH_CONNECT,
                     "برای وصل شدن به گجت و خواندن ضربان/باتری",
-                    "فقط برای گجتی که خودت انتخاب کنی؛ ضربان روی گوشی می‌ماند و هر وقت خواستی قطعش کن."));
+                    "به گجت وصل نمی‌شود و ضربان خوانده نمی‌شود؛ شمارش قدم کار می‌کند و ضربان‌های قبلی روی گوشی می‌مانند."));
         }
         permCard.addView(caption("Health Connect در این نسخه وصل نیست و "
                 + "داده‌ای از آن خوانده نمی‌شود، برای همین اجازه‌ای هم برایش "
                 + "خواسته نمی‌شود؛ شمارش خود برنامه مستقل کار می‌کند."));
-        Button installPerm = bigButton("📦 نصب به‌روزرسانی: "
-                + (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()
-                        ? "مجاز ✅" : "غیرمجاز — برای اجازه بزن"), TEAL);
+        boolean installOn = Build.VERSION.SDK_INT < 26
+                || getPackageManager().canRequestPackageInstalls();
+        permCard.addView(tv((installOn ? "✅ " : "⬜ ")
+                + "📦 نصب به‌روزرسانی", 15, TEAL_DARK, true));
+        permCard.addView(tv("برای چه: نصب نسخه تازه‌ای که خودت دانلودش را "
+                + "تأیید کرده‌ای؛ برنامه خودش چیزی نصب نمی‌کند.", 12, MUTED, false));
+        permCard.addView(caption("اگر خاموش باشد: نسخه تازه از داخل برنامه "
+                + "نصب نمی‌شود و باید فایلش را خودت نصب کنی؛ شمارش کار می‌کند."));
+        Button installPerm = bigButton(installOn
+                ? "✅ روشن است — برای خاموش کردن بزن"
+                : "⬜ خاموش است — برای روشن کردن بزن",
+                installOn ? TEAL : CORAL);
+        installPerm.setTextSize(14);
         installPerm.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= 26)
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName())));
+            if (Build.VERSION.SDK_INT < 26) {
+                toast("نصب به‌روزرسانی در این گوشی اجازه جدا نمی‌خواهد ✅");
+                return;
+            }
+            permSettingsAwaitLabel = "نصب به‌روزرسانی";
+            permSettingsAwaitPermission = "install";
+            permSettingsWantOn = !installOn;
+            toast(installOn
+                    ? "خاموش کردنش دست گوشی است؛ در صفحه‌ای که باز می‌شود خاموشش کن و برگرد"
+                    : "در صفحه‌ای که باز می‌شود روشنش کن و برگرد");
+            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())));
         });
         permCard.addView(installPerm);
-        permCard.addView(caption("این اجازه فقط برای نصب نسخه تازه‌ای است که خودت "
-                + "دانلودش را تأیید کرده‌ای؛ برنامه خودش چیزی نصب نمی‌کند."));
         // background-run exemption: OEM battery killers are the likeliest
         // reason counting stops with the screen off (v0.1.13)
-        Button bgRun = bigButton("🔋 اجازه اجرای پس‌زمینه: "
-                + (isBatteryExempt() ? "فعال ✅" : "غیرفعال — برای فعال کردن بزن"),
+        permCard.addView(tv((isBatteryExempt() ? "✅ " : "⬜ ")
+                + "🔋 اجرای پس‌زمینه", 15, TEAL_DARK, true));
+        permCard.addView(tv("برای چه: بعضی گوشی‌ها برای صرفه‌جویی باتری برنامه "
+                + "را در پس‌زمینه می‌بندند؛ این اجازه یعنی قدم‌شمار با صفحه "
+                + "خاموش هم بشمارد و مصرف باتری‌اش کم است.", 12, MUTED, false));
+        permCard.addView(caption("اگر خاموش باشد: گوشی ممکن است شمارش را در "
+                + "پس‌زمینه ببندد و قدم‌های صفحه خاموش جا بیفتند."));
+        Button bgRun = bigButton(isBatteryExempt()
+                ? "✅ روشن است — برای خاموش کردن بزن"
+                : "⬜ خاموش است — برای روشن کردن بزن",
                 isBatteryExempt() ? TEAL : CORAL);
+        bgRun.setTextSize(14);
         bgRun.setOnClickListener(v -> {
             if (isBatteryExempt()) {
-                toast("اجازه اجرای پس‌زمینه فعال است ✅");
+                permSettingsAwaitLabel = "اجرای پس‌زمینه";
+                permSettingsAwaitPermission = "battery";
+                permSettingsWantOn = false;
+                toast("خاموش کردنش دست گوشی است؛ در فهرست باتری قدم‌شمار را "
+                        + "به حالت عادی برگردان و برگرد");
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception e) {
+                    permSettingsAwaitLabel = null;
+                    permSettingsAwaitPermission = null;
+                    toast("صفحه تنظیمات باتری باز نشد؛ از تنظیمات گوشی خاموشش کن");
+                }
                 return;
             }
             batteryExemptionAsked = true;
@@ -3272,10 +3347,6 @@ public class MainActivity extends Activity {
             }
         });
         permCard.addView(bgRun);
-        permCard.addView(caption("بعضی گوشی‌ها برای صرفه‌جویی باتری، برنامه‌ها را در "
-                + "پس‌زمینه می‌بندند و شمارش قدم قطع می‌شود. این اجازه را بدهی، "
-                + "قدم‌شمار با صفحه خاموش هم می‌شمارد؛ مصرف باتری‌اش کم است و "
-                + "هر وقت خواستی از تنظیمات گوشی پسش بگیر."));
         // hibernating phones (v0.1.41): lock in recents + unrestricted
         permCard.addView(tv("🔒 اگر گوشی‌ات برنامه را می‌خواباند", 15,
                 TEAL_DARK, true));
@@ -3863,26 +3934,57 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
+    /** One permission in settings (v0.1.69): what it is for, what
+     *  stops working while it is off, and a clear on/off button.
+     *  Turning on asks the system dialog; turning off can only be
+     *  done in the phone's own settings (Android rule), so the
+     *  button opens it and the return toast says the truth. */
     private LinearLayout permRow(String label, String permission, String why,
-                                 String captionText) {
+                                 String offEffect) {
+        return permRow(label, permission, why, offEffect, false);
+    }
+
+    private LinearLayout permRow(String label, String permission, String why,
+                                 String offEffect, boolean settingsOnly) {
         boolean granted = Build.VERSION.SDK_INT < 23
                 || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
-        Button b = bigButton((granted ? "✅ " : "❌ ") + label + " — " + why,
-                granted ? TEAL : CORAL);
-        b.setTextSize(13);
-        b.setOnClickListener(v -> {
-            if (granted) {
-                toast("این اجازه فعال است ✅ برای خاموش کردنش تنظیمات گوشی باز شد");
-                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName())));
-            } else {
-                requestPermissions(new String[]{permission}, REQ_PERM_ROW);
-            }
-        });
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(tv((granted ? "✅ " : "⬜ ") + label, 15, TEAL_DARK, true));
+        wrap.addView(tv("برای چه: " + why, 12, MUTED, false));
+        wrap.addView(caption("اگر خاموش باشد: " + offEffect));
+        Button b = bigButton(granted
+                ? "✅ روشن است — برای خاموش کردن بزن"
+                : "⬜ خاموش است — برای روشن کردن بزن",
+                granted ? TEAL : CORAL);
+        b.setTextSize(14);
+        b.setOnClickListener(v -> {
+            if (!granted && !settingsOnly) {
+                permRowLabel = label;
+                requestPermissions(new String[]{permission}, REQ_PERM_ROW);
+                return;
+            }
+            // off (or background location on): only system settings
+            permSettingsAwaitLabel = label;
+            permSettingsAwaitPermission = permission;
+            permSettingsWantOn = !granted;
+            toast(granted
+                    ? "خاموش کردنش دست گوشی است؛ در تنظیمات برنامه مجوز «"
+                            + label + "» را خاموش کن و برگرد"
+                    : "در تنظیمات برنامه مجوز «" + label
+                            + "» را روشن کن و برگرد");
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                permSettingsAwaitLabel = null;
+                permSettingsAwaitPermission = null;
+                toast("تنظیمات برنامه باز نشد؛ از تنظیمات گوشی مجوز «"
+                        + label + "» قدم‌شمار را عوض کن");
+            }
+        });
         wrap.addView(b);
-        wrap.addView(caption(captionText));
         return wrap;
     }
 

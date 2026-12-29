@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.68", UpdateChecker.CURRENT_VERSION.equals("0.1.68"));
+        check("current version 0.1.69", UpdateChecker.CURRENT_VERSION.equals("0.1.69"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.69", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.70", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2469,9 +2469,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.68 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.68\"")
-                    && manifest61.contains("android:versionCode=\"69\""));
+            check("version 0.1.69 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.69\"")
+                    && manifest61.contains("android:versionCode=\"70\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2936,6 +2936,29 @@ public class TestMain {
                     && !main68.contains("Health Connect: ضربان قلب"));
         } catch (Exception e) {
             check("v0.1.68 source guards", false);
+        }
+
+
+        // --- v0.1.69: settings permission on/off toggles ---
+        try {
+            String main69 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("perm rows: why + off effect + on/off button",
+                    main69.contains("برای چه: ")
+                    && main69.contains("اگر خاموش باشد: ")
+                    && main69.contains("روشن است — برای خاموش کردن بزن")
+                    && main69.contains("خاموش است — برای روشن کردن بزن"));
+            check("perm toggle return toast truthful",
+                    main69.contains("permSettingsAwaitLabel")
+                    && main69.contains(": روشن شد ✅")
+                    && main69.contains(": خاموش شد")
+                    && main69.contains(": هنوز خاموش است"));
+            check("background location row in settings",
+                    main69.contains("موقعیت «همیشه» (ثبت با صفحه خاموش)"));
+        } catch (Exception e) {
+            check("v0.1.69 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);
