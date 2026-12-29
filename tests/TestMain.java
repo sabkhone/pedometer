@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.67", UpdateChecker.CURRENT_VERSION.equals("0.1.67"));
+        check("current version 0.1.68", UpdateChecker.CURRENT_VERSION.equals("0.1.68"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.68", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.69", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2469,9 +2469,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.67 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.67\"")
-                    && manifest61.contains("android:versionCode=\"68\""));
+            check("version 0.1.68 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.68\"")
+                    && manifest61.contains("android:versionCode=\"69\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2846,6 +2846,96 @@ public class TestMain {
                     mf67.contains("ACCESS_BACKGROUND_LOCATION"));
         } catch (Exception e) {
             check("v0.1.67 source guards", false);
+        }
+
+
+        // --- v0.1.68: one-time permission onboarding flow ---
+        {
+            Permissions.State none = new Permissions.State(
+                    false, false, false, false, false);
+            Permissions.State all = new Permissions.State(
+                    true, true, true, true, true);
+            Permissions.State keyOnly = new Permissions.State(
+                    true, true, true, false, false);
+            // fresh install shows; finished/skipped never nags again
+            check("onboarding shows on fresh install",
+                    Permissions.shouldShow(false, none, 34));
+            check("onboarding hidden after done/skip",
+                    !Permissions.shouldShow(true, none, 34));
+            // update with key permissions granted: no screen
+            check("onboarding hidden when key granted",
+                    !Permissions.shouldShow(false, keyOnly, 34));
+            check("onboarding hidden when all granted",
+                    !Permissions.shouldShow(false, all, 34));
+            // one key missing after update: shows once
+            check("onboarding shows when one key missing",
+                    Permissions.shouldShow(false, new Permissions.State(
+                            true, true, false, false, false), 34));
+            // old Android: activity/notifications/bg not runtime steps
+            check("old sdk steps", !Permissions.stepApplies(
+                            Permissions.Step.ACTIVITY, 28)
+                    && !Permissions.stepApplies(
+                            Permissions.Step.NOTIFICATIONS, 32)
+                    && !Permissions.stepApplies(
+                            Permissions.Step.BACKGROUND_LOCATION, 28)
+                    && Permissions.stepApplies(Permissions.Step.LOCATION, 24)
+                    && Permissions.stepApplies(Permissions.Step.BATTERY, 24));
+            // batch: activity+notifications+location, never background
+            java.util.List<String> batch =
+                    Permissions.batchPermissions(none, 34);
+            check("batch has 4 runtime permissions", batch.size() == 4
+                    && batch.contains(
+                            "android.permission.ACTIVITY_RECOGNITION")
+                    && batch.contains(
+                            "android.permission.POST_NOTIFICATIONS")
+                    && batch.contains(
+                            "android.permission.ACCESS_FINE_LOCATION")
+                    && !batch.contains(
+                            "android.permission.ACCESS_BACKGROUND_LOCATION"));
+            check("batch empty when granted",
+                    Permissions.batchPermissions(all, 34).isEmpty());
+            check("batch skips granted ones",
+                    Permissions.batchPermissions(keyOnly, 34).isEmpty());
+            // guidance sequence: background location, then battery
+            check("guidance: background first",
+                    Permissions.nextGuidanceStep(keyOnly, 34)
+                            == Permissions.Step.BACKGROUND_LOCATION);
+            check("guidance: battery after background",
+                    Permissions.nextGuidanceStep(new Permissions.State(
+                            true, true, true, true, false), 34)
+                            == Permissions.Step.BATTERY);
+            check("guidance: none when complete",
+                    Permissions.nextGuidanceStep(all, 34) == null);
+            check("guidance: no background without location",
+                    Permissions.nextGuidanceStep(none, 34)
+                            == Permissions.Step.BATTERY);
+            // plain Persian copy for every step, honest summary
+            boolean copyOk = true;
+            for (Permissions.Step st : Permissions.Step.values())
+                copyOk &= Permissions.titleFa(st).length() > 3
+                        && Permissions.whyFa(st).length() > 20;
+            check("every step has plain Persian copy", copyOk);
+            check("summary all granted",
+                    Permissions.summaryFa(all, 34, false).contains("✅"));
+            check("summary skip names missing + repair path",
+                    Permissions.summaryFa(none, 34, true).contains("ثبت مسیر")
+                    && Permissions.summaryFa(none, 34, true)
+                            .contains("دسترسی‌ها"));
+        }
+        try {
+            String main68 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("onboarding screen + one button wired",
+                    main68.contains("showPermissionOnboarding")
+                    && main68.contains("✅ تأیید همه اجازه‌ها")
+                    && main68.contains("REQ_PERM_ONBOARD"));
+            check("settings reopen button, HC rows collapsed",
+                    main68.contains("تأیید همه اجازه‌ها یک‌باره")
+                    && !main68.contains("Health Connect: ضربان قلب"));
+        } catch (Exception e) {
+            check("v0.1.68 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     public static final String EXTRA_CONFIRM_RESET = "confirm_reset_today";
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_PERM = 13, REQ_CSV = 14, REQ_BLE = 15;
     private static final int REQ_PERM_ROW = 16, REQ_ROUTE_PERM = 17;
+    private static final int REQ_PERM_ONBOARD = 21;
     private static final int REQ_GALLERY = 18;
     private static final int REQ_PHOTO_GALLERY = 19, REQ_PHOTO_CAMERA = 20;
     /** Route awaiting gallery permission on Android < 10 (v0.1.31). */
@@ -91,7 +92,13 @@ public class MainActivity extends Activity {
     private LinearLayout bleListView;
     private int reportMode = 0;
     /** Set when we sent the user to the battery-exemption screen. */
-    private boolean batteryExemptionAsked = false; // 0 daily(7d), 1 weekly summary, 2 monthly
+    private boolean batteryExemptionAsked = false;
+    /** Permission onboarding overlay + flow state (v0.1.68). */
+    private android.view.View permOnboardOverlay;
+    private LinearLayout permOnboardRows;
+    private Button permOnboardMainBtn;
+    private boolean permFlowActive = false;
+    private Permissions.Step permFlowAwaitingReturn = null; // 0 daily(7d), 1 weekly summary, 2 monthly
 
     // theme-driven palette (selectable in settings, persisted)
     private Themes.Theme theme = Themes.byId(null);
@@ -210,8 +217,15 @@ public class MainActivity extends Activity {
         if (StepService.routeEnabled(this)) StepService.syncRoute(this);
         checkUpdateSilently();
         if (!suppressSplashOnce) {
-            maybeShowWhatsNewOnce();
-            try { showSplash(); } catch (Exception ignored) { /* splash is decorative */ }
+            if (maybeShowPermissionOnboarding()) {
+                // first launch / update with a key permission missing:
+                // one plain screen instead of splash + scattered asks;
+                // what's-new still marks itself seen for next launch
+                maybeShowWhatsNewOnce();
+            } else {
+                maybeShowWhatsNewOnce();
+                try { showSplash(); } catch (Exception ignored) { /* splash is decorative */ }
+            }
         }
         suppressSplashOnce = false;
         if (getIntent() != null
@@ -238,6 +252,21 @@ public class MainActivity extends Activity {
         if (StepService.routeEnabled(this)) StepService.syncRoute(this);
         PedometerWidget.refreshAll(this);
         PedometerWidgetLarge.refreshAll(this);
+        if (permOnboardOverlay != null) {
+            refreshPermissionOnboarding();
+            if (permFlowAwaitingReturn != null) {
+                Permissions.Step awaited = permFlowAwaitingReturn;
+                permFlowAwaitingReturn = null;
+                // back from system settings: toast the truth, then
+                // walk to the next guidance step in the same flow
+                Permissions.State st = permissionState();
+                toast(st.granted(awaited)
+                        ? Permissions.titleFa(awaited) + ": فعال شد ✅"
+                        : Permissions.titleFa(awaited)
+                                + ": فعال نشد؛ بعداً از تنظیمات ← دسترسی‌ها می‌شود");
+                if (permFlowActive) advancePermissionFlow();
+            }
+        }
         if (batteryExemptionAsked) {
             batteryExemptionAsked = false;
             toast(isBatteryExempt()
@@ -887,8 +916,188 @@ public class MainActivity extends Activity {
         startCounting(true);
     }
 
+
+    // ---------- permission onboarding (v0.1.68) ----------
+    // Android never grants runtime permissions at install time, so
+    // the first launch (or once after an update with a key permission
+    // missing) shows ONE plain screen: each permission and why, live
+    // checkmarks, one «تأیید همه اجازه‌ها» button walking the system
+    // dialogs in sequence, honest skip. Settings keeps status/repair.
+
+    private Permissions.State permissionState() {
+        int sdk = Build.VERSION.SDK_INT;
+        return new Permissions.State(
+                activityPermissionGranted(),
+                sdk < 33 || checkSelfPermission(
+                        Manifest.permission.POST_NOTIFICATIONS)
+                        == PackageManager.PERMISSION_GRANTED,
+                StepService.hasLocationPermission(this),
+                sdk < 29 || checkSelfPermission(
+                        Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        == PackageManager.PERMISSION_GRANTED,
+                isBatteryExempt());
+    }
+
+    /** Returns true when the onboarding screen is shown. An update
+     *  with every key permission already granted marks itself done
+     *  silently — no screen, no nag. */
+    private boolean maybeShowPermissionOnboarding() {
+        SharedPreferences prefs = getSharedPreferences("pedometer", MODE_PRIVATE);
+        boolean done = prefs.getBoolean(Permissions.PREF_DONE, false);
+        if (!Permissions.shouldShow(done, permissionState(),
+                Build.VERSION.SDK_INT)) {
+            if (!done) prefs.edit().putBoolean(Permissions.PREF_DONE, true).apply();
+            return false;
+        }
+        showPermissionOnboarding();
+        return true;
+    }
+
+    private void showPermissionOnboarding() {
+        if (permOnboardOverlay != null) return;
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(BG);
+        overlay.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(22), dp(18), dp(22));
+        box.addView(tv("🔐 اجازه‌های قدم‌شمار", 24, TEAL_DARK, true));
+        box.addView(tv("گوشی اجازه‌ها را موقع نصب نمی‌دهد؛ همین‌جا یک‌باره "
+                + "تأییدشان کن تا دیگر در تنظیمات دنبالشان نگردی. هر کدام "
+                + "را گوشی جدا می‌پرسد و هر وقت خواستی از تنظیمات گوشی "
+                + "پسشان می‌گیری.", 14, MUTED, false));
+        permOnboardRows = new LinearLayout(this);
+        permOnboardRows.setOrientation(LinearLayout.VERTICAL);
+        box.addView(permOnboardRows);
+        permOnboardMainBtn = bigButton("✅ تأیید همه اجازه‌ها", TEAL);
+        permOnboardMainBtn.setOnClickListener(v -> startPermissionFlow());
+        box.addView(permOnboardMainBtn);
+        Button skip = bigButton("فعلاً نه، بعداً", ORANGE);
+        skip.setOnClickListener(v -> finishPermissionOnboarding(true));
+        box.addView(skip);
+        box.addView(caption("رد کنی هم برنامه باز می‌شود؛ فقط بخشی که "
+                + "اجازه‌اش را نداده‌ای کار نمی‌کند و بعداً از تنظیمات ← "
+                + "دسترسی‌ها فعالش می‌کنی."));
+        sv.addView(box);
+        overlay.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        addContentView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        permOnboardOverlay = overlay;
+        refreshPermissionOnboarding();
+    }
+
+    /** Rebuild the checkmark rows from the phone's live state. */
+    private void refreshPermissionOnboarding() {
+        if (permOnboardRows == null) return;
+        Permissions.State st = permissionState();
+        int sdk = Build.VERSION.SDK_INT;
+        permOnboardRows.removeAllViews();
+        for (Permissions.Step step : Permissions.Step.values()) {
+            if (!Permissions.stepApplies(step, sdk)) continue;
+            boolean ok = st.granted(step);
+            LinearLayout row = card();
+            row.addView(tv((ok ? "✅ " : "⬜ ") + Permissions.titleFa(step)
+                    + (ok ? " — داده شده" : ""), 16,
+                    ok ? TEAL : TEAL_DARK, true));
+            row.addView(tv(Permissions.whyFa(step), 13, MUTED, false));
+            permOnboardRows.addView(row);
+        }
+        if (permOnboardMainBtn != null)
+            permOnboardMainBtn.setText(
+                    Permissions.anyKeyMissing(st, sdk)
+                            || Permissions.nextGuidanceStep(st, sdk) != null
+                            ? "✅ تأیید همه اجازه‌ها"
+                            : "✅ همه داده شد؛ شروع کنیم");
+    }
+
+    /** One button, sequential flow: runtime batch first (Android
+     *  shows each dialog in turn), then background-location and
+     *  battery guidance steps via system settings, then done. */
+    private void startPermissionFlow() {
+        Permissions.State st = permissionState();
+        int sdk = Build.VERSION.SDK_INT;
+        java.util.List<String> batch = Permissions.batchPermissions(st, sdk);
+        permFlowActive = true;
+        if (!batch.isEmpty()) {
+            toast("گوشی هر اجازه را جدا می‌پرسد؛ همه را تأیید کن");
+            requestPermissions(batch.toArray(new String[0]),
+                    REQ_PERM_ONBOARD);
+        } else {
+            advancePermissionFlow();
+        }
+    }
+
+    private void advancePermissionFlow() {
+        Permissions.State st = permissionState();
+        Permissions.Step next = Permissions.nextGuidanceStep(
+                st, Build.VERSION.SDK_INT);
+        refreshPermissionOnboarding();
+        if (next == null) {
+            finishPermissionOnboarding(false);
+            return;
+        }
+        permFlowAwaitingReturn = next;
+        if (next == Permissions.Step.BACKGROUND_LOCATION) {
+            toast("قدم آخر موقعیت: در تنظیمات برنامه، مجوزها ← موقعیت "
+                    + "مکانی ← «همیشه اجازه بده» را انتخاب کن و برگرد");
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                permFlowAwaitingReturn = null;
+                toast("تنظیمات برنامه باز نشد؛ بعداً از تنظیمات ← دسترسی‌ها "
+                        + "موقعیت را روی «همیشه» بگذار");
+                advancePermissionFlow();
+            }
+        } else { // BATTERY guidance
+            toast("اجازه اجرای پس‌زمینه را تأیید کن تا شمارش با صفحه "
+                    + "خاموش هم ادامه داشته باشد");
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception e2) {
+                    permFlowAwaitingReturn = null;
+                    toast("صفحه تنظیمات باتری باز نشد؛ بعداً از تنظیمات ← "
+                            + "دسترسی‌ها فعالش کن");
+                    finishPermissionOnboarding(false);
+                }
+            }
+        }
+    }
+
+    private void finishPermissionOnboarding(boolean skipped) {
+        permFlowActive = false;
+        permFlowAwaitingReturn = null;
+        getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                .putBoolean(Permissions.PREF_DONE, true).apply();
+        if (permOnboardOverlay != null
+                && permOnboardOverlay.getParent() != null)
+            ((android.view.ViewGroup) permOnboardOverlay.getParent())
+                    .removeView(permOnboardOverlay);
+        permOnboardOverlay = null;
+        permOnboardRows = null;
+        permOnboardMainBtn = null;
+        toast(Permissions.summaryFa(permissionState(),
+                Build.VERSION.SDK_INT, skipped));
+        Diagnostics.log(this, skipped
+                ? "صفحه اجازه‌ها رد شد" : "صفحه اجازه‌ها تمام شد");
+        maybeAutoStartCounting();
+        showTab();
+    }
+
     @Override public void onRequestPermissionsResult(int req, String[] perms, int[] grants) {
         super.onRequestPermissionsResult(req, perms, grants);
+        if (req == REQ_PERM_ONBOARD) {
+            refreshPermissionOnboarding();
+            if (permFlowActive) advancePermissionFlow();
+            return;
+        }
         if (req == REQ_PERM) {
             // accel fallback works even if denied, but say so honestly
             for (int i = 0; i < perms.length; i++)
@@ -2995,8 +3204,16 @@ public class MainActivity extends Activity {
         // --- permissions ---
         LinearLayout permCard = card();
         permCard.addView(tv("🔐 دسترسی‌ها", 18, TEAL_DARK, true));
-        permCard.addView(tv("برای تغییر هر دسترسی رویش بزن؛ یا اجازه خواسته می‌شود یا تنظیمات گوشی باز می‌شود.",
+        permCard.addView(tv("اجازه‌های اصلی همان اول یک‌باره خواسته می‌شوند؛ "
+                + "اینجا فقط وضعیتشان را می‌بینی و اگر چیزی جا افتاده درستش می‌کنی. "
+                + "برای تغییر هر دسترسی رویش بزن.",
                 12, MUTED, false));
+        // v0.1.68: reopen the one-time all-permissions screen any time
+        Button allPerms = bigButton("✅ تأیید همه اجازه‌ها یک‌باره", TEAL);
+        allPerms.setOnClickListener(v -> showPermissionOnboarding());
+        permCard.addView(allPerms);
+        permCard.addView(caption("همان صفحه اول برنامه باز می‌شود: هر اجازه "
+                + "با توضیحش و تیک وضعیتش، و یک دکمه برای تأیید همه به ترتیب."));
         permCard.addView(permRow("تشخیص فعالیت بدنی", Manifest.permission.ACTIVITY_RECOGNITION,
                 "برای شمردن قدم با سنسور گوشی",
                 "ندهی هم شمارش با شتاب‌سنج ادامه دارد، شاید کم‌دقت‌تر؛ قدم‌ها فقط روی گوشی‌اند."));
@@ -3014,18 +3231,9 @@ public class MainActivity extends Activity {
                     "برای وصل شدن به گجت و خواندن ضربان/باتری",
                     "فقط برای گجتی که خودت انتخاب کنی؛ ضربان روی گوشی می‌ماند و هر وقت خواستی قطعش کن."));
         }
-        permCard.addView(permRow("Health Connect: ضربان قلب",
-                "android.permission.health.READ_HEART_RATE",
-                "برای نمودار ضربان کنار قدم‌ها (اجازه در Health Connect داده می‌شود)",
-                "در این نسخه خواندن از Health Connect وصل نیست؛ این اجازه فعلاً داده‌ای نمی‌خواند."));
-        permCard.addView(permRow("Health Connect: قدم‌ها",
-                "android.permission.health.READ_STEPS",
-                "برای خواندن قدم‌های ثبت‌شده در گوشی",
-                "در این نسخه خواندن از Health Connect وصل نیست؛ قدم‌ها را خود برنامه می‌شمارد."));
-        permCard.addView(permRow("Health Connect: خواب و وزن",
-                "android.permission.health.READ_SLEEP",
-                "برای نمایش خواب و وزن ثبت‌شده",
-                "در این نسخه خواندن از Health Connect وصل نیست؛ خواب و وزنی از آن خوانده نمی‌شود."));
+        permCard.addView(caption("Health Connect در این نسخه وصل نیست و "
+                + "داده‌ای از آن خوانده نمی‌شود، برای همین اجازه‌ای هم برایش "
+                + "خواسته نمی‌شود؛ شمارش خود برنامه مستقل کار می‌کند."));
         Button installPerm = bigButton("📦 نصب به‌روزرسانی: "
                 + (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()
                         ? "مجاز ✅" : "غیرمجاز — برای اجازه بزن"), TEAL);
