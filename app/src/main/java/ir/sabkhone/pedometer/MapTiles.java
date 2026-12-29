@@ -69,7 +69,7 @@ public final class MapTiles {
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(6000);
                 conn.setRequestProperty("User-Agent",
-                        "sabkhone-pedometer/0.1.65 (Android; "
+                        "sabkhone-pedometer/0.1.66 (Android; "
                                 + "github.com/sabkhone/pedometer)");
                 if (conn.getResponseCode() == 200) {
                     f.getParentFile().mkdirs();

@@ -31,25 +31,25 @@ public class MapWatermarkDrawable extends Drawable {
                 radiusPx, android.graphics.Path.Direction.CW);
         cv.clipPath(clip);
         // sparse pin grid, offset rows
-        float stepX = 92 * d, stepY = 76 * d;
+        float stepX = 110 * d, stepY = 92 * d;
         int row = 0;
         for (float y = b.top + 26 * d; y < b.bottom; y += stepY, row++)
             for (float x = b.left + 30 * d + (row % 2) * stepX / 2;
                  x < b.right; x += stepX)
-                pin(cv, x, y, 11 * d);
+                pin(cv, x, y, 7 * d);
         cv.restore();
     }
 
     private void pin(Canvas cv, float cx, float cy, float r) {
         p.setStyle(Paint.Style.FILL);
         p.setColor(color);
-        p.setAlpha(26);
+        p.setAlpha(16);
         cv.drawCircle(cx, cy, r, p);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeWidth(r * 1.15f);
         cv.drawLine(cx, cy + r * 0.4f, cx, cy + r * 1.8f, p);
         p.setColor(0xFFFFFFFF);
-        p.setAlpha(40);
+        p.setAlpha(26);
         cv.drawCircle(cx, cy, r * 0.42f, p);
         p.setAlpha(255);
     }

@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.65", UpdateChecker.CURRENT_VERSION.equals("0.1.65"));
+        check("current version 0.1.66", UpdateChecker.CURRENT_VERSION.equals("0.1.66"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.66", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.67", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2469,9 +2469,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.65 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.65\"")
-                    && manifest61.contains("android:versionCode=\"66\""));
+            check("version 0.1.66 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.66\"")
+                    && manifest61.contains("android:versionCode=\"67\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2705,6 +2705,79 @@ public class TestMain {
                     && svc65.contains("boundsSpanM"));
         } catch (Exception e) {
             check("v0.1.65 source guards", false);
+        }
+
+
+        // --- v0.1.66: map blob + huge green pin (owner photo) ---
+        // dense jitter: 200 points wandering inside ~30 m
+        java.util.List<Route.Point> dense = new java.util.ArrayList<>();
+        for (int i = 0; i < 200; i++)
+            dense.add(new Route.Point(
+                    35.7 + 15 * Math.sin(i * 0.12) * mLat,
+                    51.4 + 15 * Math.cos(i * 0.1) * mLon,
+                    i * 3000L, 10));
+        java.util.List<Route.Point> drawn =
+                Route.simplifyForDraw(dense, 8.0);
+        check("dense jitter decimated for draw",
+                drawn.size() < 40 && drawn.size() >= 2);
+        check("simplify keeps first+last",
+                drawn.get(0) == dense.get(0)
+                && drawn.get(drawn.size() - 1) == dense.get(199));
+        check("simplify empty/single",
+                Route.simplifyForDraw(new ArrayList<>(), 8).isEmpty()
+                && Route.simplifyForDraw(
+                        java.util.Arrays.asList(dense.get(0)), 8).size() == 1);
+        check("draw simplify distance clamped",
+                Route.drawSimplifyM(19, 35.7) >= 3.0
+                && Route.drawSimplifyM(10, 35.7) <= 20.0);
+        // short route on a 780x300 thumb: honest small shape, tiles
+        // context around it, never frame-filling blob
+        float[][] dp66 = Route.mapFitPoints(dense, 780, 300);
+        float dMinX = 1e9f, dMaxX = -1e9f, dMinY = 1e9f, dMaxY = -1e9f;
+        for (float[] xy : dp66) {
+            dMinX = Math.min(dMinX, xy[0]); dMaxX = Math.max(dMaxX, xy[0]);
+            dMinY = Math.min(dMinY, xy[1]); dMaxY = Math.max(dMaxY, xy[1]);
+        }
+        check("short route small on thumb, context visible",
+                (dMaxX - dMinX) < 0.35 * 780
+                && (dMaxY - dMinY) < 0.6 * 300);
+        check("min fit span floor 200m", Route.MIN_FIT_SPAN_M >= 200.0);
+        check("marker/line dp sizes sane",
+                Route.THUMB_MARKER_R_DP <= 5f
+                && Route.MAP_MARKER_R_DP <= 7f
+                && Route.THUMB_LINE_DP <= 3f
+                && Route.MAP_LINE_DP <= 4f
+                && Route.THUMB_CASING_DP > Route.THUMB_LINE_DP
+                && Route.MAP_CASING_DP > Route.MAP_LINE_DP);
+        try {
+            String thumb66 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/RouteThumbView.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String map66 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/RouteMapView.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String main66 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("no pin watermark inside map surfaces",
+                    !thumb66.contains("drawPinWatermark")
+                    && !map66.contains("38 * d, cy = 34 * d"));
+            check("dp sizes + decimation on all map surfaces",
+                    thumb66.contains("THUMB_MARKER_R_DP")
+                    && thumb66.contains("simplifyForDraw")
+                    && map66.contains("MAP_MARKER_R_DP")
+                    && map66.contains("simplifyForDraw")
+                    && main66.contains("simplifyForDraw"));
+            check("tiles + scale bar still on surfaces",
+                    thumb66.contains("MapTiles.tile")
+                    && thumb66.contains("scaleBar")
+                    && map66.contains("MapTiles.tile")
+                    && map66.contains("scaleBar"));
+        } catch (Exception e) {
+            check("v0.1.66 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

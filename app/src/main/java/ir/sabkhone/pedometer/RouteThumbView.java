@@ -49,7 +49,6 @@ public class RouteThumbView extends View {
         p.setStyle(Paint.Style.FILL);
         p.setColor(theme.bg);
         cv.drawRect(box, p);
-        drawPinWatermark(cv, w, h, d);
         if (!points.isEmpty()) drawRoute(cv, w, h, d);
         cv.restore();
         float inset = Themes.MAP_FRAME_DP * d / 2f;
@@ -61,22 +60,6 @@ public class RouteThumbView extends View {
                 r, r, p);
     }
 
-    /** Faint map-pin watermark (v0.1.56, owner request): drawn under
-     *  the route at low alpha so the line stays fully readable. */
-    private void drawPinWatermark(Canvas cv, int w, int h, float d) {
-        float cx = w - 34 * d, cy = 30 * d, r = 15 * d;
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(theme.primary);
-        p.setAlpha(30);
-        cv.drawCircle(cx, cy, r, p);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        p.setStrokeWidth(r * 1.15f);
-        cv.drawLine(cx, cy + r * 0.4f, cx, cy + r * 1.9f, p);
-        p.setColor(theme.bg);
-        p.setAlpha(46);
-        cv.drawCircle(cx, cy, r * 0.42f, p);
-        p.setAlpha(255);
-    }
 
     private void drawRoute(Canvas cv, int w, int h, float d) {
         Route.MapViewport vp = Route.fitViewport(points, w, h);
@@ -94,36 +77,42 @@ public class RouteThumbView extends View {
                 dest.set(r[0], r[1], r[0] + r[2] + 1, r[1] + r[2] + 1);
                 cv.drawBitmap(b, null, dest, p);
             }
-        float[][] xy = new float[points.size()][2];
-        for (int i = 0; i < points.size(); i++)
-            xy[i] = Route.project(vp, points.get(i).lat,
-                    points.get(i).lon, w, h);
+        // decimated for drawing (v0.1.66): dense jitter must not
+        // merge into a blob on the small card
+        java.util.List<Route.Point> draw = Route.simplifyForDraw(
+                points, Route.drawSimplifyM(vp.zoom,
+                        points.get(points.size() / 2).lat));
+        float[][] xy = new float[draw.size()][2];
+        for (int i = 0; i < draw.size(); i++)
+            xy[i] = Route.project(vp, draw.get(i).lat,
+                    draw.get(i).lon, w, h);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
         // Solid walked segments; gap jumps dashed gray (v0.1.49).
         for (int pass = 0; pass < 2; pass++) {
             p.setColor(pass == 0 ? Color.WHITE : theme.primary);
-            p.setStrokeWidth(pass == 0 ? 9f : 5f);
+            p.setStrokeWidth((pass == 0 ? Route.THUMB_CASING_DP
+                    : Route.THUMB_LINE_DP) * d);
             p.setPathEffect(null);
             for (int i = 1; i < xy.length; i++) {
-                if (Route.isGap(points.get(i - 1), points.get(i))) continue;
+                if (Route.isGap(draw.get(i - 1), draw.get(i))) continue;
                 cv.drawLine(xy[i - 1][0], xy[i - 1][1],
                         xy[i][0], xy[i][1], p);
             }
         }
         p.setColor(Color.parseColor("#8A8A8A"));
-        p.setStrokeWidth(4f);
+        p.setStrokeWidth(1.8f * d);
         p.setPathEffect(new android.graphics.DashPathEffect(
-                new float[]{10f, 8f}, 0));
+                new float[]{4f * d, 3.5f * d}, 0));
         for (int i = 1; i < xy.length; i++) {
-            if (!Route.isGap(points.get(i - 1), points.get(i))) continue;
+            if (!Route.isGap(draw.get(i - 1), draw.get(i))) continue;
             cv.drawLine(xy[i - 1][0], xy[i - 1][1], xy[i][0], xy[i][1], p);
         }
         p.setPathEffect(null);
         p.setStyle(Paint.Style.FILL);
-        dot(cv, xy[0], Color.parseColor("#2E9E5B"));
-        dot(cv, xy[xy.length - 1], Color.parseColor("#D64550"));
+        dot(cv, xy[0], Color.parseColor("#2E9E5B"), d);
+        dot(cv, xy[xy.length - 1], Color.parseColor("#D64550"), d);
         // scale bar + attribution: scale must be readable on the card
         double midLat = points.get(points.size() / 2).lat;
         double[] bar = Route.scaleBar(vp.zoom, midLat, 90 * d);
@@ -150,10 +139,11 @@ public class RouteThumbView extends View {
         }
     }
 
-    private void dot(Canvas cv, float[] xy, int color) {
+    private void dot(Canvas cv, float[] xy, int color, float d) {
+        // small fixed dp (v0.1.66), same visual size on any density
         p.setColor(Color.WHITE);
-        cv.drawCircle(xy[0], xy[1], 9f, p);
+        cv.drawCircle(xy[0], xy[1], (Route.THUMB_MARKER_R_DP + 1.5f) * d, p);
         p.setColor(color);
-        cv.drawCircle(xy[0], xy[1], 6.5f, p);
+        cv.drawCircle(xy[0], xy[1], Route.THUMB_MARKER_R_DP * d, p);
     }
 }

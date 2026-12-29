@@ -1783,40 +1783,49 @@ public class MainActivity extends Activity {
                             ox + r[0], oy + r[1],
                             ox + r[0] + r[2] + 1, oy + r[1] + r[2] + 1), p);
                 }
-            float[][] xy = new float[pts.size()][2];
-            for (int i = 0; i < pts.size(); i++)
-                xy[i] = Route.project(vp, pts.get(i).lat, pts.get(i).lon,
-                        iw, ih);
+            // decimated for drawing (v0.1.66): no jitter blob
+            java.util.List<Route.Point> draw = Route.simplifyForDraw(
+                    pts, Route.drawSimplifyM(vp.zoom,
+                            pts.get(pts.size() / 2).lat));
+            float[][] xy = new float[draw.size()][2];
+            for (int i = 0; i < draw.size(); i++)
+                xy[i] = Route.project(vp, draw.get(i).lat,
+                        draw.get(i).lon, iw, ih);
             p.setStyle(android.graphics.Paint.Style.STROKE);
             p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
             p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
             for (int pass = 0; pass < 2; pass++) {
                 p.setColor(pass == 0 ? theme.softPrimary : theme.primary);
-                p.setStrokeWidth(pass == 0 ? 22f : 12f);
+                p.setStrokeWidth(pass == 0 ? 15f : 8f);
                 p.setPathEffect(null);
                 for (int i = 1; i < xy.length; i++) {
-                    if (Route.isGap(pts.get(i - 1), pts.get(i))) continue;
+                    if (Route.isGap(draw.get(i - 1), draw.get(i))) continue;
                     cv.drawLine(xy[i - 1][0] + ox, xy[i - 1][1] + oy,
                             xy[i][0] + ox, xy[i][1] + oy, p);
                 }
             }
             p.setColor(Color.parseColor("#8A8A8A"));
-            p.setStrokeWidth(9f);
+            p.setStrokeWidth(6f);
             p.setPathEffect(new android.graphics.DashPathEffect(
-                    new float[]{26f, 20f}, 0));
+                    new float[]{18f, 14f}, 0));
             for (int i = 1; i < xy.length; i++) {
-                if (!Route.isGap(pts.get(i - 1), pts.get(i))) continue;
+                if (!Route.isGap(draw.get(i - 1), draw.get(i))) continue;
                 cv.drawLine(xy[i - 1][0] + ox, xy[i - 1][1] + oy,
                         xy[i][0] + ox, xy[i][1] + oy, p);
             }
             p.setPathEffect(null);
             p.setStyle(android.graphics.Paint.Style.FILL);
             if (xy.length > 0) {
+                // small markers with white casing (v0.1.66)
+                p.setColor(Color.WHITE);
+                cv.drawCircle(xy[0][0] + ox, xy[0][1] + oy, 14f, p);
+                cv.drawCircle(xy[xy.length - 1][0] + ox,
+                        xy[xy.length - 1][1] + oy, 14f, p);
                 p.setColor(Color.parseColor("#2E9E5B"));
-                cv.drawCircle(xy[0][0] + ox, xy[0][1] + oy, 18f, p);
+                cv.drawCircle(xy[0][0] + ox, xy[0][1] + oy, 10f, p);
                 p.setColor(Color.parseColor("#D64550"));
                 cv.drawCircle(xy[xy.length - 1][0] + ox,
-                        xy[xy.length - 1][1] + oy, 18f, p);
+                        xy[xy.length - 1][1] + oy, 10f, p);
             }
             // scale bar + tile attribution on the card (v0.1.65)
             {

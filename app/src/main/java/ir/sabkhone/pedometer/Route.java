@@ -521,7 +521,7 @@ public final class Route {
      *  the route bounds with a minimum-span floor and a zoom cap so
      *  scale stays honest — shared by thumbnail, full map, live map
      *  and share card, plus a drawn scale bar. */
-    public static final double MIN_FIT_SPAN_M = 100.0;
+    public static final double MIN_FIT_SPAN_M = 200.0;
     public static final float MAX_FIT_ZOOM = 19f;
 
     /** Fitted map viewport: normalized world center + fractional
@@ -639,6 +639,53 @@ public final class Route {
                 (float) ((tx / (double) across - vp.centerNx) * world + w / 2.0),
                 (float) ((ty / (double) across - vp.centerNy) * world + h / 2.0),
                 (float) (world / across)};
+    }
+
+    // --- draw style (v0.1.66): fixed dp sizes, never px-scaled ---
+    /** Owner photo: route was a blob and a huge green pin covered
+     *  the map. The pin was the in-map watermark (58 dp tall on a
+     *  100 dp thumbnail); markers/line were raw px, so their visual
+     *  size swung with density; and hundreds of jitter points a
+     *  few meters apart, each a round-cap segment, merged into a
+     *  blob. Fix: watermark off the map surfaces, marker/line sizes
+     *  in dp (below), and draw-time decimation (simplifyForDraw). */
+    public static final float THUMB_LINE_DP = 2f;
+    public static final float THUMB_CASING_DP = 3.5f;
+    public static final float THUMB_MARKER_R_DP = 3f;
+    public static final float MAP_LINE_DP = 3f;
+    public static final float MAP_CASING_DP = 5f;
+    public static final float MAP_MARKER_R_DP = 4.5f;
+
+    /** Decimation distance for drawing: ~4 screen px worth of
+     *  ground, clamped so dense jitter collapses but real turns
+     *  survive at any zoom. */
+    public static double drawSimplifyM(double zoom, double lat) {
+        return Math.max(5.0, Math.min(20.0,
+                4.0 * metersPerPixel(zoom, lat)));
+    }
+
+    /** Points to actually draw: first, last, gap boundaries, and
+     *  any point at least minM from the last kept one. Drawing
+     *  every recorded jitter point merged short routes into a
+     *  solid blob; the stored route itself is untouched. */
+    public static java.util.List<Point> simplifyForDraw(
+            List<Point> points, double minM) {
+        java.util.List<Point> out = new java.util.ArrayList<>();
+        if (points == null || points.isEmpty()) return out;
+        for (int i = 0; i < points.size(); i++) {
+            Point pt = points.get(i);
+            boolean keep = i == 0 || i == points.size() - 1
+                    || isGap(points.get(i - 1), pt)
+                    || (i + 1 < points.size()
+                            && isGap(pt, points.get(i + 1)));
+            if (!keep && !out.isEmpty()) {
+                Point last = out.get(out.size() - 1);
+                keep = haversineM(last.lat, last.lon, pt.lat, pt.lon)
+                        >= minM;
+            }
+            if (keep) out.add(pt);
+        }
+        return out;
     }
 
     /** Nice round scale bar near targetPx: {meters, px}. */

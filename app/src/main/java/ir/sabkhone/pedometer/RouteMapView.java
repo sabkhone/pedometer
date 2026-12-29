@@ -245,25 +245,16 @@ public class RouteMapView extends View {
                 cv.drawBitmap(b, null, dest, p);
             }
 
-        // Faint map-pin watermark (v0.1.56): above tiles, under the
-        // route, low alpha — decoration only, line stays readable.
-        {
-            float d = getResources().getDisplayMetrics().density;
-            float cx = 38 * d, cy = 34 * d, r = 16 * d;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(theme.primary);
-            p.setAlpha(34);
-            cv.drawCircle(cx, cy, r, p);
-            p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeWidth(r * 1.15f);
-            cv.drawLine(cx, cy + r * 0.4f, cx, cy + r * 1.9f, p);
-            p.setColor(Color.WHITE);
-            p.setAlpha(52);
-            cv.drawCircle(cx, cy, r * 0.42f, p);
-            p.setAlpha(255);
-        }
+        // No pin watermark on the map itself (v0.1.66): at 58 dp
+        // tall it read as a huge green pin covering the route.
 
         // route polyline with white casing, start/end markers.
+        // Decimated for drawing (v0.1.66) so dense jitter points
+        // do not merge into a blob; sizes in dp, not raw px.
+        float d = getResources().getDisplayMetrics().density;
+        java.util.List<Route.Point> draw = Route.simplifyForDraw(
+                points, Route.drawSimplifyM(zoom,
+                        points.get(points.size() / 2).lat));
         // Drawn as segments, not a Path (v0.1.47): a stroked Path can
         // silently vanish on some phone GPUs; drawLine cannot.
         p.setStyle(Paint.Style.STROKE);
@@ -271,28 +262,29 @@ public class RouteMapView extends View {
         p.setStrokeJoin(Paint.Join.ROUND);
         for (int pass = 0; pass < 2; pass++) {
             p.setColor(pass == 0 ? Color.WHITE : theme.primary);
-            p.setStrokeWidth(pass == 0 ? 18f : 11f);
+            p.setStrokeWidth((pass == 0 ? Route.MAP_CASING_DP
+                        : Route.MAP_LINE_DP) * d);
             p.setPathEffect(null);
-            for (int i = 1; i < points.size(); i++) {
-                if (Route.isGap(points.get(i - 1), points.get(i))) continue;
-                cv.drawLine(screenX(points.get(i - 1).lon, w),
-                        screenY(points.get(i - 1).lat, h),
-                        screenX(points.get(i).lon, w),
-                        screenY(points.get(i).lat, h), p);
+            for (int i = 1; i < draw.size(); i++) {
+                if (Route.isGap(draw.get(i - 1), draw.get(i))) continue;
+                cv.drawLine(screenX(draw.get(i - 1).lon, w),
+                        screenY(draw.get(i - 1).lat, h),
+                        screenX(draw.get(i).lon, w),
+                        screenY(draw.get(i).lat, h), p);
             }
         }
         // Gap jumps (pause/taxi, v0.1.49): dashed gray, never a solid
         // fake walking line; excluded from distance/speed too.
         p.setColor(Color.parseColor("#8A8A8A"));
-        p.setStrokeWidth(7f);
+        p.setStrokeWidth(2.5f * d);
         p.setPathEffect(new android.graphics.DashPathEffect(
-                new float[]{18f, 14f}, 0));
-        for (int i = 1; i < points.size(); i++) {
-            if (!Route.isGap(points.get(i - 1), points.get(i))) continue;
-            cv.drawLine(screenX(points.get(i - 1).lon, w),
-                    screenY(points.get(i - 1).lat, h),
-                    screenX(points.get(i).lon, w),
-                    screenY(points.get(i).lat, h), p);
+                new float[]{6f * d, 5f * d}, 0));
+        for (int i = 1; i < draw.size(); i++) {
+            if (!Route.isGap(draw.get(i - 1), draw.get(i))) continue;
+            cv.drawLine(screenX(draw.get(i - 1).lon, w),
+                    screenY(draw.get(i - 1).lat, h),
+                    screenX(draw.get(i).lon, w),
+                    screenY(draw.get(i).lat, h), p);
         }
         p.setPathEffect(null);
         p.setStyle(Paint.Style.FILL);
@@ -304,37 +296,40 @@ public class RouteMapView extends View {
         // short route never masquerades as a long one
         {
             double midLat = points.get(points.size() / 2).lat;
-            double[] bar = Route.scaleBar(zoom, midLat, 220);
-            float bx = w - 24 - (float) bar[1], by = h - 44;
+            double[] bar = Route.scaleBar(zoom, midLat, 90 * d);
+            float bx = w - 10 * d - (float) bar[1], by = h - 16 * d;
             p.setStyle(Paint.Style.FILL);
             p.setColor(Color.argb(200, 255, 255, 255));
-            cv.drawRect(bx - 8, by - 34, w - 12, by + 12, p);
+            cv.drawRect(bx - 4 * d, by - 18 * d, w - 6 * d, by + 5 * d, p);
             p.setColor(Color.parseColor("#333333"));
-            p.setStrokeWidth(5f);
+            p.setStrokeWidth(2f * d);
             cv.drawLine(bx, by, bx + (float) bar[1], by, p);
-            cv.drawLine(bx, by - 8, bx, by + 8, p);
-            cv.drawLine(bx + (float) bar[1], by - 8,
-                    bx + (float) bar[1], by + 8, p);
-            p.setTextSize(22f);
+            cv.drawLine(bx, by - 3 * d, bx, by + 3 * d, p);
+            cv.drawLine(bx + (float) bar[1], by - 3 * d,
+                    bx + (float) bar[1], by + 3 * d, p);
+            p.setTextSize(10 * d);
             p.setTextAlign(Paint.Align.CENTER);
             cv.drawText(Route.scaleLabelFa(bar[0]),
-                    bx + (float) bar[1] / 2, by - 12, p);
+                    bx + (float) bar[1] / 2, by - 5 * d, p);
             p.setTextAlign(Paint.Align.LEFT);
         }
 
         // attribution (required by OSM tile policy)
         p.setColor(Color.argb(200, 255, 255, 255));
-        cv.drawRect(0, h - 30, 330, h, p);
+        p.setTextSize(9 * d);
+        float attrW = p.measureText("© OpenStreetMap contributors");
+        cv.drawRect(0, h - 14 * d, attrW + 8 * d, h, p);
         p.setColor(Color.parseColor("#333333"));
-        p.setTextSize(20f);
-        cv.drawText("© OpenStreetMap contributors", 8, h - 9, p);
+        cv.drawText("© OpenStreetMap contributors", 4 * d, h - 4 * d, p);
     }
 
     private void marker(Canvas cv, Route.Point pt, int w, int h, int color) {
+        // small fixed dp (v0.1.66), same visual size on any density
+        float d = getResources().getDisplayMetrics().density;
         float x = screenX(pt.lon, w), y = screenY(pt.lat, h);
         p.setColor(Color.WHITE);
-        cv.drawCircle(x, y, 15f, p);
+        cv.drawCircle(x, y, (Route.MAP_MARKER_R_DP + 2f) * d, p);
         p.setColor(color);
-        cv.drawCircle(x, y, 11f, p);
+        cv.drawCircle(x, y, Route.MAP_MARKER_R_DP * d, p);
     }
 }
