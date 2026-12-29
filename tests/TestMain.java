@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.69", UpdateChecker.CURRENT_VERSION.equals("0.1.69"));
+        check("current version 0.1.70", UpdateChecker.CURRENT_VERSION.equals("0.1.70"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.70", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.71", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2469,9 +2469,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.69 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.69\"")
-                    && manifest61.contains("android:versionCode=\"70\""));
+            check("version 0.1.70 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.70\"")
+                    && manifest61.contains("android:versionCode=\"71\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2959,6 +2959,50 @@ public class TestMain {
                     main69.contains("موقعیت «همیشه» (ثبت با صفحه خاموش)"));
         } catch (Exception e) {
             check("v0.1.69 source guards", false);
+        }
+
+        // --- v0.1.70: no text overflow + blinking guide ---
+        {
+            boolean linesShort = true;
+            for (Permissions.Step st : Permissions.Step.values()) {
+                linesShort &= Permissions.titleFa(st).length() <= 34;
+                linesShort &= Permissions.whyFa(st).length() <= 190;
+                for (String line : Permissions.guideStepsFa(st))
+                    linesShort &= line.length() <= 48;
+                for (String row : Permissions.guideMockRowsFa(st))
+                    linesShort &= row.length() <= 48;
+                linesShort &= Permissions.guideTargetIndexFa(st)
+                        < Permissions.guideMockRowsFa(st).length;
+            }
+            check("guide lines short enough to wrap in frame", linesShort);
+            check("background guide names always-allow target",
+                    Permissions.guideMockRowsFa(
+                            Permissions.Step.BACKGROUND_LOCATION)[
+                            Permissions.guideTargetIndexFa(
+                                    Permissions.Step.BACKGROUND_LOCATION)]
+                            .contains("همیشه اجازه بده"));
+        }
+        try {
+            String main70 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/MainActivity.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("blinking outline guide wired",
+                    main70.contains("blinkHighlight")
+                    && main70.contains("showSettingsGuide")
+                    && main70.contains("ValueAnimator.INFINITE"));
+            check("guide before system settings, honest overlay limit",
+                    main70.contains("guideStepsFa")
+                    && main70.contains("نمی‌نشیند"));
+            check("long toast becomes wrapping dialog",
+                    main70.contains("s.length() > 110"));
+            check("captions wrap full frame width",
+                    main70.contains("setBreakStrategy")
+                    && main70.contains("t.setEllipsize(null)"));
+            check("no overlay permission requested",
+                    !main70.contains("SYSTEM_ALERT_WINDOW"));
+        } catch (Exception e) {
+            check("v0.1.70 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

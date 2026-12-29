@@ -138,6 +138,56 @@ public final class Permissions {
         }
     }
 
+    /** Short tap-by-tap path shown BEFORE opening system settings
+     *  (v0.1.70). Each line is deliberately short so it wraps inside
+     *  its frame even at large font — long instruction toasts spilled
+     *  out of their box on the owner's phone. The app cannot draw a
+     *  blinking outline over the phone's own settings without an
+     *  overlay permission (not requested), so the dialog shows a
+     *  mock of the target row with the blinking outline instead. */
+    public static String[] guideStepsFa(Step s) {
+        switch (s) {
+            case BACKGROUND_LOCATION:
+                return new String[]{
+                        "۱. در صفحه‌ای که باز می‌شود",
+                        "«مجوزها» را بزن.",
+                        "۲. «موقعیت مکانی» را بزن.",
+                        "۳. «همیشه اجازه بده» را انتخاب کن.",
+                        "۴. با دکمه برگشت به قدم‌شمار برگرد."};
+            case BATTERY:
+                return new String[]{
+                        "۱. در پنجره گوشی «اجازه بده» را بزن.",
+                        "۲. اگر فهرست باتری باز شد،",
+                        "«قدم‌شمار» را پیدا کن و رویش بزن.",
+                        "۳. حالت «بدون محدودیت» را انتخاب کن.",
+                        "۴. با دکمه برگشت به قدم‌شمار برگرد."};
+            default:
+                return new String[]{
+                        "۱. در صفحه‌ای که باز می‌شود",
+                        "اجازه را روشن کن.",
+                        "۲. با دکمه برگشت به قدم‌شمار برگرد."};
+        }
+    }
+
+    /** Mock rows of the system screen, target row last-marked by
+     *  guideTargetIndexFa — rendered with a blinking outline. */
+    public static String[] guideMockRowsFa(Step s) {
+        switch (s) {
+            case BACKGROUND_LOCATION:
+                return new String[]{"فقط هنگام استفاده از برنامه",
+                        "همیشه اجازه بده", "اجازه نده"};
+            case BATTERY:
+                return new String[]{"بهینه‌سازی باتری: روشن",
+                        "بدون محدودیت (اجازه اجرای پس‌زمینه)"};
+            default:
+                return new String[]{"اجازه: خاموش", "اجازه: روشن"};
+        }
+    }
+
+    public static int guideTargetIndexFa(Step s) {
+        return s == Step.BACKGROUND_LOCATION ? 1 : 1;
+    }
+
     /** Honest one-line result after finishing or skipping. */
     public static String summaryFa(State st, int sdk, boolean skipped) {
         if (!anyKeyMissing(st, sdk))

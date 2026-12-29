@@ -1,6 +1,7 @@
 package ir.sabkhone.pedometer;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -98,6 +99,8 @@ public class MainActivity extends Activity {
     private LinearLayout permOnboardRows;
     private Button permOnboardMainBtn;
     private boolean permFlowActive = false;
+    private final java.util.EnumSet<Permissions.Step> permFlowSkipped =
+            java.util.EnumSet.noneOf(Permissions.Step.class);
     private Permissions.Step permFlowAwaitingReturn = null;
     /** Settings permission toggle awaiting return from system
      *  settings (v0.1.69): label, permission (or install/battery),
@@ -1017,6 +1020,7 @@ public class MainActivity extends Activity {
         Permissions.State st = permissionState();
         int sdk = Build.VERSION.SDK_INT;
         permOnboardRows.removeAllViews();
+        boolean blinked = false;
         for (Permissions.Step step : Permissions.Step.values()) {
             if (!Permissions.stepApplies(step, sdk)) continue;
             boolean ok = st.granted(step);
@@ -1026,6 +1030,9 @@ public class MainActivity extends Activity {
                     ok ? TEAL : TEAL_DARK, true));
             row.addView(tv(Permissions.whyFa(step), 13, MUTED, false));
             permOnboardRows.addView(row);
+            // Kinemaster-style guide (v0.1.70): blinking outline on
+            // the first row still missing its permission
+            if (!ok && !blinked) { blinkHighlight(row, 28); blinked = true; }
         }
         if (permOnboardMainBtn != null)
             permOnboardMainBtn.setText(
@@ -1043,6 +1050,7 @@ public class MainActivity extends Activity {
         int sdk = Build.VERSION.SDK_INT;
         java.util.List<String> batch = Permissions.batchPermissions(st, sdk);
         permFlowActive = true;
+        permFlowSkipped.clear();
         if (!batch.isEmpty()) {
             toast("گوشی هر اجازه را جدا می‌پرسد؛ همه را تأیید کن");
             requestPermissions(batch.toArray(new String[0]),
@@ -1056,44 +1064,46 @@ public class MainActivity extends Activity {
         Permissions.State st = permissionState();
         Permissions.Step next = Permissions.nextGuidanceStep(
                 st, Build.VERSION.SDK_INT);
+        // a guidance step the user skipped in its dialog is not
+        // offered again in this flow (no loop)
+        if (next != null && permFlowSkipped.contains(next))
+            next = next == Permissions.Step.BACKGROUND_LOCATION
+                    && !st.battery && !permFlowSkipped.contains(
+                            Permissions.Step.BATTERY)
+                    ? Permissions.Step.BATTERY : null;
         refreshPermissionOnboarding();
         if (next == null) {
             finishPermissionOnboarding(false);
             return;
         }
-        permFlowAwaitingReturn = next;
-        if (next == Permissions.Step.BACKGROUND_LOCATION) {
-            toast("قدم آخر موقعیت: در تنظیمات برنامه، مجوزها ← موقعیت "
-                    + "مکانی ← «همیشه اجازه بده» را انتخاب کن و برگرد");
-            try {
-                startActivity(new Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                permFlowAwaitingReturn = null;
-                toast("تنظیمات برنامه باز نشد؛ بعداً از تنظیمات ← دسترسی‌ها "
-                        + "موقعیت را روی «همیشه» بگذار");
-                advancePermissionFlow();
-            }
-        } else { // BATTERY guidance
-            toast("اجازه اجرای پس‌زمینه را تأیید کن تا شمارش با صفحه "
-                    + "خاموش هم ادامه داشته باشد");
-            try {
-                startActivity(new Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(
-                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-                } catch (Exception e2) {
-                    permFlowAwaitingReturn = null;
-                    toast("صفحه تنظیمات باتری باز نشد؛ بعداً از تنظیمات ← "
-                            + "دسترسی‌ها فعالش کن");
-                    finishPermissionOnboarding(false);
-                }
-            }
-        }
+        final Permissions.Step step = next;
+        showSettingsGuide(Permissions.titleFa(step),
+                Permissions.guideStepsFa(step),
+                Permissions.guideMockRowsFa(step),
+                Permissions.guideTargetIndexFa(step),
+                () -> {
+                    permFlowAwaitingReturn = step;
+                    try {
+                        if (step == Permissions.Step.BACKGROUND_LOCATION) {
+                            startActivity(new Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())));
+                        } else {
+                            startActivity(new Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:" + getPackageName())));
+                        }
+                    } catch (Exception e) {
+                        permFlowAwaitingReturn = null;
+                        toast("تنظیمات گوشی باز نشد؛ بعداً از تنظیمات ← دسترسی‌ها");
+                        permFlowSkipped.add(step);
+                        advancePermissionFlow();
+                    }
+                },
+                () -> {
+                    permFlowSkipped.add(step);
+                    advancePermissionFlow();
+                });
     }
 
     private void finishPermissionOnboarding(boolean skipped) {
@@ -2846,17 +2856,21 @@ public class MainActivity extends Activity {
                         Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                         != PackageManager.PERMISSION_GRANTED) {
             Button bgLoc = bigButton("📍 اجازه موقعیت «همیشه» برای ثبت با صفحه خاموش", CORAL);
-            bgLoc.setOnClickListener(v -> {
-                try {
-                    Intent i = new Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.parse("package:" + getPackageName()));
-                    startActivity(i);
-                    toast("در تنظیمات برنامه: مجوزها ← موقعیت مکانی ← «همیشه اجازه بده» را انتخاب کن");
-                } catch (Exception e) {
-                    toast("تنظیمات برنامه باز نشد؛ از تنظیمات گوشی مجوز موقعیت قدم‌شمار را روی «همیشه» بگذار");
-                }
-            });
+            blinkHighlight(bgLoc, 16); // guide eye to the needed tap
+            bgLoc.setOnClickListener(v -> showSettingsGuide(
+                    Permissions.titleFa(Permissions.Step.BACKGROUND_LOCATION),
+                    Permissions.guideStepsFa(Permissions.Step.BACKGROUND_LOCATION),
+                    Permissions.guideMockRowsFa(Permissions.Step.BACKGROUND_LOCATION),
+                    Permissions.guideTargetIndexFa(Permissions.Step.BACKGROUND_LOCATION),
+                    () -> {
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            toast("تنظیمات برنامه باز نشد؛ از تنظیمات گوشی مجوز موقعیت را روی «همیشه» بگذار");
+                        }
+                    }, null));
             routeCard.addView(bgLoc);
             routeCard.addView(caption("اگر اجازه موقعیت فقط «هنگام استفاده» باشد، "
                     + "ثبت مسیر با صفحه خاموش ممکن است قطع شود و نقشه فقط یک نقطه شود. "
@@ -3289,14 +3303,21 @@ public class MainActivity extends Activity {
                 toast("نصب به‌روزرسانی در این گوشی اجازه جدا نمی‌خواهد ✅");
                 return;
             }
-            permSettingsAwaitLabel = "نصب به‌روزرسانی";
-            permSettingsAwaitPermission = "install";
-            permSettingsWantOn = !installOn;
-            toast(installOn
-                    ? "خاموش کردنش دست گوشی است؛ در صفحه‌ای که باز می‌شود خاموشش کن و برگرد"
-                    : "در صفحه‌ای که باز می‌شود روشنش کن و برگرد");
-            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getPackageName())));
+            showSettingsGuide("📦 نصب به‌روزرسانی",
+                    new String[]{"۱. در صفحه‌ای که باز می‌شود",
+                            installOn ? "گزینه نصب را خاموش کن."
+                                    : "گزینه نصب را روشن کن.",
+                            "۲. با دکمه برگشت به قدم‌شمار برگرد."},
+                    new String[]{"اجازه نصب: خاموش", "اجازه نصب: روشن"},
+                    installOn ? 0 : 1,
+                    () -> {
+                        permSettingsAwaitLabel = "نصب به‌روزرسانی";
+                        permSettingsAwaitPermission = "install";
+                        permSettingsWantOn = !installOn;
+                        startActivity(new Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName())));
+                    }, null);
         });
         permCard.addView(installPerm);
         // background-run exemption: OEM battery killers are the likeliest
@@ -3315,36 +3336,48 @@ public class MainActivity extends Activity {
         bgRun.setTextSize(14);
         bgRun.setOnClickListener(v -> {
             if (isBatteryExempt()) {
-                permSettingsAwaitLabel = "اجرای پس‌زمینه";
-                permSettingsAwaitPermission = "battery";
-                permSettingsWantOn = false;
-                toast("خاموش کردنش دست گوشی است؛ در فهرست باتری قدم‌شمار را "
-                        + "به حالت عادی برگردان و برگرد");
-                try {
-                    startActivity(new Intent(
-                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-                } catch (Exception e) {
-                    permSettingsAwaitLabel = null;
-                    permSettingsAwaitPermission = null;
-                    toast("صفحه تنظیمات باتری باز نشد؛ از تنظیمات گوشی خاموشش کن");
-                }
+                showSettingsGuide("🔋 اجرای پس‌زمینه",
+                        new String[]{"۱. در فهرست باتری «قدم‌شمار» را پیدا کن.",
+                                "۲. رویش بزن و حالت عادی را انتخاب کن.",
+                                "۳. با دکمه برگشت به قدم‌شمار برگرد."},
+                        new String[]{"بدون محدودیت", "بهینه‌سازی باتری: روشن"},
+                        1,
+                        () -> {
+                            permSettingsAwaitLabel = "اجرای پس‌زمینه";
+                            permSettingsAwaitPermission = "battery";
+                            permSettingsWantOn = false;
+                            try {
+                                startActivity(new Intent(
+                                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                            } catch (Exception e) {
+                                permSettingsAwaitLabel = null;
+                                permSettingsAwaitPermission = null;
+                                toast("صفحه تنظیمات باتری باز نشد؛ از تنظیمات گوشی خاموشش کن");
+                            }
+                        }, null);
                 return;
             }
-            batteryExemptionAsked = true;
-            try {
-                startActivity(new Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(
-                            Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-                } catch (Exception e2) {
-                    batteryExemptionAsked = false;
-                    toast("صفحه تنظیمات باتری باز نشد؛ از تنظیمات گوشی، باتری، "
-                            + "قدم‌شمار را روی «بدون محدودیت» بگذار");
-                }
-            }
+            showSettingsGuide("🔋 اجرای پس‌زمینه",
+                    Permissions.guideStepsFa(Permissions.Step.BATTERY),
+                    Permissions.guideMockRowsFa(Permissions.Step.BATTERY),
+                    Permissions.guideTargetIndexFa(Permissions.Step.BATTERY),
+                    () -> {
+                        batteryExemptionAsked = true;
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            try {
+                                startActivity(new Intent(
+                                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                            } catch (Exception e2) {
+                                batteryExemptionAsked = false;
+                                toast("صفحه تنظیمات باتری باز نشد؛ از تنظیمات گوشی، باتری، "
+                                        + "قدم‌شمار را روی «بدون محدودیت» بگذار");
+                            }
+                        }
+                    }, null);
         });
         permCard.addView(bgRun);
         // hibernating phones (v0.1.41): lock in recents + unrestricted
@@ -3886,6 +3919,9 @@ public class MainActivity extends Activity {
     private TextView caption(String text) {
         TextView t = tv("ℹ️ " + text, 11, MUTED, false);
         t.setPadding(dp(8), 0, dp(8), dp(10));
+        // full frame width + wrap: long captions stay inside the
+        // card at any font size instead of spilling out (v0.1.70)
+        t.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         return t;
     }
 
@@ -3964,28 +4000,131 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[]{permission}, REQ_PERM_ROW);
                 return;
             }
-            // off (or background location on): only system settings
-            permSettingsAwaitLabel = label;
-            permSettingsAwaitPermission = permission;
-            permSettingsWantOn = !granted;
-            toast(granted
-                    ? "خاموش کردنش دست گوشی است؛ در تنظیمات برنامه مجوز «"
-                            + label + "» را خاموش کن و برگرد"
-                    : "در تنظیمات برنامه مجوز «" + label
-                            + "» را روشن کن و برگرد");
-            try {
-                startActivity(new Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Exception e) {
-                permSettingsAwaitLabel = null;
-                permSettingsAwaitPermission = null;
-                toast("تنظیمات برنامه باز نشد؛ از تنظیمات گوشی مجوز «"
-                        + label + "» قدم‌شمار را عوض کن");
-            }
+            // off (or background location on): only system settings.
+            // Guide first (v0.1.70): short steps + blinking mock of
+            // the exact option to tap, instead of a long toast.
+            boolean bgLoc = Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                    .equals(permission);
+            showSettingsGuide(label,
+                    bgLoc ? Permissions.guideStepsFa(
+                                    Permissions.Step.BACKGROUND_LOCATION)
+                            : new String[]{"۱. در صفحه‌ای که باز می‌شود",
+                                    "«مجوزها» را بزن.",
+                                    "۲. «" + label + "» را "
+                                            + (granted ? "خاموش" : "روشن")
+                                            + " کن.",
+                                    "۳. با دکمه برگشت به قدم‌شمار برگرد."},
+                    bgLoc ? Permissions.guideMockRowsFa(
+                                    Permissions.Step.BACKGROUND_LOCATION)
+                            : new String[]{label + ": خاموش",
+                                    label + ": روشن"},
+                    bgLoc ? Permissions.guideTargetIndexFa(
+                                    Permissions.Step.BACKGROUND_LOCATION)
+                            : granted ? 0 : 1,
+                    () -> {
+                        permSettingsAwaitLabel = label;
+                        permSettingsAwaitPermission = permission;
+                        permSettingsWantOn = !granted;
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            permSettingsAwaitLabel = null;
+                            permSettingsAwaitPermission = null;
+                            toast("تنظیمات برنامه باز نشد؛ از تنظیمات گوشی مجوز قدم‌شمار را عوض کن");
+                        }
+                    }, null);
         });
         wrap.addView(b);
+        if (settingsOnly && !granted) blinkHighlight(b, 16);
         return wrap;
+    }
+
+    /** Blinking outline guide (v0.1.70, Kinemaster-style): animated
+     *  foreground border so the eye lands on the row/button to tap.
+     *  Foreground keeps the card/button background intact; the
+     *  animation stops when the view leaves the screen. */
+    private void blinkHighlight(View v, int radiusDp) {
+        GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(dp(radiusDp));
+        ring.setColor(Color.TRANSPARENT);
+        ring.setStroke(dp(3), CORAL);
+        v.setForeground(ring);
+        ValueAnimator anim = ValueAnimator.ofInt(40, 255);
+        anim.setDuration(480);
+        anim.setRepeatMode(ValueAnimator.REVERSE);
+        anim.setRepeatCount(ValueAnimator.INFINITE);
+        anim.addUpdateListener(a -> {
+            int alpha = (Integer) a.getAnimatedValue();
+            ring.setStroke(dp(3), Color.argb(alpha, Color.red(CORAL),
+                    Color.green(CORAL), Color.blue(CORAL)));
+            v.invalidate();
+        });
+        v.addOnAttachStateChangeListener(
+                new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View view) {
+                        if (!anim.isStarted()) anim.start();
+                    }
+                    @Override public void onViewDetachedFromWindow(View view) {
+                        anim.cancel();
+                    }
+                });
+        if (v.isAttachedToWindow()) anim.start();
+    }
+
+    /** Instruction dialog before opening the phone's own settings
+     *  (v0.1.70): short numbered steps that wrap inside the frame,
+     *  plus a mock of the settings list whose target row carries
+     *  the blinking outline. Honest limit, stated in the dialog:
+     *  the app cannot draw over the phone's settings screen (that
+     *  needs an overlay permission, deliberately not requested),
+     *  so the blink lives here, on the mock. */
+    private void showSettingsGuide(String title, String[] steps,
+                                   String[] mockRows, int targetIndex,
+                                   Runnable open, Runnable skip) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        box.setPadding(dp(20), dp(16), dp(20), dp(8));
+        for (String step : steps)
+            box.addView(tv(step, 15, TEAL_DARK, false));
+        box.addView(tv("در صفحه گوشی دنبال این گزینه بگرد:", 13, MUTED, true));
+        LinearLayout mock = new LinearLayout(this);
+        mock.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable mockBg = new GradientDrawable();
+        mockBg.setCornerRadius(dp(14));
+        mockBg.setColor(BG);
+        mockBg.setStroke(dp(1), PINK_SOFT);
+        mock.setBackground(mockBg);
+        mock.setPadding(dp(10), dp(8), dp(10), dp(8));
+        for (int i = 0; i < mockRows.length; i++) {
+            boolean target = i == targetIndex;
+            TextView row = tv((target ? "◉ " : "○ ") + mockRows[i],
+                    15, target ? TEAL_DARK : MUTED, target);
+            row.setPadding(dp(10), dp(10), dp(10), dp(10));
+            mock.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            if (target) blinkHighlight(row, 10);
+        }
+        LinearLayout.LayoutParams mockLp =
+                new LinearLayout.LayoutParams(-1, -2);
+        mockLp.setMargins(0, dp(6), 0, dp(6));
+        box.addView(mock, mockLp);
+        box.addView(caption("خط چشمک‌زن روی صفحه تنظیمات خود گوشی "
+                + "نمی‌نشیند؛ اندروید اجازه‌اش را به برنامه نمی‌دهد. "
+                + "همین گزینه چشمک‌زن را آنجا پیدا کن."));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("👉 " + title)
+                .setView(sv)
+                .setPositiveButton("باز کردن تنظیمات گوشی",
+                        (d, w) -> { if (open != null) open.run(); });
+        if (skip != null)
+            b.setNegativeButton("رد کن", (d, w) -> skip.run());
+        else
+            b.setNegativeButton("بعداً", null);
+        b.show();
     }
 
     // ---------- ui helpers ----------
@@ -3999,6 +4138,10 @@ public class MainActivity extends Activity {
         t.setTypeface(bold ? fontBold : font);
         t.setPadding(0, dp(4), 0, dp(4));
         t.setLineSpacing(dp(3), 1.08f);
+        t.setSingleLine(false); // wrap inside frame, never spill
+        t.setEllipsize(null);
+        if (Build.VERSION.SDK_INT >= 23)
+            t.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         return t;
     }
 
@@ -4162,10 +4305,11 @@ public class MainActivity extends Activity {
         b.setLetterSpacing(0.01f);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(false); // wraps at large system font, no truncation
-        b.setMaxLines(3);
+        b.setMaxLines(4);
+        b.setEllipsize(null);
         b.setMinHeight(dp(56));
         b.setPadding(dp(14), dp(12), dp(14), dp(12));
-        autoFit(b, 12, 16);
+        autoFit(b, 10, 16);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(8), 0, dp(8));
         b.setLayoutParams(lp);
@@ -4252,5 +4396,17 @@ public class MainActivity extends Activity {
                 .setPositiveButton("باشه", null).show();
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+    /** Short messages toast; long ones (instructions, summaries)
+     *  open a wrapping dialog instead — a long toast spilled out
+     *  of its frame on the owner's phone (v0.1.70). */
+    private void toast(String s) {
+        if (s != null && s.length() > 110 && !isFinishing()) {
+            try {
+                new AlertDialog.Builder(this).setMessage(s)
+                        .setPositiveButton("باشه", null).show();
+                return;
+            } catch (Exception ignored) { /* fall through to toast */ }
+        }
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
 }
