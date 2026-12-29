@@ -205,6 +205,9 @@ public class MainActivity extends Activity {
         StepService.noteVersionIfChanged(this);
         StepService.todayStepsAuthoritative(this);
         maybeAutoStartCounting();
+        // v0.1.67: app in foreground — re-assert location FGS type so a
+        // route started from background (type refused) upgrades now
+        if (StepService.routeEnabled(this)) StepService.syncRoute(this);
         checkUpdateSilently();
         if (!suppressSplashOnce) {
             maybeShowWhatsNewOnce();
@@ -230,6 +233,9 @@ public class MainActivity extends Activity {
         // even if a launcher dropped an earlier update (v0.1.25).
         StepService.todayStepsAuthoritative(this);
         maybeAutoStartCounting();
+        // v0.1.67: app in foreground — re-assert location FGS type so a
+        // route started from background (type refused) upgrades now
+        if (StepService.routeEnabled(this)) StepService.syncRoute(this);
         PedometerWidget.refreshAll(this);
         PedometerWidgetLarge.refreshAll(this);
         if (batteryExemptionAsked) {
@@ -1434,11 +1440,13 @@ public class MainActivity extends Activity {
                     ? db.routePoints(a) : new java.util.ArrayList<>();
             map.setPoints(now);
             guide.setText(Route.guidanceFa(mapState()));
-            info.setText(now.isEmpty()
+            info.setText((now.isEmpty()
                     ? "هنوز نقطه‌ای نرسیده؛ در فضای باز راه برو."
                     : "نقطه‌های ثبت‌شده: " + Fa.num(now.size())
                             + " • مسافت GPS: "
-                            + fmtDist(Route.distanceM(now) / 1000.0, 2));
+                            + fmtDist(Route.distanceM(now) / 1000.0, 2))
+                    + (StepService.routeCountersFa.isEmpty() ? ""
+                            : "\n" + StepService.routeCountersFa));
             ui.postDelayed(refresh[0], 5000);
         };
         refresh[0].run();
@@ -2592,6 +2600,31 @@ public class MainActivity extends Activity {
                         + "خودت از تاریخچه حذفشان کنی."
                 : "روشنش کنی اول اجازه موقعیت خواسته می‌شود و فقط هنگام شمارش، مسیرت "
                         + "روی گوشی ذخیره می‌شود؛ آپلود نمی‌شود و داخل پشتیبان هم نمی‌رود."));
+        // v0.1.67: background location — with only while-in-use
+        // permission, a route restarted from background records
+        // nothing screen-off. Offer the system settings step plainly.
+        if (routeOn && Build.VERSION.SDK_INT >= 29
+                && checkSelfPermission(
+                        Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        != PackageManager.PERMISSION_GRANTED) {
+            Button bgLoc = bigButton("📍 اجازه موقعیت «همیشه» برای ثبت با صفحه خاموش", CORAL);
+            bgLoc.setOnClickListener(v -> {
+                try {
+                    Intent i = new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                    toast("در تنظیمات برنامه: مجوزها ← موقعیت مکانی ← «همیشه اجازه بده» را انتخاب کن");
+                } catch (Exception e) {
+                    toast("تنظیمات برنامه باز نشد؛ از تنظیمات گوشی مجوز موقعیت قدم‌شمار را روی «همیشه» بگذار");
+                }
+            });
+            routeCard.addView(bgLoc);
+            routeCard.addView(caption("اگر اجازه موقعیت فقط «هنگام استفاده» باشد، "
+                    + "ثبت مسیر با صفحه خاموش ممکن است قطع شود و نقشه فقط یک نقطه شود. "
+                    + "«همیشه» مطمئن‌ترین حالت برای پیاده‌روی طولانی است؛ موقعیت فقط روی "
+                    + "همین گوشی و فقط هنگام شمارش ثبت می‌شود."));
+        }
         // --- minimum route to save (v0.1.48, adjustable) ---
         int curMin = StepService.savedRouteMinSteps(this);
         routeCard.addView(tv("📏 حداقل مسیر برای ذخیره نقشه: "

@@ -172,6 +172,15 @@ public class StepService extends Service implements SensorEventListener {
     /** Live route for the map UI: DB id + accepted point count. */
     public static volatile long activeRouteId = -1;
     public static volatile int routePointCount = 0;
+    /** v0.1.67 diagnostics: point pipeline counters, visible in the
+     *  live map card + diagnostics so starvation is never silent. */
+    public static volatile String routeCountersFa = "";
+    public static volatile long routeLastPointAtMs = 0;
+    public static volatile boolean routeLocationFgs = false;
+    private Route.PointFilter routeFilter;
+    private double routeDistanceM = 0;
+    private boolean locationFgsGranted = false;
+    private boolean locationFgsRefusedLogged = false;
 
     /** Authoritative today count for UI/diagnostics: DB value (restored
      *  from hourly buckets if the day row was lost), never below the
@@ -856,6 +865,25 @@ public class StepService extends Service implements SensorEventListener {
                 } catch (Throwable ignored) {}
             }
         }
+        // v0.1.67: route starvation watchdog — recording but no point
+        // for 3+ minutes while counting: re-register providers and
+        // re-assert location FGS type, and say so in diagnostics.
+        if (routeRecordingActive && routeId > 0 && !idlePaused) {
+            long sincePoint = routeLastPointAtMs > 0
+                    ? System.currentTimeMillis() - routeLastPointAtMs
+                    : Long.MAX_VALUE;
+            if (sincePoint > 180_000) {
+                startForegroundCompat(true);
+                unregisterRouteListener();
+                boolean ok = registerRouteListener();
+                Diagnostics.log(this, "سه دقیقه است نقطه مسیر نرسیده ("
+                        + (routeFilter != null ? routeFilter.countersFa()
+                                : "هنوز نقطه‌ای نرسیده")
+                        + ")؛ موقعیت‌یاب دوباره وصل شد"
+                        + (ok ? "" : " ولی GPS گوشی خاموش است"));
+                routeLastPointAtMs = System.currentTimeMillis();
+            }
+        }
         if (Features.watchdogLogDue(idlePaused, watchdogTicks))
             Diagnostics.log(this, Diagnostics.heartbeatFa(idlePaused,
                     todayStepsAuthoritative(this),
@@ -956,12 +984,40 @@ public class StepService extends Service implements SensorEventListener {
      *  then untyped; if all are refused, log plainly and stop self
      *  inside the start window instead of crashing the process. */
     private void startForegroundCompat(boolean wantRoute) {
+        // v0.1.67 ROOT CAUSE of the 123-minute dot: the watchdog (and
+        // idle-wake/battery paths) re-called startForeground with
+        // wantRoute=false every ~3 minutes, which REPLACED the
+        // foreground-service type health|location with health-only.
+        // With only while-in-use location permission, background
+        // location delivery then stops screen-off — the first minutes
+        // recorded, the rest of the walk never arrived. Never
+        // downgrade: once location type is granted (or a route is
+        // recording / wanted with permission), keep it.
+        boolean wantLocation = wantRoute || locationFgsGranted
+                || routeRecordingActive
+                || (routeEnabled(this) && hasLocationPermission(this)
+                        && (running || idlePaused));
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
-                if (wantRoute) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-                try { startForeground(1, buildNotification(), type); return; }
-                catch (Exception e) { /* fall through to health-only */ }
+                if (wantLocation) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                try {
+                    startForeground(1, buildNotification(), type);
+                    if (wantLocation) {
+                        locationFgsGranted = true;
+                        routeLocationFgs = true;
+                        locationFgsRefusedLogged = false;
+                    }
+                    return;
+                } catch (Exception e) { /* fall through to health-only */ }
+                if (wantLocation && !locationFgsRefusedLogged) {
+                    locationFgsRefusedLogged = true;
+                    routeLocationFgs = false;
+                    Diagnostics.log(this, "گوشی اجازه ثبت مسیر در پس‌زمینه را"
+                            + " نداد (شروع از پس‌زمینه)؛ برنامه را باز کن تا"
+                            + " ثبت مسیر با صفحه خاموش فعال شود، یا اجازه"
+                            + " موقعیت را روی «همیشه» بگذار");
+                }
                 try {
                     startForeground(1, buildNotification(),
                             ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH);
@@ -1308,30 +1364,42 @@ public class StepService extends Service implements SensorEventListener {
     private void persistRouteProgress() {
         if (routeId <= 0) return;
         try {
+            // incremental distance (v0.1.67): reloading every point on
+            // every step batch was O(n^2) over a long walk
             Db.get(this).updateRouteProgress(routeId,
-                    Math.max(0, routeStepsCount),
-                    Route.distanceM(Db.get(this).routePoints(routeId)));
+                    Math.max(0, routeStepsCount), routeDistanceM);
         } catch (Throwable ignored) { /* never block counting */ }
     }
 
     private LocationListener makeRouteListener() {
         return new LocationListener() {
             @Override public void onLocationChanged(Location loc) {
-                Route.Point pt = new Route.Point(loc.getLatitude(), loc.getLongitude(),
-                        loc.getTime(), loc.hasAccuracy() ? loc.getAccuracy() : 999);
-                if (routeId > 0 && Route.acceptFrom(lastRoutePoint, pt,
-                        loc.getProvider())) {
+                if (routeId <= 0) return;
+                if (routeFilter == null) routeFilter = new Route.PointFilter();
+                Route.Point cand = new Route.Point(loc.getLatitude(),
+                        loc.getLongitude(), loc.getTime(),
+                        loc.hasAccuracy() ? loc.getAccuracy() : 999);
+                Route.Point pt = routeFilter.offer(cand, loc.getProvider());
+                routeCountersFa = routeFilter.countersFa();
+                if (pt != null) {
                     Db.get(StepService.this).addRoutePoint(routeId, pt);
+                    if (lastRoutePoint != null && !Route.isGap(lastRoutePoint, pt))
+                        routeDistanceM += Route.haversineM(lastRoutePoint.lat,
+                                lastRoutePoint.lon, pt.lat, pt.lon);
                     if (lastRoutePoint == null)
                         Diagnostics.log(StepService.this,
                                 "اولین نقطه مسیر رسید؛ مسیر روی نقشه می‌آید");
                     lastRoutePoint = pt;
                     routePointCount++;
+                    routeLastPointAtMs = System.currentTimeMillis();
                     persistRouteProgress();
                 }
             }
             @Override public void onStatusChanged(String p, int s, Bundle b) {}
-            @Override public void onProviderEnabled(String p) {}
+            @Override public void onProviderEnabled(String p) {
+                Diagnostics.log(StepService.this,
+                        "موقعیت‌یاب گوشی روشن شد؛ ثبت مسیر ادامه دارد");
+            }
             @Override public void onProviderDisabled(String p) {
                 Diagnostics.log(StepService.this,
                         "موقعیت‌یاب گوشی خاموش شد؛ ثبت مسیر منتظر می‌ماند");
@@ -1407,6 +1475,10 @@ public class StepService extends Service implements SensorEventListener {
             activeRouteId = routeId;
             routePointCount = 0;
             lastRoutePoint = null;
+            routeFilter = new Route.PointFilter();
+            routeDistanceM = 0;
+            routeCountersFa = "";
+            routeLastPointAtMs = 0;
             routeStepsCount = 0;
             routeSuspendedForIdle = false;
             if (!registerRouteListener()) { // GPS off between check/register
@@ -1456,6 +1528,7 @@ public class StepService extends Service implements SensorEventListener {
             int minSteps = savedRouteMinSteps(this);
             double[] spanM = Route.boundsSpanM(pts);
             String facts = routeSteps + " قدم، " + pts.size() + " نقطه، "
+                    + (routeFilter != null ? routeFilter.countersFa() + "، " : "")
                     + Math.round(routeDistM) + " متر، گستره نقشه "
                     + Math.round(spanM[0]) + "×" + Math.round(spanM[1])
                     + " متر";

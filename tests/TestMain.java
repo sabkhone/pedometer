@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.66", UpdateChecker.CURRENT_VERSION.equals("0.1.66"));
+        check("current version 0.1.67", UpdateChecker.CURRENT_VERSION.equals("0.1.67"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.67", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.68", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2469,9 +2469,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.66 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.66\"")
-                    && manifest61.contains("android:versionCode=\"67\""));
+            check("version 0.1.67 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.67\"")
+                    && manifest61.contains("android:versionCode=\"68\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2700,7 +2700,7 @@ public class TestMain {
                     main65.contains("MapTiles.cached")
                     && main65.contains("Route.scaleBar"));
             check("service provider-aware + tight seed + span log",
-                    svc65.contains("Route.acceptFrom")
+                    svc65.contains("routeFilter.offer")
                     && svc65.contains("getAccuracy() <= 50")
                     && svc65.contains("boundsSpanM"));
         } catch (Exception e) {
@@ -2778,6 +2778,74 @@ public class TestMain {
                     && map66.contains("scaleBar"));
         } catch (Exception e) {
             check("v0.1.66 source guards", false);
+        }
+
+
+        // --- v0.1.67: 123-minute walk simulation + starvation ---
+        {
+            // GPS fixes every 5 s for 123 min, walking ~1.4 m/s east
+            Route.PointFilter pf67 = new Route.PointFilter();
+            java.util.List<Route.Point> saved = new java.util.ArrayList<>();
+            double lat67 = 35.6892, lon67 = 51.3890;
+            long t67 = 1_700_000_000_000L;
+            for (int i = 0; i <= 123 * 60 / 5; i++) {
+                double eastM = i * 5 * 1.4;
+                double lon = lon67 + eastM / (111320 * Math.cos(Math.toRadians(lat67)));
+                Route.Point pt = pf67.offer(new Route.Point(lat67, lon,
+                        t67 + i * 5000L, 12), "gps");
+                if (pt != null) saved.add(pt);
+            }
+            check("123min walk: many points saved", saved.size() > 1000);
+            check("123min walk: distance ~10km",
+                    Route.distanceM(saved) > 9000 && Route.distanceM(saved) < 11000);
+            check("123min walk: should save",
+                    Route.shouldSaveRoute(9000, Route.distanceM(saved),
+                            saved.size(), 100));
+            check("123min counters", pf67.received == 1477 && pf67.accepted == saved.size());
+            // rendering: polyline pixels span the frame (viewport proj)
+            Route.MapViewport vp = Route.fitViewport(saved, 900, 1100);
+            float[] a = Route.project(vp, saved.get(0).lat, saved.get(0).lon, 900, 1100);
+            float[] b = Route.project(vp, saved.get(saved.size() - 1).lat,
+                    saved.get(saved.size() - 1).lon, 900, 1100);
+            check("123min polyline spans frame",
+                    Math.abs(b[0] - a[0]) > 400);
+        }
+        {
+            // weak phone: ONLY coarse network fixes (300 m) for 30 min
+            Route.PointFilter pf67 = new Route.PointFilter();
+            java.util.List<Route.Point> saved = new java.util.ArrayList<>();
+            double lat67 = 35.6892, lon67 = 51.3890;
+            long t67 = 1_700_000_000_000L;
+            for (int i = 0; i <= 30 * 60 / 10; i++) {
+                double eastM = i * 10 * 1.4;
+                double lon = lon67 + eastM / (111320 * Math.cos(Math.toRadians(lat67)));
+                Route.Point pt = pf67.offer(new Route.Point(lat67, lon,
+                        t67 + i * 10000L, 300), "network");
+                if (pt != null) saved.add(pt);
+            }
+            check("coarse-only walk still tracks (not a dot)",
+                    saved.size() >= 10 && Route.distanceM(saved) > 1000);
+            check("coarse accepted counted", pf67.coarseAccepted == saved.size());
+            check("rejections counted by reason", pf67.rejNetwork > 100);
+        }
+        try {
+            String svc67 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/ir/"
+                    + "sabkhone/pedometer/StepService.java")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            String mf67 = new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/AndroidManifest.xml")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            check("FGS location never downgraded",
+                    svc67.contains("locationFgsGranted")
+                    && svc67.contains("wantLocation"));
+            check("route starvation watchdog + counters wired",
+                    svc67.contains("routeCountersFa")
+                    && svc67.contains("سه دقیقه است نقطه مسیر نرسیده"));
+            check("background location permission declared",
+                    mf67.contains("ACCESS_BACKGROUND_LOCATION"));
+        } catch (Exception e) {
+            check("v0.1.67 source guards", false);
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

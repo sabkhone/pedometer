@@ -117,6 +117,108 @@ public final class Route {
         return d / (dtMs / 1000.0) <= MAX_SPEED_MS;
     }
 
+    /** Stateful point filter with counters + starvation fallback
+     *  (v0.1.67). A 123-minute walk saved only a dot: strict accuracy
+     *  gates can reject EVERY fix on a weak-GPS phone in a pocket
+     *  (network fixes are routinely 100-1000 m), so the route starved
+     *  silently. Now: normal gates first; if nothing was accepted for
+     *  STARVE_MS, the best rejected candidate (accuracy <= 500 m) is
+     *  accepted as a coarse point so the route at least tracks where
+     *  he walked. Counters make received/accepted/rejected visible in
+     *  diagnostics instead of guessing. Pure logic, unit-tested with a
+     *  simulated 123-minute walk. */
+    public static final class PointFilter {
+        public static final long STARVE_MS = 60_000;
+        public static final double COARSE_MAX_ACCURACY_M = 500.0;
+        public long received, accepted, coarseAccepted;
+        public long rejAccuracy, rejNetwork, rejClose, rejSpeed, rejOther;
+        private Point lastAccepted;
+        private long firstSeenTs = -1;
+        private Point bestRejected;
+
+        public Point lastAccepted() { return lastAccepted; }
+        public long rejected() {
+            return rejAccuracy + rejNetwork + rejClose + rejSpeed + rejOther;
+        }
+
+        /** Offer one fix; returns the point to store, or null. The
+         *  returned point may be an earlier best-rejected candidate
+         *  released by the starvation fallback. */
+        public Point offer(Point cand, String provider) {
+            if (cand == null) return null;
+            received++;
+            if (firstSeenTs < 0) firstSeenTs = cand.tsMs;
+            if (acceptFrom(lastAccepted, cand, provider)) {
+                return take(cand, false);
+            }
+            classify(cand, provider);
+            if (usableCoarse(cand) && (bestRejected == null
+                    || cand.accuracyM < bestRejected.accuracyM))
+                bestRejected = cand;
+            long since = lastAccepted != null
+                    ? cand.tsMs - lastAccepted.tsMs
+                    : cand.tsMs - firstSeenTs;
+            if (since >= STARVE_MS && bestRejected != null
+                    && usableCoarse(bestRejected)) {
+                Point coarse = bestRejected;
+                bestRejected = null;
+                return take(coarse, true);
+            }
+            return null;
+        }
+
+        private Point take(Point pt, boolean coarse) {
+            lastAccepted = pt;
+            accepted++;
+            if (coarse) coarseAccepted++;
+            if (bestRejected != null && bestRejected.tsMs <= pt.tsMs)
+                bestRejected = null;
+            return pt;
+        }
+
+        private boolean usableCoarse(Point cand) {
+            if (Math.abs(cand.lat) > 90 || Math.abs(cand.lon) > 180)
+                return false;
+            if (cand.accuracyM > COARSE_MAX_ACCURACY_M) return false;
+            if (lastAccepted == null) return true;
+            if (cand.tsMs <= lastAccepted.tsMs) return false;
+            double d = haversineM(lastAccepted.lat, lastAccepted.lon,
+                    cand.lat, cand.lon);
+            if (d < 5.0) return false; // jitter around same spot
+            return d / ((cand.tsMs - lastAccepted.tsMs) / 1000.0)
+                    <= MAX_SPEED_MS;
+        }
+
+        private void classify(Point cand, String provider) {
+            if ("network".equals(provider)
+                    && cand.accuracyM > NETWORK_MAX_ACCURACY_M) {
+                rejNetwork++; return;
+            }
+            double cap = lastAccepted == null
+                    ? FIRST_POINT_MAX_ACCURACY_M : MAX_ACCURACY_M;
+            if (cand.accuracyM > cap) { rejAccuracy++; return; }
+            if (lastAccepted == null) { rejOther++; return; }
+            long dtMs = cand.tsMs - lastAccepted.tsMs;
+            if (dtMs <= 0) { rejOther++; return; }
+            double d = haversineM(lastAccepted.lat, lastAccepted.lon,
+                    cand.lat, cand.lon);
+            if (d < MIN_MOVE_M) { rejClose++; return; }
+            if (d / (dtMs / 1000.0) > MAX_SPEED_MS) { rejSpeed++; return; }
+            rejOther++;
+        }
+
+        public String countersFa() {
+            return "نقطه رسیده " + received + "، پذیرفته " + accepted
+                    + (coarseAccepted > 0
+                            ? " (از آن‌ها " + coarseAccepted + " کم‌دقت)" : "")
+                    + "، ردشده " + rejected()
+                    + " (دقت کم " + rejAccuracy
+                    + "، شبکه کم‌دقت " + rejNetwork
+                    + "، نزدیک/تکراری " + rejClose
+                    + "، پرش ناممکن " + rejSpeed + ")";
+        }
+    }
+
     // --- route gaps (v0.1.49): pause / taxi / lost GPS must not draw
     // a fake straight walking line or inflate distance/speed ---
     /** Long silence then a moved position = recording gap (paused,
