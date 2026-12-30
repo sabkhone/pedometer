@@ -17,20 +17,28 @@ public final class Permissions {
     public static final String PREF_DONE = "perm_onboarding_done";
 
     /** Steps in the order the system dialogs are walked. */
-    public enum Step { ACTIVITY, NOTIFICATIONS, LOCATION, BACKGROUND_LOCATION, BATTERY }
+    public enum Step { ACTIVITY, NOTIFICATIONS, LOCATION, BACKGROUND_LOCATION, BATTERY, BLUETOOTH, INSTALL }
 
     /** Snapshot of what the phone currently allows. */
     public static final class State {
         public final boolean activity, notifications, location,
-                backgroundLocation, battery;
+                backgroundLocation, battery, bluetooth, install;
         public State(boolean activity, boolean notifications,
                      boolean location, boolean backgroundLocation,
                      boolean battery) {
+            this(activity, notifications, location, backgroundLocation,
+                    battery, true, true);
+        }
+        public State(boolean activity, boolean notifications,
+                     boolean location, boolean backgroundLocation,
+                     boolean battery, boolean bluetooth, boolean install) {
             this.activity = activity;
             this.notifications = notifications;
             this.location = location;
             this.backgroundLocation = backgroundLocation;
             this.battery = battery;
+            this.bluetooth = bluetooth;
+            this.install = install;
         }
         public boolean granted(Step s) {
             switch (s) {
@@ -38,6 +46,8 @@ public final class Permissions {
                 case NOTIFICATIONS: return notifications;
                 case LOCATION: return location;
                 case BACKGROUND_LOCATION: return backgroundLocation;
+                case BLUETOOTH: return bluetooth;
+                case INSTALL: return install;
                 default: return battery;
             }
         }
@@ -52,6 +62,8 @@ public final class Permissions {
             case ACTIVITY: return sdk >= 29;
             case NOTIFICATIONS: return sdk >= 33;
             case BACKGROUND_LOCATION: return sdk >= 29;
+            case BLUETOOTH: return sdk >= 31;
+            case INSTALL: return sdk >= 26;
             default: return true; // LOCATION, BATTERY
         }
     }
@@ -92,6 +104,10 @@ public final class Permissions {
             need.add("android.permission.ACCESS_FINE_LOCATION");
             need.add("android.permission.ACCESS_COARSE_LOCATION");
         }
+        if (sdk >= 31 && !st.bluetooth) {
+            need.add("android.permission.BLUETOOTH_SCAN");
+            need.add("android.permission.BLUETOOTH_CONNECT");
+        }
         return need;
     }
 
@@ -102,6 +118,23 @@ public final class Permissions {
         if (sdk >= 29 && st.location && !st.backgroundLocation)
             return Step.BACKGROUND_LOCATION;
         if (!st.battery) return Step.BATTERY;
+        if (sdk >= 26 && !st.install) return Step.INSTALL;
+        return null;
+    }
+
+    /** Guidance chain skipping steps refused in this flow. */
+    public static Step nextGuidanceStep(State st, int sdk,
+                                        java.util.Set<Step> skipped) {
+        Step[] order = {Step.BACKGROUND_LOCATION, Step.BATTERY, Step.INSTALL};
+        for (Step step : order) {
+            if (skipped != null && skipped.contains(step)) continue;
+            if (step == Step.BACKGROUND_LOCATION
+                    && sdk >= 29 && st.location && !st.backgroundLocation)
+                return step;
+            if (step == Step.BATTERY && !st.battery) return step;
+            if (step == Step.INSTALL && sdk >= 26 && !st.install)
+                return step;
+        }
         return null;
     }
 
@@ -111,6 +144,8 @@ public final class Permissions {
             case NOTIFICATIONS: return "🔔 اعلان‌ها";
             case LOCATION: return "📍 ثبت مسیر روی نقشه";
             case BACKGROUND_LOCATION: return "📍 موقعیت «همیشه»";
+            case BLUETOOTH: return "⌚ گجت سلامتی (بلوتوث)";
+            case INSTALL: return "📦 نصب به‌روزرسانی";
             default: return "🔋 اجرای پس‌زمینه";
         }
     }
@@ -131,6 +166,14 @@ public final class Permissions {
                 return "قدم بعدی و جدا: اگر موقعیت روی «همیشه اجازه بده» "
                         + "باشد، ثبت مسیر با صفحه خاموش در پیاده‌روی طولانی "
                         + "قطع نمی‌شود. گوشی این را در تنظیمات خودش می‌پرسد.";
+            case BLUETOOTH:
+                return "برای پیدا کردن و وصل شدن به گجت سلامتی نزدیک و "
+                        + "خواندن ضربانش. ندهی فقط گجت کار نمی‌کند؛ "
+                        + "شمارش قدم ادامه دارد.";
+            case INSTALL:
+                return "برای نصب نسخه تازه‌ای که خودت دانلودش را تأیید "
+                        + "کرده‌ای. ندهی نسخه تازه از داخل برنامه نصب "
+                        + "نمی‌شود؛ شمارش ادامه دارد.";
             default:
                 return "بعضی گوشی‌ها برای صرفه‌جویی باتری برنامه را در "
                         + "پس‌زمینه می‌بندند و شمارش قطع می‌شود. این اجازه "
@@ -154,6 +197,11 @@ public final class Permissions {
                         "۲. «موقعیت مکانی» را بزن.",
                         "۳. «همیشه اجازه بده» را انتخاب کن.",
                         "۴. با دکمه برگشت به قدم‌شمار برگرد."};
+            case INSTALL:
+                return new String[]{
+                        "۱. در صفحه‌ای که باز می‌شود",
+                        "گزینه نصب را روشن کن.",
+                        "۲. با دکمه برگشت به قدم‌شمار برگرد."};
             case BATTERY:
                 return new String[]{
                         "۱. در پنجره گوشی «اجازه بده» را بزن.",
@@ -176,6 +224,8 @@ public final class Permissions {
             case BACKGROUND_LOCATION:
                 return new String[]{"فقط هنگام استفاده از برنامه",
                         "همیشه اجازه بده", "اجازه نده"};
+            case INSTALL:
+                return new String[]{"اجازه نصب: خاموش", "اجازه نصب: روشن"};
             case BATTERY:
                 return new String[]{"بهینه‌سازی باتری: روشن",
                         "بدون محدودیت (اجازه اجرای پس‌زمینه)"};
@@ -186,6 +236,66 @@ public final class Permissions {
 
     public static int guideTargetIndexFa(Step s) {
         return s == Step.BACKGROUND_LOCATION ? 1 : 1;
+    }
+
+    /** v0.1.73: every recommended permission defaults ON in the
+     *  first-run confirmation; settings can turn each off, and
+     *  turning off must name the service that stops. */
+    public static String serviceStopsFa(Step s) {
+        switch (s) {
+            case ACTIVITY:
+                return "شمارش دقیق قدم با سنسور گوشی می‌ایستد و فقط "
+                        + "شتاب‌سنج می‌ماند که شاید کم‌دقت‌تر باشد";
+            case NOTIFICATIONS:
+                return "اعلان شمارش، رسیدن به هدف، رکورد و یادآوری "
+                        + "دیگر نمی‌آید؛ شمارش ادامه دارد";
+            case LOCATION:
+                return "ثبت مسیر روی نقشه می‌ایستد و مسیر تازه‌ای ثبت "
+                        + "نمی‌شود؛ شمارش قدم ادامه دارد";
+            case BACKGROUND_LOCATION:
+                return "ثبت مسیر با صفحه خاموش ممکن است قطع شود و "
+                        + "نقشه فقط یک نقطه شود؛ شمارش قدم ادامه دارد";
+            case BLUETOOTH:
+                return "جستجو و اتصال گجت سلامتی می‌ایستد و ضربان "
+                        + "خوانده نمی‌شود؛ شمارش قدم ادامه دارد";
+            case INSTALL:
+                return "نصب نسخه تازه از داخل برنامه می‌ایستد و باید "
+                        + "فایلش را خودت نصب کنی؛ شمارش ادامه دارد";
+            default:
+                return "گوشی ممکن است شمارش را در پس‌زمینه ببندد و "
+                        + "قدم‌های صفحه خاموش جا بیفتند";
+        }
+    }
+
+    public static String confirmOffFa(String label, String stopsFa) {
+        return "اگر «" + label + "» را خاموش کنی: " + stopsFa + ". "
+                + "آن بخش در برنامه خاکستری و غیرفعال می‌شود و وضعیت "
+                + "دروغین نشان نمی‌دهد. هر وقت خواستی از همین‌جا "
+                + "دوباره روشنش می‌کنی.";
+    }
+
+    public static String disabledBannerFa(String serviceFa) {
+        return "⛔ این بخش خاموش است: " + serviceFa
+                + ". تا اجازه را روشن نکنی کار نمی‌کند.";
+    }
+
+    public static String stoppedFaForPermission(String permission) {
+        if (permission == null) return "";
+        if (permission.endsWith("ACTIVITY_RECOGNITION"))
+            return serviceStopsFa(Step.ACTIVITY);
+        if (permission.endsWith("POST_NOTIFICATIONS"))
+            return serviceStopsFa(Step.NOTIFICATIONS);
+        if (permission.endsWith("ACCESS_BACKGROUND_LOCATION"))
+            return serviceStopsFa(Step.BACKGROUND_LOCATION);
+        if (permission.contains("LOCATION"))
+            return serviceStopsFa(Step.LOCATION);
+        if (permission.contains("BLUETOOTH"))
+            return serviceStopsFa(Step.BLUETOOTH);
+        if (permission.equals("install"))
+            return serviceStopsFa(Step.INSTALL);
+        if (permission.equals("battery"))
+            return serviceStopsFa(Step.BATTERY);
+        return "";
     }
 
     /** Honest one-line result after finishing or skipping. */

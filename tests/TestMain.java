@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.72", UpdateChecker.CURRENT_VERSION.equals("0.1.72"));
+        check("current version 0.1.73", UpdateChecker.CURRENT_VERSION.equals("0.1.73"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.73", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.74", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2483,9 +2483,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.72 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.72\"")
-                    && manifest61.contains("android:versionCode=\"73\""));
+            check("version 0.1.73 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.73\"")
+                    && manifest61.contains("android:versionCode=\"74\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -2967,8 +2967,8 @@ public class TestMain {
             check("perm toggle return toast truthful",
                     main69.contains("permSettingsAwaitLabel")
                     && main69.contains(": روشن شد ✅")
-                    && main69.contains(": خاموش شد")
-                    && main69.contains(": هنوز خاموش است"));
+                    && main69.contains("خاموش شد؛ ")
+                    && main69.contains("هنوز خاموش است؛ "));
             check("background location row in settings",
                     main69.contains("موقعیت «همیشه» (ثبت با صفحه خاموش)"));
         } catch (Exception e) {
@@ -3066,6 +3066,81 @@ public class TestMain {
                         && BugReport.captionFa().contains("یک لمس"));
             } catch (Exception e) {
                 check("v0.1.72 source guards", false);
+            }
+        }
+
+
+        // --- v0.1.73: default-on permissions, confirm-off, disabled sections ---
+        {
+            Permissions.State none73 = new Permissions.State(
+                    false, false, false, false, false, false, false);
+            java.util.List<String> batch73 =
+                    Permissions.batchPermissions(none73, 34);
+            check("default-on batch includes bluetooth",
+                    batch73.contains("android.permission.BLUETOOTH_SCAN")
+                    && batch73.contains(
+                            "android.permission.BLUETOOTH_CONNECT")
+                    && batch73.size() == 6);
+            check("bluetooth/install steps apply by sdk",
+                    Permissions.stepApplies(Permissions.Step.BLUETOOTH, 31)
+                    && !Permissions.stepApplies(Permissions.Step.BLUETOOTH, 30)
+                    && Permissions.stepApplies(Permissions.Step.INSTALL, 26)
+                    && !Permissions.stepApplies(Permissions.Step.INSTALL, 25));
+            check("guidance chain ends with install",
+                    Permissions.nextGuidanceStep(new Permissions.State(
+                            true, true, true, true, true, true, false), 34)
+                            == Permissions.Step.INSTALL);
+            java.util.Set<Permissions.Step> skipped73 =
+                    java.util.EnumSet.of(Permissions.Step.BATTERY);
+            check("guidance skips refused step",
+                    Permissions.nextGuidanceStep(new Permissions.State(
+                            true, true, true, true, false, true, false),
+                            34, skipped73) == Permissions.Step.INSTALL);
+            boolean stopsOk = true;
+            for (Permissions.Step st : Permissions.Step.values())
+                stopsOk &= Permissions.serviceStopsFa(st).length() > 20;
+            check("every permission names service that stops", stopsOk);
+            check("confirm-off names service + greyed section",
+                    Permissions.confirmOffFa("موقعیت مکانی",
+                            Permissions.serviceStopsFa(
+                                    Permissions.Step.LOCATION))
+                            .contains("ثبت مسیر روی نقشه می‌ایستد")
+                    && Permissions.confirmOffFa("موقعیت مکانی", "x")
+                            .contains("خاکستری"));
+            check("disabled banner plain",
+                    Permissions.disabledBannerFa("ثبت مسیر می‌ایستد")
+                            .contains("این بخش خاموش است"));
+            check("stopped line by permission name",
+                    Permissions.stoppedFaForPermission(
+                            "android.permission.POST_NOTIFICATIONS")
+                            .contains("اعلان")
+                    && Permissions.stoppedFaForPermission("install")
+                            .contains("نصب نسخه تازه")
+                    && Permissions.stoppedFaForPermission("battery")
+                            .contains("پس‌زمینه"));
+            try {
+                String main73 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/MainActivity.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("onboarding default-on copy",
+                        main73.contains("پیش‌فرض روشن‌اند")
+                        && main73.contains("پیش‌فرض: روشن"));
+                check("confirm before turning off",
+                        main73.contains("confirmTurnOff")
+                        && main73.contains("بله، خاموشش کن")
+                        && main73.contains("نه، روشن بماند"));
+                check("disabled sections greyed with re-enable",
+                        main73.contains("disabledBanner(")
+                        && main73.contains("greyOut(minRow)")
+                        && main73.contains("greyOut(scan)")
+                        && main73.contains("روشن کردن اجازه موقعیت")
+                        && main73.contains("روشن کردن اجازه اعلان‌ها")
+                        && main73.contains("روشن کردن اجازه بلوتوث"));
+                check("home truthful when activity permission off",
+                        main73.contains("اجازه تشخیص فعالیت خاموش است"));
+            } catch (Exception e) {
+                check("v0.1.73 source guards", false);
             }
         }
 
