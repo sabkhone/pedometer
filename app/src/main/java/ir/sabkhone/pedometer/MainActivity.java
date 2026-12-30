@@ -2156,30 +2156,37 @@ public class MainActivity extends Activity {
         startActivity(chooser);
     }
 
-    /** «🐞 گزارش خطا» (v0.1.46): build the obscured log file and open
-     *  the user's own email/messenger ready to send. No auto-send and
-     *  no fake recipient: the app has no mail server or support
-     *  mailbox, so the user picks where it goes and taps send. */
+    /** «🐞 گزارش خطا» one click (v0.1.71): ONE integrated report
+     *  posts straight to the maker's relay. No share sheet, no
+     *  separate parts, no recipient address in the app. */
     private void sendBugReport() {
-        try {
-            String report = diagReport();
-            String content = BugReport.encode(report,
-                    UpdateChecker.CURRENT_VERSION, System.currentTimeMillis());
-            File dir = new File(getCacheDir(), "shared"); dir.mkdirs();
-            File out = new File(dir, BugReport.fileName(
-                    UpdateChecker.CURRENT_VERSION, report));
-            try (FileOutputStream os = new FileOutputStream(out)) {
-                os.write(content.getBytes(StandardCharsets.UTF_8));
-            }
-            if (out.length() == 0) throw new Exception("empty bug report");
-            shareFile(out, "text/plain",
-                    BugReport.shareTextFa(UpdateChecker.CURRENT_VERSION),
-                    "فرستادن گزارش خطا",
-                    BugReport.subjectFa(UpdateChecker.CURRENT_VERSION));
-            toast("فایل گزارش خطا آماده شد؛ برنامه ارسال را انتخاب کن 🐞");
-        } catch (Exception e) {
-            toast("ساخت فایل گزارش خطا نشد؛ دکمه کپی گزارش را بزن");
-        }
+        final String report = diagReport();
+        toast(BugReport.sendingFa());
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                java.net.HttpURLConnection conn =
+                        (java.net.HttpURLConnection) new java.net.URL(
+                                BugReport.RELAY_URL).openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(15000);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type",
+                        "application/json; charset=utf-8");
+                byte[] body = BugReport.payloadJson(
+                        UpdateChecker.CURRENT_VERSION, report)
+                        .getBytes(StandardCharsets.UTF_8);
+                try (java.io.OutputStream os = conn.getOutputStream()) {
+                    os.write(body);
+                }
+                ok = conn.getResponseCode() == 200;
+                conn.disconnect();
+            } catch (Exception ignored) { ok = false; }
+            final boolean sent = ok;
+            runOnUiThread(() -> toast(sent
+                    ? BugReport.sentFa() : BugReport.failedFa()));
+        }).start();
     }
 
     private void shareRouteImage(Route.Session s) {
@@ -3562,7 +3569,7 @@ public class MainActivity extends Activity {
             }
         });
         dCard.addView(diagShare);
-        Button diagBug = bigButton("🐞 گزارش خطا (فایل رمزگذاری‌شده)", CORAL);
+        Button diagBug = bigButton("🐞 گزارش خطا", CORAL);
         diagBug.setOnClickListener(v -> sendBugReport());
         dCard.addView(diagBug);
         dCard.addView(caption(BugReport.captionFa()));

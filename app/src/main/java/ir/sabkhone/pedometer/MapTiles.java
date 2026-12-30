@@ -62,27 +62,37 @@ public final class MapTiles {
         }
         File f = tileFile(c, z, x, y);
         new Thread(() -> {
-            try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(
-                        "https://tile.openstreetmap.org/" + z + "/" + x
-                                + "/" + y + ".png").openConnection();
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(6000);
-                conn.setRequestProperty("User-Agent",
-                        "sabkhone-pedometer/0.1.66 (Android; "
-                                + "github.com/sabkhone/pedometer)");
-                if (conn.getResponseCode() == 200) {
-                    f.getParentFile().mkdirs();
-                    try (InputStream in = conn.getInputStream();
-                         FileOutputStream out = new FileOutputStream(f)) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            // Try each tile source in turn (v0.1.71): a single
+            // unreachable tile host must not leave a blank map.
+            for (String u : Route.tileUrls(z, x, y)) {
+                try {
+                    HttpURLConnection conn = (HttpURLConnection)
+                            new URL(u).openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(5000);
+                    conn.setRequestProperty("User-Agent",
+                            "sabkhone-pedometer/0.1.71 (Android; "
+                                    + "github.com/sabkhone/pedometer)");
+                    if (conn.getResponseCode() == 200) {
+                        f.getParentFile().mkdirs();
+                        try (InputStream in = conn.getInputStream();
+                             FileOutputStream out =
+                                     new FileOutputStream(f)) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = in.read(buf)) > 0)
+                                out.write(buf, 0, n);
+                        }
+                        if (f.length() > 0) {
+                            synchronized (MapTiles.class) {
+                                CACHE.remove(key);
+                            }
+                            if (onReady != null) onReady.run();
+                            break;
+                        }
                     }
-                    synchronized (MapTiles.class) { CACHE.remove(key); }
-                    if (onReady != null) onReady.run();
-                }
-            } catch (Exception ignored) { /* offline: schematic fallback */ }
+                } catch (Exception ignored) { /* next source */ }
+            }
             synchronized (MapTiles.class) { FETCHING.remove(key); }
         }).start();
         return null;

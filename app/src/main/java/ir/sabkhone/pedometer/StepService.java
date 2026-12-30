@@ -1414,8 +1414,15 @@ public class StepService extends Service implements SensorEventListener {
         if (locationManager == null) return false;
         if (locationListener == null) locationListener = makeRouteListener();
         boolean any = false;
-        for (String provider : new String[]{LocationManager.GPS_PROVIDER,
-                LocationManager.NETWORK_PROVIDER}) {
+        // Fused provider too (v0.1.71, Android 12+): on phones with
+        // weak raw GPS it delivers the steady fixes a long walk
+        // needs; GPS+network stay registered beside it.
+        java.util.List<String> providers = new java.util.ArrayList<>(
+                java.util.Arrays.asList(LocationManager.GPS_PROVIDER,
+                        LocationManager.NETWORK_PROVIDER));
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            providers.add(LocationManager.FUSED_PROVIDER);
+        for (String provider : providers) {
             try {
                 if (locationManager.isProviderEnabled(provider)) {
                     locationManager.requestLocationUpdates(

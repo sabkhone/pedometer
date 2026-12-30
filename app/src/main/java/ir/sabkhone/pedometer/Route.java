@@ -824,6 +824,18 @@ public final class Route {
         return out;
     }
 
+    /** Tile sources in try-order (v0.1.71): one source only meant
+     *  a blank schematic map wherever tile.openstreetmap.org is
+     *  unreachable/slow (owner in Iran: «نقشه خراب است»). All are
+     *  OpenStreetMap data; attribution stays on the map. */
+    public static String[] tileUrls(int z, int x, int y) {
+        return new String[]{
+                "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png",
+                "https://basemaps.cartocdn.com/rastertiles/voyager/"
+                        + z + "/" + x + "/" + y + ".png",
+                "https://tile.openstreetmap.de/" + z + "/" + x + "/" + y + ".png"};
+    }
+
     /** Highest zoom (<= maxZoom) at which all points fit in w x h pixels
      *  with padding; at least minZoom. */
     public static int fitZoom(List<Point> points, int w, int h, int minZoom, int maxZoom) {

@@ -126,19 +126,60 @@ public final class BugReport {
     /** Share text that rides with the file (plain Persian, no jargon). */
     public static String shareTextFa(String version) {
         return "گزارش خطای قدم‌شمار (نسخه " + Fa.digits(version == null ? "" : version)
-                + ") — فایل پیوست گزارش رمزگذاری‌شده برنامه است؛"
-                + " لطفاً همین فایل را برای سازنده بفرستید.";
+                + ")";
     }
 
     public static String subjectFa(String version) {
         return "گزارش خطا قدم‌شمار " + (version == null ? "" : version);
     }
 
-    /** Honest caption: no auto-email exists; the user's own app sends. */
+    /** One-click relay (v0.1.71): one tap posts ONE integrated
+     *  report straight to the maker's relay — no share sheet, no
+     *  separate parts, and the recipient address is never in the
+     *  app; it lives only as a server-side secret on the relay. */
+    public static final String RELAY_URL =
+            "https://pedometer-bug.hariri-pouria.workers.dev/report";
+
+    /** JSON body for the relay: version + the single report. */
+    public static String payloadJson(String version, String report) {
+        return "{\"version\":\"" + jsonEscape(version == null ? "" : version)
+                + "\",\"report\":\""
+                + jsonEscape(report == null ? "" : report) + "\"}";
+    }
+
+    static String jsonEscape(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"': sb.append("\\\""); break;
+                case '\\': sb.append("\\\\"); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                default:
+                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+                    else sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
     public static String captionFa() {
-        return "با زدن «گزارش خطا» فایل گزارش ساخته می‌شود و برنامه ایمیل یا"
-                + " پیام‌رسان خودت باز می‌شود تا با یک لمس بفرستی؛ متن گزارش"
-                + " رمزگذاری شده و برای دیگران خوانا نیست. ارسال خودکار بدون"
-                + " لمس تو انجام نمی‌شود، چون برنامه سرور ایمیل ندارد.";
+        return "با یک لمس روی «گزارش خطا» گزارش برنامه همان‌جا برای"
+                + " سازنده فرستاده می‌شود؛ لازم نیست برنامه دیگری باز کنی"
+                + " یا چیزی انتخاب کنی.";
+    }
+
+    public static String sendingFa() {
+        return "در حال فرستادن گزارش…";
+    }
+
+    public static String sentFa() {
+        return "گزارش برای سازنده فرستاده شد ✅";
+    }
+
+    public static String failedFa() {
+        return "گزارش فرستاده نشد؛ اینترنت را بررسی کن و دوباره بزن";
     }
 }
