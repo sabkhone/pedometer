@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.71", UpdateChecker.CURRENT_VERSION.equals("0.1.71"));
+        check("current version 0.1.72", UpdateChecker.CURRENT_VERSION.equals("0.1.72"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.72", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.73", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2483,9 +2483,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.71 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.71\"")
-                    && manifest61.contains("android:versionCode=\"72\""));
+            check("version 0.1.72 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.72\"")
+                    && manifest61.contains("android:versionCode=\"73\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -3017,6 +3017,56 @@ public class TestMain {
                     !main70.contains("SYSTEM_ALERT_WINDOW"));
         } catch (Exception e) {
             check("v0.1.70 source guards", false);
+        }
+
+
+        // --- v0.1.72: route state in diagnostics + default-on ---
+        {
+            String rs = Diagnostics.routeSectionFa(true, 1,
+                    "در حال ثبت (۱۲ نقطه)", 100, 80, 20, "توقف شمارش");
+            check("route section toggle+perm",
+                    rs.contains("ثبت مسیر روی نقشه: روشن")
+                    && rs.contains("اجازه موقعیت: هنگام استفاده"));
+            check("route section counters+close",
+                    rs.contains("رسیده 100") && rs.contains("پذیرفته 80")
+                    && rs.contains("ردشده 20")
+                    && rs.contains("آخرین بسته شدن مسیر: توقف شمارش"));
+            check("route section perm levels",
+                    Diagnostics.locationPermissionFa(0).equals("داده نشده")
+                    && Diagnostics.locationPermissionFa(2).equals("همیشه"));
+            check("route section empty close honest",
+                    Diagnostics.routeSectionFa(false, 0, "خاموش است",
+                            0, 0, 0, "").contains("هنوز مسیری بسته نشده"));
+            try {
+                String step72 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/StepService.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String diag72 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/Diagnostics.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String main72 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/MainActivity.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("route default on with permission, opt-out wins",
+                        step72.contains("p.contains(\"route_recording\")")
+                        && step72.contains("return hasLocationPermission(ctx)"));
+                check("diagnostics header carries route section",
+                        diag72.contains("routeSectionFa(ctx) + \"\\n\"")
+                        && diag72.contains("noteRoutePoints")
+                        && diag72.contains("noteRouteClose"));
+                check("home card explains missing permission + blinking fix",
+                        main72.contains("نقشه مسیر خاموش است، چون اجازه موقعیت")
+                        && main72.contains("اجازه موقعیت بده تا نقشه ثبت شود"));
+                check("bug report one-click no jargon kept",
+                        !BugReport.captionFa().contains("رله")
+                        && !BugReport.captionFa().contains("هش")
+                        && BugReport.captionFa().contains("یک لمس"));
+            } catch (Exception e) {
+                check("v0.1.72 source guards", false);
+            }
         }
 
         System.out.println("passed=" + passed + " failed=" + failed);

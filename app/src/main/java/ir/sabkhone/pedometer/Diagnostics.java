@@ -495,6 +495,107 @@ public final class Diagnostics {
         } catch (Throwable t) { return ""; }
     }
 
+
+    // ---------- route/map state (v0.1.72) ----------
+    // Owner's real v0.1.70 log: 4811 steps, ZERO route events, and the
+    // header said nothing about route toggle/permission — the map
+    // failure was undiagnosable from the report. These lines always
+    // answer: toggle, permission level, recording state, today's
+    // point counters, last route close reason. No coordinates ever.
+
+    public static String locationPermissionFa(int level) {
+        if (level >= 2) return "همیشه";
+        if (level == 1) return "هنگام استفاده از برنامه";
+        return "داده نشده";
+    }
+
+    public static String routeSectionFa(boolean toggleOn, int permLevel,
+            String recordingStateFa, long received, long accepted,
+            long rejected, String lastCloseFa) {
+        return "ثبت مسیر روی نقشه: " + (toggleOn ? "روشن" : "خاموش") + "\n"
+                + "اجازه موقعیت: " + locationPermissionFa(permLevel) + "\n"
+                + "وضعیت ثبت مسیر: " + recordingStateFa + "\n"
+                + "نقطه‌های مسیر امروز: رسیده " + received
+                + "، پذیرفته " + accepted + "، ردشده " + rejected + "\n"
+                + "آخرین بسته شدن مسیر: "
+                + (lastCloseFa == null || lastCloseFa.isEmpty()
+                        ? "هنوز مسیری بسته نشده" : lastCloseFa);
+    }
+
+    public static void noteRoutePoints(Context ctx, long dReceived,
+            long dAccepted, long dRejected) {
+        try {
+            SharedPreferences p = ctx.getSharedPreferences(
+                    "pedometer", Context.MODE_PRIVATE);
+            long today = Stats.todayEpochDay();
+            boolean sameDay = p.getLong("diag_route_day", -1) == today;
+            p.edit().putLong("diag_route_day", today)
+                    .putLong("diag_route_received",
+                            (sameDay ? p.getLong("diag_route_received", 0) : 0)
+                                    + Math.max(0, dReceived))
+                    .putLong("diag_route_accepted",
+                            (sameDay ? p.getLong("diag_route_accepted", 0) : 0)
+                                    + Math.max(0, dAccepted))
+                    .putLong("diag_route_rejected",
+                            (sameDay ? p.getLong("diag_route_rejected", 0) : 0)
+                                    + Math.max(0, dRejected))
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    public static void noteRouteClose(Context ctx, String reasonFa) {
+        try {
+            ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE)
+                    .edit().putString("diag_route_last_close", reasonFa)
+                    .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    public static void noteRouteState(Context ctx, String stateFa) {
+        try {
+            ctx.getSharedPreferences("pedometer", Context.MODE_PRIVATE)
+                    .edit().putString("diag_route_state", stateFa).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static int locationLevel(Context ctx) {
+        try {
+            boolean fine = Build.VERSION.SDK_INT < 23 || ctx.checkSelfPermission(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED
+                    || ctx.checkSelfPermission(
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+            if (!fine) return 0;
+            if (Build.VERSION.SDK_INT >= 29 && ctx.checkSelfPermission(
+                    android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED) return 2;
+            return 1;
+        } catch (Throwable t) { return 0; }
+    }
+
+    public static String routeSectionFa(Context ctx) {
+        try {
+            SharedPreferences p = ctx.getSharedPreferences(
+                    "pedometer", Context.MODE_PRIVATE);
+            long today = Stats.todayEpochDay();
+            boolean sameDay = p.getLong("diag_route_day", -1) == today;
+            int level = locationLevel(ctx);
+            boolean toggle = p.contains("route_recording")
+                    ? p.getBoolean("route_recording", false) : level > 0;
+            String state = p.getString("diag_route_state", "");
+            if (state == null || state.isEmpty())
+                state = !toggle ? "خاموش است"
+                        : level == 0 ? "روشن ولی اجازه موقعیت نیست"
+                        : "روشن، هنوز ثبت شروع نشده";
+            return routeSectionFa(toggle, level, state,
+                    sameDay ? p.getLong("diag_route_received", 0) : 0,
+                    sameDay ? p.getLong("diag_route_accepted", 0) : 0,
+                    sameDay ? p.getLong("diag_route_rejected", 0) : 0,
+                    p.getString("diag_route_last_close", ""));
+        } catch (Throwable t) { return ""; }
+    }
+
     /** Clean report for pasting into chat. Persian labels; only version,
      *  phone, sensor, state, permissions and the event log — callers must
      *  never pass profile/location/account data in here. */
@@ -643,6 +744,7 @@ public final class Diagnostics {
                 + "اجازه اجرای پس‌زمینه: " + yesNoFa(backgroundAllowed(ctx))
                 + "\n"
                 + "اجازه تشخیص فعالیت بدنی: " + yesNoFa(activityAllowed(ctx))
+                + "\n" + routeSectionFa(ctx)
                 + "\n" + healthSectionFa(ctx)
                 + "\n" + CrashLog.sectionFa(CrashLog.lastRecord(ctx));
     }
@@ -658,7 +760,8 @@ public final class Diagnostics {
                 stateFa(running, manualPause, pausedBySaver, pausedByIdle(ctx)),
                 batterySaverOn, backgroundAllowed(ctx),
                 activityAllowed(ctx), todaySteps, lines(ctx),
-                CrashLog.lastRecord(ctx), healthSectionFa(ctx));
+                CrashLog.lastRecord(ctx),
+                routeSectionFa(ctx) + "\n" + healthSectionFa(ctx));
     }
 
     private static boolean pausedByIdle(Context ctx) {

@@ -1118,6 +1118,15 @@ public class MainActivity extends Activity {
         permOnboardOverlay = null;
         permOnboardRows = null;
         permOnboardMainBtn = null;
+        if (StepService.hasLocationPermission(this)
+                && !getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .contains("route_recording")) {
+            getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                    .putBoolean("route_recording", true).apply();
+            Diagnostics.log(this, "اجازه موقعیت داده شد؛ ثبت مسیر روی "
+                    + "نقشه خودش روشن شد");
+            StepService.syncRoute(this);
+        }
         toast(Permissions.summaryFa(permissionState(),
                 Build.VERSION.SDK_INT, skipped));
         Diagnostics.log(this, skipped
@@ -1612,14 +1621,30 @@ public class MainActivity extends Activity {
      *  the toggle showed nothing anywhere and the owner reasonably
      *  concluded the map did not exist. */
     private void addHomeMapCard() {
-        if (!StepService.routeEnabled(this)) return;
+        boolean perm = StepService.hasLocationPermission(this);
+        if (!StepService.routeEnabled(this) && perm) return; // opted out
         Route.MapState state = mapState();
         LinearLayout mapCard = card();
         mapCard.addView(tv("🗺️ نقشه مسیر", 18, TEAL_DARK, true));
-        mapCard.addView(tv(Route.guidanceFa(state), 13, MUTED, false));
-        Button open = bigButton("🗺️ دیدن نقشه مسیر زنده", TEAL);
-        open.setOnClickListener(v -> showLiveRouteMap());
-        mapCard.addView(open);
+        mapCard.addView(tv(!perm
+                ? "نقشه مسیر خاموش است، چون اجازه موقعیت داده نشده؛ "
+                        + "شمارش قدم ادامه دارد ولی مسیر روی نقشه ثبت "
+                        + "نمی‌شود. دکمه زیر را بزن و اجازه بده تا "
+                        + "ثبت مسیر خودش روشن شود."
+                : Route.guidanceFa(state), 13, MUTED, false));
+        if (!perm) {
+            Button fix = bigButton("📍 اجازه موقعیت بده تا نقشه ثبت شود", CORAL);
+            blinkHighlight(fix, 28);
+            fix.setOnClickListener(v -> requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION},
+                    REQ_ROUTE_PERM));
+            mapCard.addView(fix);
+        } else {
+            Button open = bigButton("🗺️ دیدن نقشه مسیر زنده", TEAL);
+            open.setOnClickListener(v -> showLiveRouteMap());
+            mapCard.addView(open);
+        }
         mapCard.addView(caption("مسیر فقط روی همین گوشی ثبت می‌شود و جایی "
                 + "فرستاده نمی‌شود؛ مسیرهای تمام‌شده در تب تاریخچه‌اند."));
         content.addView(mapCard);
@@ -2817,7 +2842,8 @@ public class MainActivity extends Activity {
         // --- GPS route recording (opt-in, local-only) ---
         LinearLayout routeCard = card();
         routeCard.addView(tv("🗺️ ثبت مسیر روی نقشه", 18, TEAL_DARK, true));
-        routeCard.addView(tv("اگر روشن باشد، فقط هنگام شمارش قدم موقعیت GPS ثبت و "
+        routeCard.addView(tv("با دادن اجازه موقعیت خودش روشن است تا نقشه بدون گشتن "
+                + "دنبال کلید ثبت شود؛ هر وقت خواستی همین‌جا خاموشش کن. فقط هنگام شمارش قدم موقعیت GPS ثبت و "
                 + "مسیرت روی همین گوشی ذخیره می‌شود؛ هیچ‌جا آپلود نمی‌شود و داخل فایل "
                 + "پشتیبان هم نمی‌رود. باتری بیشتری مصرف می‌کند و داخل ساختمان ضعیف است. "
                 + "اگر اجازه موقعیت ندهی یا GPS خاموش باشد، شمارش قدم عادی ادامه دارد "
@@ -3268,7 +3294,7 @@ public class MainActivity extends Activity {
                 "برای شمردن قدم با سنسور گوشی",
                 "شمارش با شتاب‌سنج ادامه دارد ولی شاید کم‌دقت‌تر شود؛ قدم‌ها فقط روی گوشی‌اند."));
         permCard.addView(permRow("موقعیت مکانی (GPS)", Manifest.permission.ACCESS_FINE_LOCATION,
-                "فقط برای ثبت مسیر، آن هم وقتی خودت روشنش کرده باشی",
+                "فقط برای ثبت مسیر؛ با دادن اجازه، ثبت مسیر خودش روشن می‌شود و از تنظیمات خاموشش می‌کنی",
                 "شمارش عادی کار می‌کند و فقط مسیر روی نقشه ثبت نمی‌شود؛ موقعیتت هیچ‌جا آپلود نمی‌شود."));
         if (Build.VERSION.SDK_INT >= 29)
             permCard.addView(permRow("موقعیت «همیشه» (ثبت با صفحه خاموش)",

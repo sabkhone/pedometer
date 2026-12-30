@@ -178,6 +178,7 @@ public class StepService extends Service implements SensorEventListener {
     public static volatile long routeLastPointAtMs = 0;
     public static volatile boolean routeLocationFgs = false;
     private Route.PointFilter routeFilter;
+    private long lastFilterReceived, lastFilterAccepted, lastFilterRejected;
     private double routeDistanceM = 0;
     private boolean locationFgsGranted = false;
     private boolean locationFgsRefusedLogged = false;
@@ -333,9 +334,23 @@ public class StepService extends Service implements SensorEventListener {
         PedometerWidgetLarge.refreshAll(ctx);
     }
 
+    /** Route recording default (v0.1.72): ON when location permission
+     *  is granted — the owner granted it in onboarding and expected a
+     *  map, but the separate opt-in toggle stayed off and zero route
+     *  events ever fired. Explicit opt-out in settings wins. */
     public static boolean routeEnabled(Context ctx) {
-        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
-                .getBoolean("route_recording", false);
+        SharedPreferences p = ctx.getSharedPreferences("pedometer", MODE_PRIVATE);
+        if (p.contains("route_recording"))
+            return p.getBoolean("route_recording", false);
+        return hasLocationPermission(ctx);
+    }
+
+    public static int locationPermissionLevel(Context ctx) {
+        if (!hasLocationPermission(ctx)) return 0;
+        if (Build.VERSION.SDK_INT >= 29 && ctx.checkSelfPermission(
+                android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                == PackageManager.PERMISSION_GRANTED) return 2;
+        return 1;
     }
 
     /** «حداقل مسیر برای ذخیره نقشه» (0/50/100/200 قدم, default 100). */
@@ -1381,6 +1396,13 @@ public class StepService extends Service implements SensorEventListener {
                         loc.hasAccuracy() ? loc.getAccuracy() : 999);
                 Route.Point pt = routeFilter.offer(cand, loc.getProvider());
                 routeCountersFa = routeFilter.countersFa();
+                Diagnostics.noteRoutePoints(StepService.this,
+                        routeFilter.received - lastFilterReceived,
+                        routeFilter.accepted - lastFilterAccepted,
+                        routeFilter.rejected() - lastFilterRejected);
+                lastFilterReceived = routeFilter.received;
+                lastFilterAccepted = routeFilter.accepted;
+                lastFilterRejected = routeFilter.rejected();
                 if (pt != null) {
                     Db.get(StepService.this).addRoutePoint(routeId, pt);
                     if (lastRoutePoint != null && !Route.isGap(lastRoutePoint, pt))
@@ -1450,6 +1472,8 @@ public class StepService extends Service implements SensorEventListener {
         unregisterRouteListener();
         routeRecordingActive = false;
         routeSuspendedForIdle = true;
+        Diagnostics.noteRouteState(this, "در توقف موقت نگه داشته شده ("
+                + routePointCount + " نقطه)");
         persistRouteProgress();
         Diagnostics.log(this, "ثبت مسیر در توقف موقت نگه داشته شد ("
                 + routeStepsCount + " قدم، " + routePointCount
@@ -1460,6 +1484,7 @@ public class StepService extends Service implements SensorEventListener {
         if (registerRouteListener()) {
             routeRecordingActive = true;
             routeSuspendedForIdle = false;
+            Diagnostics.noteRouteState(this, "در حال ثبت");
             activeRouteId = routeId;
             Diagnostics.log(this, "ثبت همان مسیر بعد از توقف موقت ادامه پیدا کرد");
         } else {
@@ -1483,6 +1508,7 @@ public class StepService extends Service implements SensorEventListener {
             routePointCount = 0;
             lastRoutePoint = null;
             routeFilter = new Route.PointFilter();
+            lastFilterReceived = lastFilterAccepted = lastFilterRejected = 0;
             routeDistanceM = 0;
             routeCountersFa = "";
             routeLastPointAtMs = 0;
@@ -1495,6 +1521,7 @@ public class StepService extends Service implements SensorEventListener {
                 return;
             }
             routeRecordingActive = true;
+            Diagnostics.noteRouteState(this, "در حال ثبت");
             Diagnostics.log(this, "ثبت مسیر روی نقشه شروع شد");
             // Seed with a FRESH, tight GPS fix only (v0.1.65): a
             // stale/coarse last-known point (home cell tower, up to
@@ -1528,6 +1555,8 @@ public class StepService extends Service implements SensorEventListener {
         routeRecordingActive = false;
         routeSuspendedForIdle = false;
         activeRouteId = -1;
+        Diagnostics.noteRouteState(this, routeEnabled(this)
+                ? "روشن، مسیر قبلی بسته شد" : "خاموش است");
         if (routeId > 0) {
             java.util.List<Route.Point> pts = Db.get(this).routePoints(routeId);
             long routeSteps = Math.max(0, routeStepsCount);
@@ -1557,6 +1586,7 @@ public class StepService extends Service implements SensorEventListener {
                         + " (" + facts + ")");
                 toastFa(why);
             }
+            Diagnostics.noteRouteClose(this, reasonFa + " — " + facts);
             routeId = -1;
             routePointCount = 0;
             routeStepsCount = 0;
