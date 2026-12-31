@@ -57,6 +57,22 @@ public final class Movement {
         }
     }
 
+    /** Pose for the drawn person icon (v0.1.76): the kind itself,
+     *  clamped — unknown activity stands still, never fakes a run. */
+    public static int personPose(int kind) {
+        return kind < UNKNOWN ? UNKNOWN : Math.min(kind, RUN);
+    }
+
+    /** Plain label beside the person icon on the home photo. */
+    public static String personLabelFa(int kind) {
+        switch (personPose(kind)) {
+            case WALK: return "پیاده‌روی";
+            case FAST_WALK: return "پیاده‌روی سریع";
+            case RUN: return "دویدن";
+            default: return "آماده حرکت";
+        }
+    }
+
     public static String iconFa(int kind) {
         switch (kind) {
             case WALK: return "🚶";

@@ -127,6 +127,19 @@ public final class Floral {
         }
     }
 
+    /** Home landscape photo per season (v0.1.76): four graded
+     *  versions of the same forest path, so the picture itself —
+     *  not only the card motif — changes with the season. The
+     *  original photo-header.jpg stays as fallback. */
+    public static String headerAsset(int season) {
+        switch (clampSeason(season)) {
+            case SUMMER: return "photo-header-summer.jpg";
+            case AUTUMN: return "photo-header-autumn.jpg";
+            case WINTER: return "photo-header-winter.jpg";
+            default:     return "photo-header-spring.jpg";
+        }
+    }
+
     public static String seasonCaptionFa(String choice, long epochDay) {
         int s = resolveSeason(choice, epochDay);
         return "نقش پس‌زمینه با فصل عوض می‌شود: بهار گل 🌸، تابستان "
@@ -134,7 +147,8 @@ public final class Floral {
                 + "از تاریخ شمسی خوانده می‌شود؛ الان «"
                 + SEASON_NAMES[s] + "» و نقش " + SEASON_MOTIF[s]
                 + " است. اگر فصل دیگری دوست داری خودت انتخابش کن؛ "
-                + "انتخابت روی گوشی ذخیره می‌شود.";
+                + "انتخابت روی گوشی ذخیره می‌شود. عکس منظره خانه هم با همان "
+                + "فصل عوض می‌شود: یک جنگل در چهار فصل.";
     }
 
     public static String captionFa() {

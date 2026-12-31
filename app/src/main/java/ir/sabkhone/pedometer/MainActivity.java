@@ -121,6 +121,15 @@ public class MainActivity extends Activity {
         Palette.apply(theme);
     }
 
+    /** Season for motif + home landscape photo: manual override in
+     *  theme settings wins, else auto by Jalali date (v0.1.76). */
+    private int currentSeason() {
+        return Floral.resolveSeason(
+                getSharedPreferences("pedometer", MODE_PRIVATE)
+                        .getString(Floral.PREF_SEASON, "auto"),
+                Stats.todayEpochDay());
+    }
+
     // --- display units (storage stays kg/km; prefs only switch display) ---
     private boolean weightLb() {
         return getSharedPreferences("pedometer", MODE_PRIVATE)
@@ -393,7 +402,8 @@ public class MainActivity extends Activity {
         g.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
         header.setBackground(g);
         // each page gets its own real photo matching its topic (no heads)
-        String[] headerAssets = {"photo-header.jpg", "photo-reports.jpg",
+        String[] headerAssets = {Floral.headerAsset(currentSeason()),
+                "photo-reports.jpg",
                 "photo-history.jpg", "photo-profile.jpg", "photo-settings.jpg"};
         float[][] headerFocus = {{0.35f, 0.5f}, {0.30f, 0.5f}, {0.5f, 0.62f},
                 {0.72f, 0.5f}, {0.5f, 0.32f}};
@@ -635,12 +645,43 @@ public class MainActivity extends Activity {
 
         LinearLayout card = card();
         int goal = StepService.savedGoal(this);
-        PhotoView homePhoto = new PhotoView(this, "photo-banner.jpg");
+        // One landscape in four seasons (v0.1.76): the forest path
+        // photo changes with the Jalali season / manual override.
+        int season = currentSeason();
+        PhotoView homePhoto = new PhotoView(this, Floral.headerAsset(season));
         homePhoto.cornerRadius = dp(24);
-        homePhoto.focusY = 0.45f; // running shoes on a park path
+        homePhoto.focusY = 0.5f;
+        FrameLayout photoFrame = new FrameLayout(this);
+        photoFrame.addView(homePhoto, new FrameLayout.LayoutParams(-1, -1));
+        // Person icon matching the live activity (standing when
+        // unknown), with its plain label, on the photo corner.
+        int actKind = StepService.countingStatus(this)
+                        == Features.STATUS_WALKING
+                ? Movement.classify(StepService.liveCadenceSpm(), 0)
+                : Movement.UNKNOWN;
+        LinearLayout personChip = new LinearLayout(this);
+        personChip.setOrientation(LinearLayout.HORIZONTAL);
+        personChip.setGravity(Gravity.CENTER_VERTICAL);
+        personChip.setPadding(dp(8), dp(2), dp(12), dp(2));
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setCornerRadius(dp(999));
+        chipBg.setColor(0xE6FFFFFF);
+        personChip.setBackground(chipBg);
+        PersonIconView person = new PersonIconView(this);
+        person.kind = actKind;
+        person.color = TEAL;
+        personChip.addView(person);
+        TextView personLabel = tv(Movement.personLabelFa(actKind)
+                + " · " + Floral.seasonEmoji(season) + " "
+                + Floral.seasonNameFa(season), 13, TEAL_DARK, true);
+        personChip.addView(personLabel);
+        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(-2, -2);
+        chipLp.gravity = Gravity.BOTTOM | Gravity.START;
+        chipLp.setMargins(dp(12), 0, dp(12), dp(12));
+        photoFrame.addView(personChip, chipLp);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, dp(170));
         mp.bottomMargin = dp(10);
-        card.addView(homePhoto, mp);
+        card.addView(photoFrame, mp);
         TextView cheer = tv(steps >= goal ? "آفرین! امروز به هدف رسیدی 🎉"
                 : steps >= goal / 2 ? "نصف راه را رفتی، ادامه بده 💪"
                 : steps > 0 ? "شروع خوبی است، قدم‌قدم جلو برو"

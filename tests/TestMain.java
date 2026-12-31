@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.75", UpdateChecker.CURRENT_VERSION.equals("0.1.75"));
+        check("current version 0.1.76", UpdateChecker.CURRENT_VERSION.equals("0.1.76"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.76", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.77", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2483,9 +2483,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.75 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.75\"")
-                    && manifest61.contains("android:versionCode=\"76\""));
+            check("version 0.1.76 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.76\"")
+                    && manifest61.contains("android:versionCode=\"77\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -3332,6 +3332,50 @@ public class TestMain {
                         && main75.contains("north arrow (v0.1.75)"));
             } catch (Exception e) {
                 check("v0.1.75 source guards", false);
+            }
+        }
+
+        // --- v0.1.76: four-season landscape + person icon ---
+        {
+            check("season header assets distinct",
+                    Floral.headerAsset(Floral.SPRING).equals("photo-header-spring.jpg")
+                    && Floral.headerAsset(Floral.SUMMER).equals("photo-header-summer.jpg")
+                    && Floral.headerAsset(Floral.AUTUMN).equals("photo-header-autumn.jpg")
+                    && Floral.headerAsset(Floral.WINTER).equals("photo-header-winter.jpg"));
+            check("season header asset clamps",
+                    Floral.headerAsset(99).equals("photo-header-winter.jpg")
+                    && Floral.headerAsset(-1).equals("photo-header-spring.jpg"));
+            check("manual season override picks its photo",
+                    Floral.headerAsset(Floral.resolveSeason("autumn", 20815))
+                            .equals("photo-header-autumn.jpg")
+                    && Floral.headerAsset(Floral.resolveSeason("auto", 20815))
+                            .equals("photo-header-winter.jpg"));
+            check("person pose per activity",
+                    Movement.personPose(Movement.WALK) == Movement.WALK
+                    && Movement.personPose(Movement.FAST_WALK) == Movement.FAST_WALK
+                    && Movement.personPose(Movement.RUN) == Movement.RUN
+                    && Movement.personPose(Movement.UNKNOWN) == Movement.UNKNOWN
+                    && Movement.personPose(99) == Movement.RUN
+                    && Movement.personPose(-3) == Movement.UNKNOWN);
+            check("person labels plain fa",
+                    Movement.personLabelFa(Movement.WALK).equals("پیاده‌روی")
+                    && Movement.personLabelFa(Movement.RUN).equals("دویدن")
+                    && Movement.personLabelFa(Movement.UNKNOWN).equals("آماده حرکت"));
+            try {
+                String main76 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/MainActivity.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("home photo seasonal + person chip wired",
+                        main76.contains("Floral.headerAsset(season)")
+                        && main76.contains("new PersonIconView(this)")
+                        && main76.contains("Movement.personLabelFa(actKind)"));
+                for (String a : new String[]{"spring", "summer", "autumn", "winter"})
+                    check("season asset exists " + a,
+                            java.nio.file.Files.size(java.nio.file.Paths.get(
+                            "app/src/main/assets/photo-header-" + a + ".jpg")) > 10000);
+            } catch (Exception e) {
+                check("v0.1.76 source guards", false);
             }
         }
 
