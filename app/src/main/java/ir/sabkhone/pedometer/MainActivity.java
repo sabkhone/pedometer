@@ -1786,8 +1786,21 @@ public class MainActivity extends Activity {
         Button fit = bigButton("🎯 جا دادن کل مسیر در نقشه", TEAL);
         fit.setOnClickListener(v -> map.fitRoute());
         box.addView(fit);
-        box.addView(caption("با دو انگشت نقشه را بزرگ و کوچک کن، با یک "
-                + "انگشت بکش تا جابه‌جا شود و دوبار بزن تا بزرگ‌تر شود."));
+        Button rotL = bigButton("↺ چرخش به چپ", TEAL);
+        rotL.setOnClickListener(v -> { map.rotateBy(-15);
+                toast(Route.compassLabelFa(map.rotationDeg())); });
+        Button rotR = bigButton("↻ چرخش به راست", ORANGE);
+        rotR.setOnClickListener(v -> { map.rotateBy(15);
+                toast(Route.compassLabelFa(map.rotationDeg())); });
+        box.addView(pairRow(rotL, rotR));
+        Button north = bigButton("🧭 شمال بالا", TEAL);
+        north.setOnClickListener(v -> { map.resetNorth();
+                toast("شمال بالا است"); });
+        box.addView(north);
+        box.addView(caption("با دو انگشت نقشه را بزرگ و کوچک کن و بچرخان، با یک "
+                + "انگشت بکش تا جابه‌جا شود و دوبار بزن تا بزرگ‌تر شود. "
+                + "قطب‌نمای روی نقشه جهت شمال را نشان می‌دهد؛ رویش بزن تا "
+                + "شمال دوباره بالا بیاید."));
         if (state == Route.MapState.NO_PERMISSION) {
             Button perm = bigButton("📍 اجازه موقعیت بده", CORAL);
             perm.setOnClickListener(v -> requestPermissions(new String[]{
@@ -1861,8 +1874,21 @@ public class MainActivity extends Activity {
         Button fit = bigButton("🎯 جا دادن کل مسیر در نقشه", TEAL);
         fit.setOnClickListener(v -> map.fitRoute());
         box.addView(fit);
-        box.addView(caption("با دو انگشت نقشه را بزرگ و کوچک کن، با یک "
-                + "انگشت بکش تا جابه‌جا شود و دوبار بزن تا بزرگ‌تر شود."));
+        Button rotL = bigButton("↺ چرخش به چپ", TEAL);
+        rotL.setOnClickListener(v -> { map.rotateBy(-15);
+                toast(Route.compassLabelFa(map.rotationDeg())); });
+        Button rotR = bigButton("↻ چرخش به راست", ORANGE);
+        rotR.setOnClickListener(v -> { map.rotateBy(15);
+                toast(Route.compassLabelFa(map.rotationDeg())); });
+        box.addView(pairRow(rotL, rotR));
+        Button north = bigButton("🧭 شمال بالا", TEAL);
+        north.setOnClickListener(v -> { map.resetNorth();
+                toast("شمال بالا است"); });
+        box.addView(north);
+        box.addView(caption("با دو انگشت نقشه را بزرگ و کوچک کن و بچرخان، با یک "
+                + "انگشت بکش تا جابه‌جا شود و دوبار بزن تا بزرگ‌تر شود. "
+                + "قطب‌نمای روی نقشه جهت شمال را نشان می‌دهد؛ رویش بزن تا "
+                + "شمال دوباره بالا بیاید."));
         box.addView(caption("بزرگ و کوچک کردن نقشه ممکن است تصویر نقشه تازه‌ای از "
                 + "OpenStreetMap بگیرد؛ تصویرها روی گوشی ذخیره می‌شوند تا آفلاین هم دیده شوند."));
         Route.Session session = null;
@@ -2239,6 +2265,21 @@ public class MainActivity extends Activity {
                             ox + iw - 10, oy + ih - 12, p);
                 }
                 p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            }
+            // north arrow (v0.1.75): share map is north-up
+            {
+                float nx = ox + iw - 52, ny = oy + 52;
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                p.setColor(Color.argb(235, 255, 255, 255));
+                cv.drawCircle(nx, ny, 40, p);
+                android.graphics.Path na = new android.graphics.Path();
+                na.moveTo(nx, ny - 30); na.lineTo(nx - 13, ny + 10);
+                na.lineTo(nx + 13, ny + 10); na.close();
+                p.setColor(Color.parseColor("#D64550"));
+                cv.drawPath(na, p);
+                p.setColor(Color.parseColor("#333333"));
+                p.setTextSize(26);
+                cv.drawText("ش", nx, ny + 34, p);
             }
             if (layout == Route.ShareCardLayout.MAP_TOP
                     && shareCardPhoto != null)

@@ -628,6 +628,48 @@ public final class Route {
         return Math.max(0, Math.min(1, center - dragPx / worldSizePx));
     }
 
+    // --- map rotation / compass (v0.1.75) ---
+    /** Normalize a map rotation to [0,360). 0 = north up. */
+    public static float normalizeBearing(float deg) {
+        float r = deg % 360f;
+        return r < 0 ? r + 360f : r;
+    }
+    /** Rotation after adding delta (buttons / two-finger twist). */
+    public static float bearingAfterRotate(float deg, float delta) {
+        return normalizeBearing(deg + delta);
+    }
+    /** Screen angle (deg, clockwise from up) the north arrow points
+     *  to when the map canvas is rotated by rotationDeg clockwise:
+     *  north itself rotates with the map, so arrow = rotation. */
+    public static float northArrowAngle(float rotationDeg) {
+        return normalizeBearing(rotationDeg);
+    }
+    /** Compass label in plain Persian for the current rotation. */
+    public static String compassLabelFa(float rotationDeg) {
+        float r = normalizeBearing(rotationDeg);
+        if (r < 1f || r > 359f) return "شمال بالا است";
+        return "نقشه " + Fa.num(Math.round(r)) + " درجه چرخیده؛ "
+                + "برای برگشت به شمال روی قطب‌نما بزن";
+    }
+    /** Inverse-rotate a screen drag into map (unrotated) axes, so
+     *  panning follows the finger at any map rotation. */
+    public static double[] unrotateDelta(double dx, double dy,
+            float rotationDeg) {
+        double rad = Math.toRadians(-rotationDeg);
+        double cos = Math.cos(rad), sin = Math.sin(rad);
+        return new double[]{dx * cos - dy * sin, dx * sin + dy * cos};
+    }
+    /** Angle delta (deg) between two two-finger vectors, wrapped to
+     *  [-180,180] so crossing north does not jump. */
+    public static float twistDeltaDeg(double x1, double y1,
+            double x2, double y2) {
+        double a1 = Math.atan2(y1, x1), a2 = Math.atan2(y2, x2);
+        double d = Math.toDegrees(a2 - a1);
+        while (d > 180) d -= 360;
+        while (d < -180) d += 360;
+        return (float) d;
+    }
+
     // --- one projection for tiles + polyline + markers (v0.1.65) ---
     /** Owner report: map cards drew the route shape but not over the
      *  map of where he walked; the map always showed his current

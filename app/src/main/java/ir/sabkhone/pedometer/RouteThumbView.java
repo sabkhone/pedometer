@@ -128,6 +128,25 @@ public class RouteThumbView extends View {
         cv.drawText(Route.scaleLabelFa(bar[0]),
                 bx + (float) bar[1] / 2, by - 4 * d, p);
         p.setTextAlign(Paint.Align.LEFT);
+        // north arrow (v0.1.75): thumbnail is north-up
+        {
+            float nx = w - 18 * d, ny = 18 * d, nr = 11 * d;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.argb(235, 255, 255, 255));
+            cv.drawCircle(nx, ny, nr, p);
+            Path na = new Path();
+            na.moveTo(nx, ny - nr * 0.75f);
+            na.lineTo(nx - nr * 0.32f, ny + nr * 0.25f);
+            na.lineTo(nx + nr * 0.32f, ny + nr * 0.25f);
+            na.close();
+            p.setColor(Color.parseColor("#D64550"));
+            cv.drawPath(na, p);
+            p.setColor(Color.parseColor("#333333"));
+            p.setTextSize(8 * d);
+            p.setTextAlign(Paint.Align.CENTER);
+            cv.drawText("ش", nx, ny + nr + 9 * d, p);
+            p.setTextAlign(Paint.Align.LEFT);
+        }
         if (anyTile) {
             p.setTextSize(8 * d);
             String attr = "© OpenStreetMap";

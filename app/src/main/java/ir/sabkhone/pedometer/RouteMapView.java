@@ -36,6 +36,10 @@ public class RouteMapView extends View {
     private final GestureDetector tapDetector;
     private float lastTouchX, lastTouchY;
     private int activePointer = MotionEvent.INVALID_POINTER_ID;
+    // Map rotation (v0.1.75): degrees clockwise, 0 = north up.
+    private float rotationDeg = 0f;
+    private float lastTwistAngle = Float.NaN;
+    private boolean compassTapCandidate = false;
 
     public RouteMapView(Context c, List<Route.Point> points, Themes.Theme theme) {
         super(c);
@@ -90,21 +94,39 @@ public class RouteMapView extends View {
         invalidate();
     }
 
-    /** Reset: whole route fitted in view again. */
+    /** Reset: whole route fitted in view again (north up too). */
     public void fitRoute() {
         userMoved = false;
         zoom = -1;
+        rotationDeg = 0f;
         invalidate();
     }
+
+    /** Rotate map by delta degrees (on-map buttons, v0.1.75). */
+    public void rotateBy(float delta) {
+        rotationDeg = Route.bearingAfterRotate(rotationDeg, delta);
+        userMoved = true;
+        invalidate();
+    }
+
+    /** Compass tap: back to north-up. */
+    public void resetNorth() {
+        rotationDeg = 0f;
+        invalidate();
+    }
+
+    public float rotationDeg() { return rotationDeg; }
 
     /** Change zoom keeping the geo point under (fx,fy) fixed. */
     private void zoomAround(float fx, float fy, float newZoom) {
         double oldWorld = worldSize(zoom), newWorld = worldSize(newZoom);
-        double geoNx = centerNx + (fx - getWidth() / 2.0) / oldWorld;
-        double geoNy = centerNy + (fy - getHeight() / 2.0) / oldWorld;
+        double[] off = Route.unrotateDelta(fx - getWidth() / 2.0,
+                fy - getHeight() / 2.0, rotationDeg);
+        double geoNx = centerNx + off[0] / oldWorld;
+        double geoNy = centerNy + off[1] / oldWorld;
         zoom = newZoom;
-        centerNx = clamp01(geoNx - (fx - getWidth() / 2.0) / newWorld);
-        centerNy = clamp01(geoNy - (fy - getHeight() / 2.0) / newWorld);
+        centerNx = clamp01(geoNx - off[0] / newWorld);
+        centerNy = clamp01(geoNy - off[1] / newWorld);
     }
 
     private static double clamp01(double v) {
@@ -132,12 +154,33 @@ public class RouteMapView extends View {
             case MotionEvent.ACTION_DOWN:
                 activePointer = e.getPointerId(0);
                 lastTouchX = e.getX(); lastTouchY = e.getY();
+                compassTapCandidate = inCompass(e.getX(), e.getY());
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
-                // second finger: pinch takes over, drag re-anchors later
+                // second finger: pinch/twist takes over
                 activePointer = MotionEvent.INVALID_POINTER_ID;
+                compassTapCandidate = false;
+                if (e.getPointerCount() >= 2)
+                    lastTwistAngle = twistAngle(e);
                 break;
             case MotionEvent.ACTION_MOVE:
+                if (e.getPointerCount() >= 2 && zoom >= 0) {
+                    float a = twistAngle(e);
+                    if (!Float.isNaN(lastTwistAngle)) {
+                        float delta = Route.twistDeltaDeg(
+                                Math.cos(Math.toRadians(lastTwistAngle)),
+                                Math.sin(Math.toRadians(lastTwistAngle)),
+                                Math.cos(Math.toRadians(a)),
+                                Math.sin(Math.toRadians(a)));
+                        if (Math.abs(delta) > 0.2f) {
+                            rotationDeg = Route.bearingAfterRotate(
+                                    rotationDeg, delta);
+                            userMoved = true;
+                            invalidate();
+                        }
+                    }
+                    lastTwistAngle = a;
+                }
                 if (!scaleDetector.isInProgress()
                         && activePointer != MotionEvent.INVALID_POINTER_ID
                         && zoom >= 0) {
@@ -145,10 +188,11 @@ public class RouteMapView extends View {
                     if (idx >= 0) {
                         float x = e.getX(idx), y = e.getY(idx);
                         double world = worldSize(zoom);
-                        centerNx = Route.panCenter(centerNx,
-                                x - lastTouchX, world);
-                        centerNy = Route.panCenter(centerNy,
-                                y - lastTouchY, world);
+                        double[] drag = Route.unrotateDelta(
+                                x - lastTouchX, y - lastTouchY,
+                                rotationDeg);
+                        centerNx = Route.panCenter(centerNx, drag[0], world);
+                        centerNy = Route.panCenter(centerNy, drag[1], world);
                         if (Math.abs(x - lastTouchX) > 2
                                 || Math.abs(y - lastTouchY) > 2)
                             userMoved = true;
@@ -171,6 +215,12 @@ public class RouteMapView extends View {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (compassTapCandidate
+                        && inCompass(e.getX(), e.getY())
+                        && e.getActionMasked() == MotionEvent.ACTION_UP)
+                    resetNorth();
+                compassTapCandidate = false;
+                lastTwistAngle = Float.NaN;
                 activePointer = MotionEvent.INVALID_POINTER_ID;
                 performClick();
                 break;
@@ -180,6 +230,25 @@ public class RouteMapView extends View {
 
     @Override public boolean performClick() {
         return super.performClick();
+    }
+
+    private float twistAngle(MotionEvent e) {
+        return (float) Math.toDegrees(Math.atan2(
+                e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)));
+    }
+
+    /** Compass button geometry: top-start circle on the map. */
+    private float compassCx() {
+        return 34f * getResources().getDisplayMetrics().density;
+    }
+    private float compassCy() { return compassCx(); }
+    private float compassR() {
+        return 24f * getResources().getDisplayMetrics().density;
+    }
+    private boolean inCompass(float x, float y) {
+        float dx = x - compassCx(), dy = y - compassCy();
+        float r = compassR() * 1.25f;
+        return dx * dx + dy * dy <= r * r;
     }
 
     private float screenX(double lon, int w) {
@@ -206,7 +275,14 @@ public class RouteMapView extends View {
         clip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
         cv.clipPath(clip);
         cv.drawColor(theme.bg);
-        if (!points.isEmpty()) drawMap(cv, w, h);
+        if (!points.isEmpty()) {
+            cv.save();
+            cv.rotate(rotationDeg, w / 2f, h / 2f);
+            drawMap(cv, w, h);
+            cv.restore();
+            drawScaleAndAttribution(cv, w, h, d);
+        }
+        drawCompass(cv, d);
         cv.restore();
         float inset = Themes.MAP_FRAME_DP * d / 2f;
         p.setStyle(Paint.Style.STROKE);
@@ -232,7 +308,8 @@ public class RouteMapView extends View {
         // OSM tiles at nearest integer zoom, drawn scaled so fractional
         // pinch zoom stays smooth. Tiles and polyline project through
         // the SAME viewport, so the route lands on its own streets.
-        int[] tr = Route.tileRange(vp, w, h);
+        int diag = (int) Math.ceil(Math.hypot(w, h));
+        int[] tr = Route.tileRange(vp, diag, diag);
         int tileZoom = tr[0];
         RectF dest = new RectF();
         for (int tx = tr[1]; tx <= tr[3]; tx++)
@@ -292,35 +369,81 @@ public class RouteMapView extends View {
         marker(cv, points.get(points.size() - 1), w, h,
                 Color.parseColor("#D64550"));
 
-        // scale bar (v0.1.65): the map scale must be readable, so a
-        // short route never masquerades as a long one
-        {
-            double midLat = points.get(points.size() / 2).lat;
-            double[] bar = Route.scaleBar(zoom, midLat, 90 * d);
-            float bx = w - 10 * d - (float) bar[1], by = h - 16 * d;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(Color.argb(200, 255, 255, 255));
-            cv.drawRect(bx - 4 * d, by - 18 * d, w - 6 * d, by + 5 * d, p);
-            p.setColor(Color.parseColor("#333333"));
-            p.setStrokeWidth(2f * d);
-            cv.drawLine(bx, by, bx + (float) bar[1], by, p);
-            cv.drawLine(bx, by - 3 * d, bx, by + 3 * d, p);
-            cv.drawLine(bx + (float) bar[1], by - 3 * d,
-                    bx + (float) bar[1], by + 3 * d, p);
-            p.setTextSize(10 * d);
-            p.setTextAlign(Paint.Align.CENTER);
-            cv.drawText(Route.scaleLabelFa(bar[0]),
-                    bx + (float) bar[1] / 2, by - 5 * d, p);
-            p.setTextAlign(Paint.Align.LEFT);
-        }
+    }
 
-        // attribution (required by OSM tile policy)
-        p.setColor(Color.argb(200, 255, 255, 255));
-        p.setTextSize(9 * d);
-        float attrW = p.measureText("© OpenStreetMap contributors");
-        cv.drawRect(0, h - 14 * d, attrW + 8 * d, h, p);
+    /** Scale bar + attribution, drawn unrotated so they stay
+     *  readable at any map rotation (v0.1.75). Scale itself is
+     *  rotation-invariant (meters per pixel unchanged). */
+    private void drawScaleAndAttribution(Canvas cv, int w, int h,
+            float d) {
+        if (points.isEmpty() || zoom < 0) return;
+            // scale bar (v0.1.65): the map scale must be readable, so a
+            // short route never masquerades as a long one
+            {
+                double midLat = points.get(points.size() / 2).lat;
+                double[] bar = Route.scaleBar(zoom, midLat, 90 * d);
+                float bx = w - 10 * d - (float) bar[1], by = h - 16 * d;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Color.argb(200, 255, 255, 255));
+                cv.drawRect(bx - 4 * d, by - 18 * d, w - 6 * d, by + 5 * d, p);
+                p.setColor(Color.parseColor("#333333"));
+                p.setStrokeWidth(2f * d);
+                cv.drawLine(bx, by, bx + (float) bar[1], by, p);
+                cv.drawLine(bx, by - 3 * d, bx, by + 3 * d, p);
+                cv.drawLine(bx + (float) bar[1], by - 3 * d,
+                        bx + (float) bar[1], by + 3 * d, p);
+                p.setTextSize(10 * d);
+                p.setTextAlign(Paint.Align.CENTER);
+                cv.drawText(Route.scaleLabelFa(bar[0]),
+                        bx + (float) bar[1] / 2, by - 5 * d, p);
+                p.setTextAlign(Paint.Align.LEFT);
+            }
+
+            // attribution (required by OSM tile policy)
+            p.setColor(Color.argb(200, 255, 255, 255));
+            p.setTextSize(9 * d);
+            float attrW = p.measureText("© OpenStreetMap contributors");
+            cv.drawRect(0, h - 14 * d, attrW + 8 * d, h, p);
+            p.setColor(Color.parseColor("#333333"));
+            cv.drawText("© OpenStreetMap contributors", 4 * d, h - 4 * d, p);
+    }
+
+    /** North compass button on the map (v0.1.75): white circle,
+     *  red north arrow rotating with the map, «ش» for شمال.
+     *  Tap resets to north-up. */
+    private void drawCompass(Canvas cv, float d) {
+        float cx = compassCx(), cy = compassCy(), r = compassR();
+        p.setStyle(Paint.Style.FILL);
+        p.setPathEffect(null);
+        p.setColor(Color.argb(235, 255, 255, 255));
+        cv.drawCircle(cx, cy, r, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f * d);
+        p.setColor(Color.parseColor("#B0BEC5"));
+        cv.drawCircle(cx, cy, r, p);
+        cv.save();
+        cv.rotate(Route.northArrowAngle(rotationDeg), cx, cy);
+        Path arrow = new Path();
+        arrow.moveTo(cx, cy - r * 0.72f);
+        arrow.lineTo(cx - r * 0.30f, cy + r * 0.18f);
+        arrow.lineTo(cx + r * 0.30f, cy + r * 0.18f);
+        arrow.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.parseColor("#D64550"));
+        cv.drawPath(arrow, p);
+        Path tail = new Path();
+        tail.moveTo(cx, cy + r * 0.72f);
+        tail.lineTo(cx - r * 0.30f, cy + r * 0.18f);
+        tail.lineTo(cx + r * 0.30f, cy + r * 0.18f);
+        tail.close();
+        p.setColor(Color.parseColor("#90A4AE"));
+        cv.drawPath(tail, p);
+        cv.restore();
         p.setColor(Color.parseColor("#333333"));
-        cv.drawText("© OpenStreetMap contributors", 4 * d, h - 4 * d, p);
+        p.setTextSize(11 * d);
+        p.setTextAlign(Paint.Align.CENTER);
+        cv.drawText("ش", cx, cy + r + 13 * d, p);
+        p.setTextAlign(Paint.Align.LEFT);
     }
 
     private void marker(Canvas cv, Route.Point pt, int w, int h, int color) {

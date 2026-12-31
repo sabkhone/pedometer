@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.74", UpdateChecker.CURRENT_VERSION.equals("0.1.74"));
+        check("current version 0.1.75", UpdateChecker.CURRENT_VERSION.equals("0.1.75"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.75", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.76", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2183,7 +2183,7 @@ public class TestMain {
             check("map draws segments with fractional fit",
                     map47.contains("drawLine")
                             && map47.contains("fitViewport")
-                            && !map47.contains("drawPath"));
+                            && map47.contains("cv.drawLine(screenX"));
             String smallW = new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get(
                     "app/src/main/res/layout/widget_pedometer.xml")),
@@ -2483,9 +2483,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.74 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.74\"")
-                    && manifest61.contains("android:versionCode=\"75\""));
+            check("version 0.1.75 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.75\"")
+                    && manifest61.contains("android:versionCode=\"76\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -3270,6 +3270,68 @@ public class TestMain {
                         && widget74.contains("android:visibility=\"gone\""));
             } catch (Exception e) {
                 check("v0.1.74 source guards", false);
+            }
+        }
+
+        // --- v0.1.75: map rotation + north compass ---
+        {
+            check("bearing normalize wrap", Route.normalizeBearing(370f) == 10f
+                    && Route.normalizeBearing(-15f) == 345f
+                    && Route.normalizeBearing(0f) == 0f);
+            check("rotate buttons accumulate+wrap",
+                    Route.bearingAfterRotate(350f, 15f) == 5f
+                    && Route.bearingAfterRotate(10f, -15f) == 355f);
+            check("north arrow follows map rotation",
+                    Route.northArrowAngle(0f) == 0f
+                    && Route.northArrowAngle(90f) == 90f
+                    && Route.northArrowAngle(-90f) == 270f);
+            check("compass label north up",
+                    Route.compassLabelFa(0f).equals("شمال بالا است"));
+            check("compass label rotated plain fa",
+                    Route.compassLabelFa(45f).contains("۴۵ درجه")
+                    && Route.compassLabelFa(45f).contains("قطب‌نما"));
+            double[] pan0 = Route.unrotateDelta(10, 0, 0f);
+            check("pan unrotated identity", pan0[0] == 10 && pan0[1] == 0);
+            double[] pan90 = Route.unrotateDelta(10, 0, 90f);
+            check("pan at 90deg maps to map axes",
+                    Math.abs(pan90[0]) < 0.001 && Math.abs(pan90[1] + 10) < 0.001);
+            double[] pan180 = Route.unrotateDelta(10, 5, 180f);
+            check("pan at 180deg flips both",
+                    Math.abs(pan180[0] + 10) < 0.001
+                    && Math.abs(pan180[1] + 5) < 0.001);
+            check("twist delta quarter turn",
+                    Math.abs(Route.twistDeltaDeg(1, 0, 0, 1) - 90f) < 0.01);
+            check("twist delta wraps across north",
+                    Math.abs(Route.twistDeltaDeg(
+                            Math.cos(Math.toRadians(170)),
+                            Math.sin(Math.toRadians(170)),
+                            Math.cos(Math.toRadians(-170)),
+                            Math.sin(Math.toRadians(-170))) - 20f) < 0.01);
+            try {
+                String map75 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/RouteMapView.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String main75 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/MainActivity.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String thumb75 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/RouteThumbView.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("map rotates canvas + compass tap resets north",
+                        map75.contains("cv.rotate(rotationDeg")
+                        && map75.contains("resetNorth()")
+                        && map75.contains("drawCompass"));
+                check("rotate+compass buttons in both map dialogs",
+                        main75.split("چرخش به چپ").length - 1 >= 2
+                        && main75.split("🧭 شمال بالا").length - 1 >= 2);
+                check("north arrow on thumbnail and share card",
+                        thumb75.contains("north arrow (v0.1.75)")
+                        && main75.contains("north arrow (v0.1.75)"));
+            } catch (Exception e) {
+                check("v0.1.75 source guards", false);
             }
         }
 
