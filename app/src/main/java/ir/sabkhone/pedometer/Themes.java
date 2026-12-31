@@ -66,6 +66,32 @@ public final class Themes {
             c("#141A24"), c("#1F2836"), c("#EDF2F7"), c("#ABB9CA"),
             c("#7C9EFF"), c("#B79CED"), c("#3ED6B5"),
             c("#2A3750"), c("#1E3A36"), c("#24314D"), c("#3B2E5E"), c("#FFFFFF")),
+        // Six mockup themes approved 2026-12-31 (v0.1.77); old five kept
+        // above so a saved choice is never lost.
+        new Theme("minimal", "مینیمال روشن", false,
+            c("#F7FAFC"), c("#FFFFFF"), c("#1F2D3D"), c("#526578"),
+            c("#005FCC"), c("#007A87"), c("#00806A"),
+            c("#E3EEFA"), c("#DFF6F0"), c("#005FCC"), c("#007A87"), c("#FFFFFF")),
+        new Theme("neon", "تیره نئونی", true,
+            c("#070D1A"), c("#111A2E"), c("#F2F7FF"), c("#B8C6DB"),
+            c("#38BDF8"), c("#A78BFA"), c("#2DD4BF"),
+            c("#16324A"), c("#123A36"), c("#0B2A4A"), c("#2E1065"), c("#FFFFFF")),
+        new Theme("forest", "طبیعت سبز جنگلی", false,
+            c("#F5F1E3"), c("#FFFDF5"), c("#22392A"), c("#4F6054"),
+            c("#1B6B3A"), c("#7A8B00"), c("#2E7D6B"),
+            c("#E1F0DC"), c("#DDF0EA"), c("#1B6B3A"), c("#4E7F00"), c("#FFFFFF")),
+        new Theme("sport-sunset", "غروب ورزشی", false,
+            c("#FFF3E8"), c("#FFFFFF"), c("#4A2418"), c("#725547"),
+            c("#B23A0A"), c("#B45309"), c("#DB2777"),
+            c("#FFE7D6"), c("#FCE7F3"), c("#B23A0A"), c("#9D174D"), c("#FFFFFF")),
+        new Theme("soft-pastel", "پاستلی نرم", false,
+            c("#FDF2F8"), c("#FFFFFF"), c("#4A2C4A"), c("#6E546E"),
+            c("#BE185D"), c("#7C3AED"), c("#0F766E"),
+            c("#FCE7F3"), c("#EDE9FE"), c("#BE185D"), c("#6D28D9"), c("#FFFFFF")),
+        new Theme("sea", "آبی دریایی", false,
+            c("#EEF6FA"), c("#FFFFFF"), c("#102A43"), c("#40566B"),
+            c("#004E9E"), c("#0077A8"), c("#00806A"),
+            c("#DCEEFF"), c("#DFF6F0"), c("#0B3D91"), c("#005F73"), c("#FFFFFF")),
     };
 
     /** Map frame (v0.1.56): the owner asked «کادر نقشه‌ها چی شد؟» —
@@ -99,6 +125,24 @@ public final class Themes {
     private static double channel(int v) {
         double c = v / 255.0;
         return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    // ---------- theme preview (v0.1.77) ----------
+    /** Tapping a theme only previews it; the saved theme changes
+     *  solely on «تأیید و اعمال». Cancel/back keeps the previous id. */
+    public static String previewResultId(String currentId, String candidateId,
+                                         boolean confirmed) {
+        if (confirmed && isValidId(candidateId)) return candidateId;
+        return isValidId(currentId) ? currentId : DEFAULT_ID;
+    }
+    public static String previewTitleFa(Theme t) {
+        return "پیش‌نمایش پوسته «" + t.nameFa + "»";
+    }
+    public static final String PREVIEW_CONFIRM_FA = "تأیید و اعمال";
+    public static final String PREVIEW_CANCEL_FA = "لغو";
+    public static String previewCaptionFa() {
+        return "این فقط پیش‌نمایش است؛ تا «تأیید و اعمال» را نزنی "
+                + "پوسته فعلی عوض نمی‌شود و با «لغو» همان قبلی می‌ماند.";
     }
 
     /** Unknown/null id falls back to the default theme (never crashes). */

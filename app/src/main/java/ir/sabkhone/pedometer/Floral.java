@@ -131,6 +131,27 @@ public final class Floral {
      *  versions of the same forest path, so the picture itself —
      *  not only the card motif — changes with the season. The
      *  original photo-header.jpg stays as fallback. */
+    /** Texture tint harmonized with the selected theme (v0.1.77):
+     *  the seasonal shape stays, but its colors are pulled toward
+     *  the theme primary/accent so a blue theme no longer carries
+     *  a green snowflake. */
+    public static int[] themeColors(Themes.Theme t, int season) {
+        int[] sc = seasonColors(season);
+        return new int[]{blend(sc[0], t.primary, 170),
+                         blend(sc[1], t.accent, 170)};
+    }
+    /** Texture strength by theme: near-invisible on dark themes so
+     *  readability and the neon look survive; faint on minimal. */
+    public static int themeAlpha(Themes.Theme t) {
+        if (t.dark) return 8;
+        if ("minimal".equals(t.id)) return 14;
+        if ("soft-pastel".equals(t.id) || "pastel".equals(t.id)) return 18;
+        return 24;
+    }
+    public static int themeButtonAlpha(Themes.Theme t) {
+        return t.dark ? 14 : BUTTON_ALPHA;
+    }
+
     public static String headerAsset(int season) {
         switch (clampSeason(season)) {
             case SUMMER: return "photo-header-summer.jpg";

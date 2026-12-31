@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.76", UpdateChecker.CURRENT_VERSION.equals("0.1.76"));
+        check("current version 0.1.77", UpdateChecker.CURRENT_VERSION.equals("0.1.77"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.77", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.78", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -617,7 +617,55 @@ public class TestMain {
                         .anyMatch(ch -> ch >= 0x0600 && ch <= 0x06FF));
 
         // --- themes ---
-        check("five themes", Themes.ALL.length == 5);
+        check("eleven themes (old five + six new)", Themes.ALL.length == 11);
+        check("six new mockup themes present",
+                Themes.isValidId("minimal") && Themes.isValidId("neon")
+                && Themes.isValidId("forest") && Themes.isValidId("sport-sunset")
+                && Themes.isValidId("soft-pastel") && Themes.isValidId("sea"));
+        check("new theme names fa",
+                Themes.byId("minimal").nameFa.equals("مینیمال روشن")
+                && Themes.byId("neon").nameFa.equals("تیره نئونی")
+                && Themes.byId("forest").nameFa.contains("طبیعت سبز")
+                && Themes.byId("sport-sunset").nameFa.equals("غروب ورزشی")
+                && Themes.byId("soft-pastel").nameFa.equals("پاستلی نرم")
+                && Themes.byId("sea").nameFa.equals("آبی دریایی"));
+        check("old saved themes still valid",
+                Themes.isValidId("pastel") && Themes.isValidId("nature")
+                && Themes.isValidId("sunset") && Themes.isValidId("ocean")
+                && Themes.isValidId("night"));
+        check("neon dark, minimal light",
+                Themes.byId("neon").dark && !Themes.byId("minimal").dark);
+        // preview confirm/cancel (v0.1.77)
+        check("preview confirm applies candidate",
+                Themes.previewResultId("ocean", "neon", true).equals("neon"));
+        check("preview cancel keeps previous",
+                Themes.previewResultId("ocean", "neon", false).equals("ocean"));
+        check("preview bad candidate keeps previous",
+                Themes.previewResultId("ocean", "bogus", true).equals("ocean"));
+        check("preview labels fa",
+                Themes.PREVIEW_CONFIRM_FA.equals("تأیید و اعمال")
+                && Themes.PREVIEW_CANCEL_FA.equals("لغو")
+                && Themes.previewTitleFa(Themes.byId("sea")).contains("آبی دریایی")
+                && Themes.previewCaptionFa().contains("پیش‌نمایش"));
+        // texture tint harmonized with theme (v0.1.77)
+        check("dark texture near-invisible",
+                Floral.themeAlpha(Themes.byId("neon")) <= 10
+                && Floral.themeAlpha(Themes.byId("night")) <= 10);
+        check("minimal texture fainter than sport",
+                Floral.themeAlpha(Themes.byId("minimal"))
+                < Floral.themeAlpha(Themes.byId("sport-sunset")));
+        for (int season = 0; season < 4; season++) {
+            for (Themes.Theme t : Themes.ALL) {
+                for (int pc : Floral.themeColors(t, season)) {
+                    int worst = Floral.blend(t.card, pc,
+                            Floral.themeAlpha(t) + 18);
+                    check(t.id + " tinted season" + season + " text AA",
+                            Themes.contrastRatio(t.text, worst) >= 4.5);
+                    check(t.id + " tinted season" + season + " muted AA",
+                            Themes.contrastRatio(t.muted, worst) >= 4.5);
+                }
+            }
+        }
         check("default theme pastel", Themes.byId(null).id.equals("pastel"));
         check("unknown theme falls back", Themes.byId("nope").id.equals("pastel"));
         check("night theme dark", Themes.byId("night").dark);
@@ -2483,9 +2531,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.76 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.76\"")
-                    && manifest61.contains("android:versionCode=\"77\""));
+            check("version 0.1.77 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.77\"")
+                    && manifest61.contains("android:versionCode=\"78\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }

@@ -2922,6 +2922,112 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    /** Live theme preview (v0.1.77): candidate colors + seasonal
+     *  texture tinted by the candidate, sample home card. Nothing is
+     *  saved until «تأیید و اعمال»; لغو/back keeps the previous theme. */
+    private void showThemePreview(Themes.Theme cand) {
+        String previousId = theme.id;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(16), dp(18), dp(16));
+        GradientDrawable rootBg = new GradientDrawable();
+        rootBg.setColor(cand.bg); rootBg.setCornerRadius(dp(24));
+        root.setBackground(rootBg);
+        TextView title = tv(Themes.previewTitleFa(cand), 19, cand.text, true);
+        title.setGravity(Gravity.CENTER); root.addView(title);
+        // sample card with candidate-tinted seasonal texture
+        LinearLayout sample = new LinearLayout(this);
+        sample.setOrientation(LinearLayout.VERTICAL);
+        sample.setGravity(Gravity.CENTER_HORIZONTAL);
+        sample.setPadding(dp(16), dp(16), dp(16), dp(16));
+        GradientDrawable cardBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{cand.headerFrom, cand.headerTo});
+        cardBg.setCornerRadius(dp(22));
+        TextView head = tv("👟 قدم‌شمار", 17, cand.onHeader, true);
+        head.setGravity(Gravity.CENTER);
+        LinearLayout headBox = new LinearLayout(this);
+        headBox.setOrientation(LinearLayout.VERTICAL);
+        headBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+        headBox.setBackground(cardBg); headBox.addView(head);
+        root.addView(headBox);
+        GradientDrawable sampleBg = new GradientDrawable();
+        sampleBg.setColor(cand.card); sampleBg.setCornerRadius(dp(22));
+        sampleBg.setStroke(dp(1), cand.softPrimary);
+        Drawable sampleDrawable = sampleBg;
+        if (floralOn()) {
+            int season = currentSeason();
+            int[] tc = Floral.themeColors(cand, season);
+            sampleDrawable = new LayerDrawable(new Drawable[]{sampleBg,
+                    new FloralDrawable(tc[0], tc[1],
+                            Floral.themeAlpha(cand), dp(22), false, season)});
+        }
+        sample.setBackground(sampleDrawable);
+        TextView steps = tv("۷٬۲۳۰", 40, cand.text, true);
+        steps.setGravity(Gravity.CENTER); sample.addView(steps);
+        TextView sub = tv("قدم امروز — ۷۲٪ هدف", 14, cand.muted, false);
+        sub.setGravity(Gravity.CENTER); sample.addView(sub);
+        TextView alt = tv("⛰ ۱٬۲۵۰ متر از سطح دریا", 14, cand.primary, true);
+        alt.setGravity(Gravity.CENTER);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(cand.softPrimary); pill.setCornerRadius(dp(20));
+        alt.setBackground(pill);
+        alt.setPadding(dp(14), dp(6), dp(14), dp(6));
+        sample.addView(alt);
+        TextView stats = tv("۵٫۲ کیلومتر   ·   ۳۱۰ کالری   ·   ۶۵ دقیقه فعال",
+                14, cand.muted, false);
+        stats.setGravity(Gravity.CENTER); sample.addView(stats);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.setMargins(0, dp(12), 0, dp(6)); sample.setLayoutParams(slp);
+        root.addView(sample);
+        TextView cap = tv(Themes.previewCaptionFa(), 13, cand.muted, false);
+        cap.setGravity(Gravity.CENTER); root.addView(cap);
+        AlertDialog[] dlg = new AlertDialog[1];
+        Button confirm = new Button(this);
+        confirm.setText(Themes.PREVIEW_CONFIRM_FA);
+        confirm.setTypeface(fontBold); confirm.setTextSize(16);
+        confirm.setAllCaps(false); confirm.setTextColor(onColor(cand.primary));
+        GradientDrawable cb = new GradientDrawable();
+        cb.setColor(cand.primary); cb.setCornerRadius(dp(18));
+        confirm.setBackground(cb); confirm.setMinHeight(dp(56));
+        confirm.setOnClickListener(v -> {
+            String result = Themes.previewResultId(previousId, cand.id, true);
+            theme = Themes.byId(result);
+            applyThemeColors();
+            getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                    .putString(Themes.PREF_KEY, result)
+                    .putBoolean(Themes.PREF_MANUAL, true).apply();
+            PedometerWidget.refreshAll(this);
+            PedometerWidgetLarge.refreshAll(this);
+            if (dlg[0] != null) dlg[0].dismiss();
+            rerenderPreservingScroll();
+            toast("پوسته «" + cand.nameFa + "» فعال شد ✅");
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.setMargins(0, dp(14), 0, dp(6)); confirm.setLayoutParams(clp);
+        root.addView(confirm);
+        Button cancel = new Button(this);
+        cancel.setText(Themes.PREVIEW_CANCEL_FA);
+        cancel.setTypeface(fontBold); cancel.setTextSize(16);
+        cancel.setAllCaps(false); cancel.setTextColor(cand.text);
+        GradientDrawable xb = new GradientDrawable();
+        xb.setColor(cand.softAccent); xb.setCornerRadius(dp(18));
+        cancel.setBackground(xb); cancel.setMinHeight(dp(52));
+        cancel.setOnClickListener(v -> {
+            // cancel: previous theme stays exactly as it was
+            theme = Themes.byId(Themes.previewResultId(previousId, cand.id, false));
+            applyThemeColors();
+            if (dlg[0] != null) dlg[0].dismiss();
+            toast("پوسته قبلی ماند؛ چیزی عوض نشد");
+        });
+        root.addView(cancel);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        dlg[0] = new AlertDialog.Builder(this).setView(scroll).create();
+        dlg[0].show();
+    }
+
     // ---------- settings: sectioned menu (accordion) ----------
     private void showSettings() {
         sectionHeaders.clear(); sectionBodies.clear(); sectionTitles.clear();
@@ -2942,25 +3048,22 @@ public class MainActivity extends Activity {
         // --- theme picker (live switch, persisted) ---
         LinearLayout tCard = card();
         tCard.addView(tv("🎨 پوسته برنامه", 18, TEAL_DARK, true));
-        tCard.addView(tv("پوسته فعلی: " + theme.nameFa + " — با زدن هر پوسته همان لحظه عوض می‌شود.",
+        tCard.addView(tv("پوسته فعلی: " + theme.nameFa
+                + " — هر پوسته را بزن تا پیش‌نمایشش را ببینی؛ فقط با تأیید اعمال می‌شود.",
                 12, MUTED, false));
         for (Themes.Theme t : Themes.ALL) {
             Button b = bigButton((t.id.equals(theme.id) ? "✓ " : "") + t.nameFa, t.primary);
             b.setOnClickListener(v -> {
-                theme = t;
-                applyThemeColors();
-                getSharedPreferences("pedometer", MODE_PRIVATE).edit()
-                        .putString(Themes.PREF_KEY, t.id)
-                        .putBoolean(Themes.PREF_MANUAL, true).apply();
-                PedometerWidget.refreshAll(this);
-                PedometerWidgetLarge.refreshAll(this);
-                rerenderPreservingScroll(); // live re-render, same place
-                toast("پوسته «" + t.nameFa + "» فعال شد ✅");
+                if (t.id.equals(theme.id)) {
+                    toast("پوسته «" + t.nameFa + "» همین حالا فعال است ✅");
+                    return;
+                }
+                showThemePreview(t);
             });
             tCard.addView(b);
         }
-        tCard.addView(caption("فقط رنگ برنامه و ویجت‌ها عوض می‌شود و انتخابت روی گوشی "
-                + "ذخیره می‌شود؛ هیچ داده‌ای جابه‌جا نمی‌شود."));
+        tCard.addView(caption("رنگ برنامه و ویجت‌ها و رنگ نقش فصلی با پوسته هماهنگ "
+                + "می‌شود و انتخابت روی گوشی ذخیره می‌شود؛ هیچ داده‌ای جابه‌جا نمی‌شود."));
         boolean floral = floralOn();
         Button floralToggle = bigButton((floral ? "✅ " : "⬜ ")
                 + Floral.labelFa(floral), floral ? TEAL : ORANGE);
@@ -4570,12 +4673,12 @@ public class MainActivity extends Activity {
                 getSharedPreferences("pedometer", MODE_PRIVATE)
                         .getString(Floral.PREF_SEASON, "auto"),
                 Stats.todayEpochDay());
-        int[] colors = Floral.seasonColors(season);
+        int[] colors = Floral.themeColors(theme, season);
         FloralDrawable floral = button
                 ? new FloralDrawable(Color.WHITE, Color.WHITE,
-                        Floral.BUTTON_ALPHA, radiusPx, true, season)
+                        Floral.themeButtonAlpha(theme), radiusPx, true, season)
                 : new FloralDrawable(colors[0], colors[1],
-                        Floral.CARD_ALPHA, radiusPx, false, season);
+                        Floral.themeAlpha(theme), radiusPx, false, season);
         return new LayerDrawable(new Drawable[]{base, floral});
     }
 
