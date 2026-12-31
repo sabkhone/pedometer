@@ -20,7 +20,7 @@ public final class Db extends SQLiteOpenHelper {
         return instance;
     }
 
-    private Db(Context ctx) { super(ctx, "pedometer.db", null, 6); }
+    private Db(Context ctx) { super(ctx, "pedometer.db", null, 7); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE profile(id INTEGER PRIMARY KEY CHECK(id=1),"
@@ -46,6 +46,17 @@ public final class Db extends SQLiteOpenHelper {
                 + " startMs INTEGER, endMs INTEGER, steps INTEGER, distanceM REAL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS route_points(routeId INTEGER, lat REAL,"
                 + " lon REAL, ts INTEGER, accuracy REAL)");
+        // v7: altitude (v0.1.74) — smoothed altitude per point plus a
+        // stored per-route summary; NULL = no real altitude, never 0.
+        for (String sql : new String[]{
+                "ALTER TABLE route_points ADD COLUMN altitude REAL",
+                "ALTER TABLE routes ADD COLUMN altStart REAL",
+                "ALTER TABLE routes ADD COLUMN altEnd REAL",
+                "ALTER TABLE routes ADD COLUMN altMin REAL",
+                "ALTER TABLE routes ADD COLUMN altMax REAL",
+                "ALTER TABLE routes ADD COLUMN altAscent REAL",
+                "ALTER TABLE routes ADD COLUMN altCount INTEGER DEFAULT 0"})
+            try { db.execSQL(sql); } catch (Exception ignored) {}
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {
@@ -243,6 +254,8 @@ public final class Db extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("routeId", routeId); v.put("lat", pt.lat); v.put("lon", pt.lon);
         v.put("ts", pt.tsMs); v.put("accuracy", pt.accuracyM);
+        if (Altitude.plausible(pt.altitudeM)) v.put("altitude", pt.altitudeM);
+        else v.putNull("altitude");
         getWritableDatabase().insert("route_points", null, v);
     }
 
@@ -251,24 +264,54 @@ public final class Db extends SQLiteOpenHelper {
      *  being judged by GPS distance alone and deleted. */
     public synchronized void updateRouteProgress(long routeId, long steps,
                                                  double distanceM) {
+        updateRouteProgress(routeId, steps, distanceM, null);
+    }
+
+    public synchronized void updateRouteProgress(long routeId, long steps,
+            double distanceM, Altitude.Summary alt) {
         ContentValues v = new ContentValues();
         v.put("steps", steps); v.put("distanceM", distanceM);
+        putAltitude(v, alt);
         getWritableDatabase().update("routes", v, "id=? AND endMs=0",
                 new String[]{String.valueOf(routeId)});
     }
 
     public synchronized void finishRoute(long routeId, long endMs, long steps, double distanceM) {
+        finishRoute(routeId, endMs, steps, distanceM, null);
+    }
+
+    public synchronized void finishRoute(long routeId, long endMs, long steps,
+            double distanceM, Altitude.Summary alt) {
         ContentValues v = new ContentValues();
         v.put("endMs", endMs); v.put("steps", steps); v.put("distanceM", distanceM);
+        putAltitude(v, alt);
         getWritableDatabase().update("routes", v, "id=?",
                 new String[]{String.valueOf(routeId)});
+    }
+
+    private static void putAltitude(ContentValues v, Altitude.Summary alt) {
+        if (alt == null || !alt.hasData()) return; // keep NULLs: no data
+        v.put("altStart", alt.start); v.put("altEnd", alt.end);
+        v.put("altMin", alt.min); v.put("altMax", alt.max);
+        v.put("altAscent", alt.ascentM); v.put("altCount", alt.count);
+    }
+
+    private static Altitude.Summary readAltitude(Cursor c, int startCol) {
+        Altitude.Summary a = new Altitude.Summary();
+        if (c.isNull(startCol)) return a;
+        a.start = c.getDouble(startCol); a.end = c.getDouble(startCol + 1);
+        a.min = c.getDouble(startCol + 2); a.max = c.getDouble(startCol + 3);
+        a.ascentM = c.getDouble(startCol + 4);
+        a.count = c.isNull(startCol + 5) ? 1 : c.getInt(startCol + 5);
+        return a;
     }
 
     public java.util.List<Route.Session> routes() {
         java.util.List<Route.Session> out = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT r.id,r.startMs,r.endMs,r.steps,r.distanceM,"
-                + "(SELECT COUNT(*) FROM route_points WHERE routeId=r.id) "
+                + "(SELECT COUNT(*) FROM route_points WHERE routeId=r.id),"
+                + "r.altStart,r.altEnd,r.altMin,r.altMax,r.altAscent,r.altCount "
                 + "FROM routes r WHERE r.endMs>0 ORDER BY r.startMs DESC", null);
         try {
             while (c.moveToNext()) {
@@ -276,6 +319,7 @@ public final class Db extends SQLiteOpenHelper {
                 s.id = c.getLong(0); s.startMs = c.getLong(1); s.endMs = c.getLong(2);
                 s.steps = c.getLong(3); s.distanceM = c.getDouble(4);
                 s.pointCount = c.getInt(5);
+                s.altitude = readAltitude(c, 6);
                 if (s.pointCount >= 2) out.add(s);
             }
         } finally { c.close(); }
@@ -314,8 +358,11 @@ public final class Db extends SQLiteOpenHelper {
             long steps = row[1] > 0 ? row[1] : -1;
             java.util.List<Route.Point> pts = routePoints(id);
             if (Route.shouldSaveRoute(steps, Route.distanceM(pts), pts.size(), minSteps)) {
+                java.util.List<Double> alts = new ArrayList<>();
+                for (Route.Point pt : pts) alts.add(pt.altitudeM);
                 finishRoute(id, pts.get(pts.size() - 1).tsMs,
-                        Math.max(0, steps), Route.distanceM(pts));
+                        Math.max(0, steps), Route.distanceM(pts),
+                        Altitude.summarize(alts));
                 recovered++;
             } else deleteRoute(id);
         }
@@ -325,12 +372,13 @@ public final class Db extends SQLiteOpenHelper {
     public java.util.List<Route.Point> routePoints(long routeId) {
         java.util.List<Route.Point> out = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT lat,lon,ts,accuracy FROM route_points WHERE routeId=? ORDER BY ts",
+                "SELECT lat,lon,ts,accuracy,altitude FROM route_points WHERE routeId=? ORDER BY ts",
                 new String[]{String.valueOf(routeId)});
         try {
             while (c.moveToNext())
                 out.add(new Route.Point(c.getDouble(0), c.getDouble(1),
-                        c.getLong(2), c.getDouble(3)));
+                        c.getLong(2), c.getDouble(3),
+                        c.isNull(4) ? Double.NaN : c.getDouble(4)));
         } finally { c.close(); }
         return out;
     }

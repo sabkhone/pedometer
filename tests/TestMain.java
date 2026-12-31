@@ -225,7 +225,7 @@ public class TestMain {
         check("missing cached photo -> default", !GoogleAuth.useCachedPhoto(
                 new java.io.File("/nonexistent/google-profile.jpg")));
         check("null cached photo -> default", !GoogleAuth.useCachedPhoto(null));
-        check("current version 0.1.73", UpdateChecker.CURRENT_VERSION.equals("0.1.73"));
+        check("current version 0.1.74", UpdateChecker.CURRENT_VERSION.equals("0.1.74"));
         // v0.1.44 slider direction: SeekBars are forced LTR (thumb left =
         // minimum, right = maximum), so end labels are {left=low,
         // right=high}. Owner photo: sensitivity 9/10 thumb near right
@@ -523,7 +523,7 @@ public class TestMain {
                 && !Changelog.hashCode12("abc").equals(Changelog.hashCode12("abd")));
         check("privacy mentions changelog fetch",
                 Privacy.fullTextFa().contains("تغییرات نسخه‌ها"));
-        check("next release newer", UpdateChecker.isNewer("v0.1.74", UpdateChecker.CURRENT_VERSION));
+        check("next release newer", UpdateChecker.isNewer("v0.1.75", UpdateChecker.CURRENT_VERSION));
         // v0.1.17: large system font layout decisions
         check("buttons side by side at normal font", !Features.stackButtons(1.0f));
         check("buttons stack at font 1.3", Features.stackButtons(1.3f));
@@ -2483,9 +2483,9 @@ public class TestMain {
                     && !java.nio.file.Files.exists(java.nio.file.Paths.get(
                         "app/src/main/java/ir/sabkhone/pedometer/"
                         + "PodcastWidgetReceiver.java")));
-            check("version 0.1.73 in manifest",
-                    manifest61.contains("android:versionName=\"0.1.73\"")
-                    && manifest61.contains("android:versionCode=\"74\""));
+            check("version 0.1.74 in manifest",
+                    manifest61.contains("android:versionName=\"0.1.74\"")
+                    && manifest61.contains("android:versionCode=\"75\""));
         } catch (Exception e) {
             check("v0.1.61 source guards", false);
         }
@@ -3141,6 +3141,135 @@ public class TestMain {
                         main73.contains("اجازه تشخیص فعالیت خاموش است"));
             } catch (Exception e) {
                 check("v0.1.73 source guards", false);
+            }
+        }
+
+
+        // --- v0.1.74: altitude above sea level (mockup A+C) ---
+        {
+            // hide logic: every gate must be open, reading fresh+real
+            check("altitude shows with permission+fresh",
+                    Altitude.shouldShow(true, true, 1234, 1000, 2000));
+            check("altitude hidden without permission",
+                    !Altitude.shouldShow(true, false, 1234, 1000, 2000));
+            check("altitude hidden when toggle off",
+                    !Altitude.shouldShow(false, true, 1234, 1000, 2000));
+            check("altitude hidden when no reading",
+                    !Altitude.shouldShow(true, true, Double.NaN, 1000, 2000));
+            check("altitude hidden when stale",
+                    !Altitude.shouldShow(true, true, 1234, 1000,
+                            1000 + Altitude.FRESH_MS + 1));
+            check("altitude hidden for garbage value",
+                    !Altitude.shouldShow(true, true, 99999, 1000, 2000));
+            check("pill wording", Altitude.pillFa(1234)
+                    .equals("⛰ ۱٬۲۳۴ متر از سطح دریا"));
+            check("widget wording", Altitude.widgetFa(1234)
+                    .equals("⛰ ۱٬۲۳۴ متر"));
+            // vertical accuracy gate
+            check("poor vertical accuracy rejected",
+                    !Altitude.acceptable(1200, 80));
+            check("good vertical accuracy accepted",
+                    Altitude.acceptable(1200, 10));
+            check("unknown vertical accuracy accepted",
+                    Altitude.acceptable(1200, Double.NaN));
+            // smoothing: jitter around 1200 stays near 1200, no jumps
+            Altitude.Filter f74 = new Altitude.Filter();
+            double v74 = Double.NaN;
+            for (double a : new double[]{1200, 1212, 1190, 1205, 1196,
+                    1203, 1199, 1201})
+                v74 = f74.offer(a, 10);
+            check("smoothed near true level", Math.abs(v74 - 1200) < 6);
+            // one-off outlier jump rejected, value unchanged
+            double before74 = f74.value();
+            check("outlier jump rejected",
+                    Double.isNaN(f74.offer(1500, 10))
+                    && f74.value() == before74);
+            check("return to normal accepted",
+                    !Double.isNaN(f74.offer(1202, 10)));
+            // confirmed level change (3 consistent) accepted
+            Altitude.Filter f74b = new Altitude.Filter();
+            f74b.offer(1200, 10); f74b.offer(1201, 10);
+            check("jump 1 held", Double.isNaN(f74b.offer(1400, 10)));
+            check("jump 2 held", Double.isNaN(f74b.offer(1405, 10)));
+            double confirmed74 = f74b.offer(1398, 10);
+            check("confirmed new level accepted",
+                    Math.abs(confirmed74 - 1400) < 10);
+            // ascent hysteresis: noise +-1m climbs nothing
+            Altitude.Summary noise74 = new Altitude.Summary();
+            for (double a : new double[]{1200, 1201, 1199, 1201, 1200,
+                    1199, 1201}) noise74.add(a);
+            check("noise ascent zero", noise74.ascentM == 0);
+            // gradual climb 1200->1250 counts ~50
+            Altitude.Summary climb74 = new Altitude.Summary();
+            for (int i = 0; i <= 50; i += 2) climb74.add(1200 + i);
+            check("gradual ascent counted",
+                    climb74.ascentM >= 45 && climb74.ascentM <= 50);
+            check("summary start/end/min/max",
+                    climb74.start == 1200 && climb74.end == 1250
+                    && climb74.min == 1200 && climb74.max == 1250);
+            // up then down then up: both climbs count, descent not
+            Altitude.Summary hills74 = new Altitude.Summary();
+            for (double a : new double[]{1000, 1020, 1040, 1020, 1000,
+                    1020, 1030}) hills74.add(a);
+            check("two hills ascent", Math.abs(hills74.ascentM - 70) < 0.01);
+            check("summary line plain fa",
+                    climb74.lineFa().contains("مجموع صعود")
+                    && climb74.lineFa().contains("۱٬۲۵۰"));
+            check("empty summary no line",
+                    new Altitude.Summary().lineFa().isEmpty());
+            // period aggregate
+            Altitude.Period per74 = Altitude.periodOf(
+                    java.util.Arrays.asList(climb74, hills74,
+                            new Altitude.Summary()));
+            check("period max+ascent", per74.hasData()
+                    && per74.maxM == 1250
+                    && Math.abs(per74.ascentM
+                            - (climb74.ascentM + 70)) < 0.01);
+            check("empty period hidden",
+                    !Altitude.periodOf(java.util.Collections
+                            .<Altitude.Summary>emptyList()).hasData());
+            // diagnostics: availability only, never exact altitude
+            String diag74 = Altitude.diagnosticsFa(true, true, true);
+            check("diagnostics altitude boolean only",
+                    diag74.contains("داده‌اش می‌رسد")
+                    && !diag74.matches(".*[0-9۰-۹].*"));
+            check("diagnostics altitude no permission",
+                    Altitude.diagnosticsFa(true, false, false)
+                            .contains("اجازه موقعیت نیست"));
+            // GPX ele only with real altitude
+            java.util.List<Route.Point> pts74 = java.util.Arrays.asList(
+                    new Route.Point(35.7, 51.4, 1000, 10, 1234),
+                    new Route.Point(35.701, 51.401, 4000, 10));
+            String gpx74 = Route.toGpx("t", pts74);
+            check("gpx ele present once",
+                    gpx74.contains("<ele>1234.0</ele>")
+                    && gpx74.indexOf("<ele>") == gpx74.lastIndexOf("<ele>"));
+            try {
+                String main74 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/MainActivity.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String step74 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/java/ir/"
+                        + "sabkhone/pedometer/StepService.java")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                String widget74 = new String(java.nio.file.Files.readAllBytes(
+                        java.nio.file.Paths.get("app/src/main/res/layout/"
+                        + "widget_pedometer_large.xml")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                check("home pill + settings toggle + period lines",
+                        main74.contains("Altitude.pillFa(altM)")
+                        && main74.contains("نمایش ارتفاع از سطح دریا")
+                        && main74.contains("altitudePeriod(today, today)"));
+                check("service feeds smoothed altitude only",
+                        step74.contains("loc.hasAltitude()")
+                        && step74.contains("altitudeFilter.offer(")
+                        && step74.contains("liveAltitudeM"));
+                check("large widget altitude slot hidden by default",
+                        widget74.contains("widget_stat_altitude")
+                        && widget74.contains("android:visibility=\"gone\""));
+            } catch (Exception e) {
+                check("v0.1.74 source guards", false);
             }
         }
 

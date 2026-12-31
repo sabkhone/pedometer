@@ -180,6 +180,27 @@ public class StepService extends Service implements SensorEventListener {
     private Route.PointFilter routeFilter;
     private long lastFilterReceived, lastFilterAccepted, lastFilterRejected;
     private double routeDistanceM = 0;
+    // Altitude above sea level (v0.1.74): smoothed from location
+    // fixes while a route records; NaN = no real reading, UI hides.
+    private final Altitude.Filter altitudeFilter = new Altitude.Filter();
+    private Altitude.Summary routeAltitude = new Altitude.Summary();
+    public static volatile double currentAltitudeM = Double.NaN;
+    public static volatile long currentAltitudeAtMs = 0;
+    private long lastAltitudeWidgetMs = 0;
+
+    public static boolean altitudeEnabled(Context ctx) {
+        return ctx.getSharedPreferences("pedometer", MODE_PRIVATE)
+                .getBoolean(Altitude.PREF_ENABLED, true);
+    }
+
+    /** Live altitude for home pill / large widget, or NaN to hide:
+     *  toggle on + location permission + fresh real reading only. */
+    public static double liveAltitudeM(Context ctx) {
+        return Altitude.shouldShow(altitudeEnabled(ctx),
+                hasLocationPermission(ctx), currentAltitudeM,
+                currentAltitudeAtMs, System.currentTimeMillis())
+                ? currentAltitudeM : Double.NaN;
+    }
     private boolean locationFgsGranted = false;
     private boolean locationFgsRefusedLogged = false;
 
@@ -1382,7 +1403,8 @@ public class StepService extends Service implements SensorEventListener {
             // incremental distance (v0.1.67): reloading every point on
             // every step batch was O(n^2) over a long walk
             Db.get(this).updateRouteProgress(routeId,
-                    Math.max(0, routeStepsCount), routeDistanceM);
+                    Math.max(0, routeStepsCount), routeDistanceM,
+                    routeAltitude);
         } catch (Throwable ignored) { /* never block counting */ }
     }
 
@@ -1391,9 +1413,39 @@ public class StepService extends Service implements SensorEventListener {
             @Override public void onLocationChanged(Location loc) {
                 if (routeId <= 0) return;
                 if (routeFilter == null) routeFilter = new Route.PointFilter();
+                // Altitude (v0.1.74): only a real fix altitude, smoothed;
+                // rejected readings keep the previous value, never fake.
+                double smoothedAlt = Double.NaN;
+                if (altitudeEnabled(StepService.this) && loc.hasAltitude()) {
+                    double vAcc = Build.VERSION.SDK_INT >= 26
+                            && loc.hasVerticalAccuracy()
+                            ? loc.getVerticalAccuracyMeters() : Double.NaN;
+                    smoothedAlt = altitudeFilter.offer(
+                            loc.getAltitude(), vAcc);
+                    if (Altitude.plausible(smoothedAlt)) {
+                        currentAltitudeM = smoothedAlt;
+                        currentAltitudeAtMs = System.currentTimeMillis();
+                        if (!prefs().getBoolean(
+                                "diag_altitude_available", false))
+                            prefs().edit().putBoolean(
+                                    "diag_altitude_available", true)
+                                    .apply();
+                        routeAltitude.add(smoothedAlt);
+                        long nowMs = System.currentTimeMillis();
+                        if (nowMs - lastAltitudeWidgetMs > 15000) {
+                            lastAltitudeWidgetMs = nowMs;
+                            PedometerWidgetLarge.refreshAll(
+                                    StepService.this);
+                        }
+                    }
+                }
                 Route.Point cand = new Route.Point(loc.getLatitude(),
                         loc.getLongitude(), loc.getTime(),
-                        loc.hasAccuracy() ? loc.getAccuracy() : 999);
+                        loc.hasAccuracy() ? loc.getAccuracy() : 999,
+                        Altitude.plausible(smoothedAlt) ? smoothedAlt
+                                : altitudeFilter.hasValue()
+                                        ? altitudeFilter.value()
+                                        : Double.NaN);
                 Route.Point pt = routeFilter.offer(cand, loc.getProvider());
                 routeCountersFa = routeFilter.countersFa();
                 Diagnostics.noteRoutePoints(StepService.this,
@@ -1510,6 +1562,7 @@ public class StepService extends Service implements SensorEventListener {
             routeFilter = new Route.PointFilter();
             lastFilterReceived = lastFilterAccepted = lastFilterRejected = 0;
             routeDistanceM = 0;
+            routeAltitude = new Altitude.Summary();
             routeCountersFa = "";
             routeLastPointAtMs = 0;
             routeStepsCount = 0;
@@ -1569,8 +1622,14 @@ public class StepService extends Service implements SensorEventListener {
                     + Math.round(spanM[0]) + "×" + Math.round(spanM[1])
                     + " متر";
             if (Route.shouldSaveRoute(routeSteps, routeDistM, pts.size(), minSteps)) {
+                if (!routeAltitude.hasData()) {
+                    java.util.List<Double> alts =
+                            new java.util.ArrayList<>();
+                    for (Route.Point pt : pts) alts.add(pt.altitudeM);
+                    routeAltitude = Altitude.summarize(alts);
+                }
                 Db.get(this).finishRoute(routeId, System.currentTimeMillis(),
-                        routeSteps, routeDistM);
+                        routeSteps, routeDistM, routeAltitude);
                 int routeGaps = Route.gapCount(pts);
                 Diagnostics.log(this, "مسیر ذخیره شد (" + reasonFa + "): "
                         + facts

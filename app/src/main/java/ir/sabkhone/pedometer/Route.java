@@ -12,9 +12,20 @@ public final class Route {
 
     public static final class Point {
         public final double lat, lon, accuracyM;
+        /** Smoothed altitude above sea level (v0.1.74), NaN when the
+         *  fix carried no usable altitude — never guessed. */
+        public final double altitudeM;
         public final long tsMs;
         public Point(double lat, double lon, long tsMs, double accuracyM) {
-            this.lat = lat; this.lon = lon; this.tsMs = tsMs; this.accuracyM = accuracyM;
+            this(lat, lon, tsMs, accuracyM, Double.NaN);
+        }
+        public Point(double lat, double lon, long tsMs, double accuracyM,
+                double altitudeM) {
+            this.lat = lat; this.lon = lon; this.tsMs = tsMs;
+            this.accuracyM = accuracyM; this.altitudeM = altitudeM;
+        }
+        public Point withAltitude(double altM) {
+            return new Point(lat, lon, tsMs, accuracyM, altM);
         }
     }
 
@@ -22,6 +33,9 @@ public final class Route {
         public long id, startMs, endMs, steps;
         public double distanceM;
         public int pointCount;
+        /** Stored altitude summary (v0.1.74); hasData false for old
+         *  routes / routes whose fixes carried no altitude. */
+        public Altitude.Summary altitude = new Altitude.Summary();
     }
 
     /** What the map UI should show (v0.1.30). Enabling the toggle used
@@ -402,9 +416,14 @@ public final class Route {
         for (java.util.List<Point> seg : segments(points)) {
             sb.append("<trkseg>\n");
             for (Point p : seg) {
+                // <ele> only when a real smoothed altitude was stored
+                String ele = Altitude.plausible(p.altitudeM)
+                        ? String.format(Locale.US, "<ele>%.1f</ele>",
+                                p.altitudeM) : "";
                 sb.append(String.format(Locale.US,
-                        "<trkpt lat=\"%.6f\" lon=\"%.6f\"><time>%s</time></trkpt>\n",
-                        p.lat, p.lon, fmt.format(new java.util.Date(p.tsMs))));
+                        "<trkpt lat=\"%.6f\" lon=\"%.6f\">%s<time>%s</time></trkpt>\n",
+                        p.lat, p.lon, ele,
+                        fmt.format(new java.util.Date(p.tsMs))));
             }
             sb.append("</trkseg>");
         }

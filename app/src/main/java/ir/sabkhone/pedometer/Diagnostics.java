@@ -592,7 +592,12 @@ public final class Diagnostics {
                     sameDay ? p.getLong("diag_route_received", 0) : 0,
                     sameDay ? p.getLong("diag_route_accepted", 0) : 0,
                     sameDay ? p.getLong("diag_route_rejected", 0) : 0,
-                    p.getString("diag_route_last_close", ""));
+                    p.getString("diag_route_last_close", ""))
+                    // altitude availability only, never the exact value
+                    + "\n" + Altitude.diagnosticsFa(
+                            p.getBoolean(Altitude.PREF_ENABLED, true),
+                            level > 0,
+                            p.getBoolean("diag_altitude_available", false));
         } catch (Throwable t) { return ""; }
     }
 

@@ -568,6 +568,64 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- altitude (v0.1.74, mockup A+C) ----------
+    /** Current altitude for the home pill, or NaN to hide it: toggle
+     *  on + location permission + a fresh real reading. Prefers the
+     *  service's smoothed value; falls back to a fresh last-known GPS
+     *  fix with altitude (still real, still time-checked). */
+    private double homeAltitudeM() {
+        double live = StepService.liveAltitudeM(this);
+        if (Altitude.plausible(live)) return live;
+        if (!StepService.altitudeEnabled(this)
+                || !StepService.hasLocationPermission(this))
+            return Double.NaN;
+        try {
+            android.location.LocationManager lm =
+                    (android.location.LocationManager)
+                            getSystemService(LOCATION_SERVICE);
+            if (lm == null) return Double.NaN;
+            String[] providers = Build.VERSION.SDK_INT >= 31
+                    ? new String[]{android.location.LocationManager
+                            .GPS_PROVIDER,
+                            android.location.LocationManager.FUSED_PROVIDER}
+                    : new String[]{android.location.LocationManager
+                            .GPS_PROVIDER};
+            for (String provider : providers) {
+                android.location.Location last =
+                        lm.getLastKnownLocation(provider);
+                if (last != null && last.hasAltitude()
+                        && Altitude.acceptable(last.getAltitude(),
+                                Build.VERSION.SDK_INT >= 26
+                                        && last.hasVerticalAccuracy()
+                                        ? last.getVerticalAccuracyMeters()
+                                        : Double.NaN)
+                        && Altitude.shouldShow(true, true,
+                                last.getAltitude(), last.getTime(),
+                                System.currentTimeMillis()))
+                    return last.getAltitude();
+            }
+        } catch (Exception ignored) {}
+        return Double.NaN;
+    }
+
+    /** Altitude period aggregate over saved routes whose start day is
+     *  in [fromDay, toDay]; empty when no route carried altitude. */
+    private Altitude.Period altitudePeriod(long fromDay, long toDay) {
+        java.util.List<Altitude.Summary> sums = new ArrayList<>();
+        try {
+            for (Route.Session r : db.routes()) {
+                java.util.Calendar c = java.util.Calendar.getInstance();
+                c.setTimeInMillis(r.startMs);
+                long day = Stats.epochDay(c.get(java.util.Calendar.YEAR),
+                        c.get(java.util.Calendar.MONTH) + 1,
+                        c.get(java.util.Calendar.DAY_OF_MONTH));
+                if (day >= fromDay && day <= toDay && r.altitude != null)
+                    sums.add(r.altitude);
+            }
+        } catch (Exception ignored) {}
+        return Altitude.periodOf(sums);
+    }
+
     // ---------- home ----------
     private void showHome() {
         long today = Stats.todayEpochDay();
@@ -603,6 +661,29 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
         rp.gravity = Gravity.CENTER_HORIZONTAL;
         card.addView(ring, rp);
+        // Altitude pill under the ring (mockup A): only with location
+        // permission and a fresh real reading; otherwise no pill.
+        double altM = homeAltitudeM();
+        if (Altitude.plausible(altM)) {
+            TextView pill = tv(Altitude.pillFa(altM), 13, TEAL_DARK, true);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(14), dp(5), dp(14), dp(5));
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setCornerRadius(dp(999));
+            pillBg.setColor(MINT_SOFT);
+            pillBg.setStroke(dp(1), TEAL);
+            pill.setBackground(pillBg);
+            LinearLayout.LayoutParams pp =
+                    new LinearLayout.LayoutParams(-2, -2);
+            pp.gravity = Gravity.CENTER_HORIZONTAL;
+            pp.topMargin = dp(6);
+            card.addView(pill, pp);
+            TextView altNote = caption("ارتفاع تقریبی است و از موقعیت‌یاب "
+                    + "گوشی می‌آید؛ داخل ساختمان یا بدون اجازه موقعیت "
+                    + "نشان داده نمی‌شود.");
+            altNote.setGravity(Gravity.CENTER);
+            card.addView(altNote);
+        }
         content.addView(card);
 
         LinearLayout row = new LinearLayout(this);
@@ -1396,6 +1477,17 @@ public class MainActivity extends Activity {
         content.addView(r2);
         content.addView(tv("📊 میانگین روزهای فعال: "
                 + Fa.num(Features.activeDayAverage(days), 0) + " قدم در روز", 13, TEAL_DARK, false));
+        {
+            long monthFirst = Stats.epochDay(year, month, 1);
+            long monthLast = month == 12
+                    ? Stats.epochDay(year + 1, 1, 1) - 1
+                    : Stats.epochDay(year, month + 1, 1) - 1;
+            Altitude.Period monthAlt = altitudePeriod(monthFirst, monthLast);
+            if (monthAlt.hasData())
+                content.addView(tv(monthAlt.lineFa("این ماه")
+                        + " (تقریبی، از مسیرهای ذخیره‌شده)",
+                        13, TEAL_DARK, false));
+        }
         // Records ranking with medals (v0.1.58): top days, gold/
         // silver/bronze beside the first three.
         LinearLayout rankCard = card();
@@ -1602,6 +1694,8 @@ public class MainActivity extends Activity {
         open.setTextSize(13);
         open.setOnClickListener(v -> showRouteMap(routeId));
         item.addView(open);
+        if (s.altitude != null && s.altitude.hasData())
+            item.addView(tv(s.altitude.lineFa(), 12, TEAL_DARK, false));
         Button share = bigButton("📤 اشتراک", ORANGE);
         share.setTextSize(13);
         share.setOnClickListener(v -> showRouteShare(s));
@@ -2422,6 +2516,28 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(row);
         content.addView(tv(summary, 13, TEAL_DARK, false));
+        // Altitude for the same period (v0.1.74): daily/weekly/monthly
+        // max + total ascent from saved routes; omitted with no data.
+        {
+            long fromDay, toDay = today;
+            String periodFa;
+            if (reportMode == 0) { fromDay = today - 6; periodFa = "۷ روز اخیر"; }
+            else if (reportMode == 1) { fromDay = today - 27; periodFa = "۴ هفته اخیر"; }
+            else {
+                int[] cc2 = Stats.civil(today);
+                fromDay = Stats.epochDay(cc2[0], cc2[1], 1);
+                periodFa = "این ماه";
+            }
+            Altitude.Period todayAlt = altitudePeriod(today, today);
+            if (todayAlt.hasData())
+                content.addView(tv(todayAlt.lineFa("امروز"),
+                        13, TEAL_DARK, true));
+            Altitude.Period periodAlt = altitudePeriod(fromDay, toDay);
+            if (periodAlt.hasData())
+                content.addView(tv(periodAlt.lineFa(periodFa)
+                        + " (تقریبی، از مسیرهای ذخیره‌شده)",
+                        13, TEAL_DARK, false));
+        }
 
         // hourly breakdown for today
         LinearLayout hCard = card();
@@ -2934,6 +3050,33 @@ public class MainActivity extends Activity {
                     + "«همیشه» مطمئن‌ترین حالت برای پیاده‌روی طولانی است؛ موقعیت فقط روی "
                     + "همین گوشی و فقط هنگام شمارش ثبت می‌شود."));
         }
+        // --- altitude toggle (v0.1.74, default on with location) ---
+        boolean altOn = StepService.altitudeEnabled(this);
+        Button altToggle = bigButton((altOn ? "✅ " : "⬜ ")
+                + "⛰ نمایش ارتفاع از سطح دریا: "
+                + (altOn ? "روشن" : "خاموش"), altOn ? TEAL : ORANGE);
+        altToggle.setOnClickListener(v -> {
+            boolean next = !StepService.altitudeEnabled(this);
+            getSharedPreferences("pedometer", MODE_PRIVATE).edit()
+                    .putBoolean(Altitude.PREF_ENABLED, next).apply();
+            PedometerWidgetLarge.refreshAll(this);
+            toast(next ? "نمایش ارتفاع فعال شد ✅ با اجازه موقعیت و "
+                            + "داده واقعی گوشی، زیر حلقه قدم و روی "
+                            + "ویجت بزرگ می‌آید"
+                    : "نمایش ارتفاع غیرفعال شد؛ ارتفاع تازه‌ای هم "
+                            + "ثبت نمی‌شود");
+            rerenderPreservingScroll();
+        });
+        routeCard.addView(altToggle);
+        if (!StepService.hasLocationPermission(this)) greyOut(altToggle);
+        routeCard.addView(caption("ارتفاع تقریبی از موقعیت‌یاب گوشی می‌آید "
+                + "و فقط وقتی اجازه موقعیت داده باشی و گوشی ارتفاع واقعی "
+                + "بدهد نشان داده می‌شود؛ وگرنه چیزی نشان داده نمی‌شود و "
+                + "عدد حدسی نداریم. خلاصه ارتفاع هر مسیر (شروع، پایان، "
+                + "کمترین، بیشترین و مجموع صعود) فقط روی همین گوشی و "
+                + "کنار همان مسیر ذخیره می‌شود و داخل پشتیبان نمی‌رود. "
+                + "خاموشش کنی نمایش و ثبت ارتفاع هر دو می‌ایستند؛ "
+                + "شمارش قدم و نقشه مسیر سر جایشان می‌مانند."));
         // --- minimum route to save (v0.1.48, adjustable) ---
         int curMin = StepService.savedRouteMinSteps(this);
         routeCard.addView(tv("📏 حداقل مسیر برای ذخیره نقشه: "

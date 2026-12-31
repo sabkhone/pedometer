@@ -134,6 +134,22 @@ final class WidgetCard {
                         FontSize.widgetTextDp(12f, fontId));
             }
             rv.setTextColor(R.id.widget_detail, theme.muted);
+            // Altitude in the bottom stats row (v0.1.74, mockup C):
+            // only a fresh real reading with permission; else gone.
+            double altM = StepService.liveAltitudeM(ctx);
+            if (Altitude.plausible(altM)) {
+                rv.setViewVisibility(R.id.widget_stat_altitude,
+                        android.view.View.VISIBLE);
+                rv.setTextViewText(R.id.widget_stat_altitude,
+                        Altitude.widgetFa(altM));
+                rv.setTextColor(R.id.widget_stat_altitude, theme.text);
+                rv.setTextViewTextSize(R.id.widget_stat_altitude,
+                        TypedValue.COMPLEX_UNIT_DIP,
+                        FontSize.widgetTextDp(10f, fontId));
+            } else {
+                rv.setViewVisibility(R.id.widget_stat_altitude,
+                        android.view.View.GONE);
+            }
 
             // Refresh icon: force this widget to re-render from the DB.
             Intent refresh = new Intent(ctx, PedometerWidgetLarge.class)
